@@ -31,6 +31,20 @@ function M.install()
   local animAcc = 0       -- leg-cadence share carried between frames
   local layerPlayer = nil -- the player the free walk last drove
   local seam = nil        -- a map-connection step the free walk rides
+  local followHint = C.newFollowHint()  -- the follower's step length (lib/core)
+  local liveOw = nil      -- the overworld last seen (the free follower's player)
+
+  -- the player's true centre, for the free follower (lib/follow): the free
+  -- body's exact spot while it owns the player, else the engine's pixels
+  V.playerCenter = function()
+    local ow = liveOw
+    local p = ow and ow.player
+    if not (p and tonumber(p.px) and tonumber(p.py)) then return nil end
+    if pos and not p.moving and p.px == lastPx and p.py == lastPy then
+      return pos.x, pos.z
+    end
+    return p.px + 8, p.py + 8
+  end
 
   local function adopt(p)
     pos = { x = p.px + 8, z = p.py + 8 }
@@ -104,6 +118,7 @@ function M.install()
     if why == nil then
       local okF, forced = pcall(forcedCell, state, p, cx, cy)
       if okF and forced then why = "forced" end
+      if not okF then V.warnOnce("gen1.forced_cell", forced) end
     end
     if not Runtime.wantsHook("movement.collision") then return why end
     local dx, dy = cx - p.cellX, cy - p.cellY
@@ -117,12 +132,31 @@ function M.install()
     return ctx.reason or why
   end
 
+  -- for the free follower stepping round to the player's back (lib/trail):
+  -- the way the player faces, and whether a cell is open by the engine's
+  -- own tile and NPC rules alone (no movement.collision hook is asked: a
+  -- look must never bump a mod's wild Pokemon into a battle)
+  V.playerFacing = function()
+    local p = liveOw and liveOw.player
+    return p and p.facing
+  end
+  V.cellOpen = function(cx, cy)
+    local ow = liveOw
+    local p = ow and ow.player
+    if not (p and ow.map) then return false end
+    if cx == p.cellX and cy == p.cellY then return true end
+    local okV, why = pcall(cellVerdict, ow, p, cx, cy)
+    return okV and why == nil
+  end
+
+  -- one options table, refilled each call (C.heading reads it and is done
+  -- with it before returning), instead of a new one every frame
+  local headingOpts = {}
   local function heading(input)
-    return C.heading(input, {
-      analog = V.option("analog", true) ~= false,
-      diagonals = V.option("diagonals", true) ~= false,
-      facing = facing,
-    })
+    headingOpts.analog = V.option("analog", true) ~= false
+    headingOpts.diagonals = V.option("diagonals", true) ~= false
+    headingOpts.facing = facing
+    return C.heading(input, headingOpts)
   end
 
   local function quantise(dx, dy, current) return C.quantise(dx, dy, current) end
@@ -136,7 +170,7 @@ function M.install()
       value = ok and tonumber(value) or nil
       if value and value >= 1 then frames = value end
     end
-    return C.pace(frames)
+    return C.pace(frames), frames
   end
 
   -- the grid game's blocked step is where half its verbs live: the map-edge
@@ -196,6 +230,12 @@ function M.install()
     return false
   end
 
+  -- the slide's cell verdict for this frame's state and player: one function
+  -- for the whole session, pointed at them by tick, rather than a closure
+  -- made every frame (the slide calls it synchronously, within tick)
+  local bState, bPlayer = nil, nil
+  local function blocked(cx, cy) return blockedCell(bState, bPlayer, cx, cy) end
+
   local function tick(state)
     local p = state.player
     local Game = require("src.core.Game")
@@ -243,17 +283,21 @@ function M.install()
     facing = quantise(dx, dy, facing or p.facing)
     p.facing = facing
 
-    -- TRUE PACE: walking slows to two thirds; the bicycle and surf never do
+    -- TRUE PACE: on foot, the walk or run factor for the engine's own step
+    -- length (lib/core); the bicycle and surf never slow
+    local basePace, frames = paceOf(p, facing)
     local foot = C.footFactor(V.option("truePace", false) == true,
-      not (Game.save and Game.save.onBike) and not p.surfing)
-    local pace = paceOf(p, facing) * foot
+      not (Game.save and Game.save.onBike) and not p.surfing, frames)
+    local pace = basePace * foot
+    V.followPace, V.followNative = pace, basePace
     -- Constant speed in every direction (unit heading * pace): a diagonal moves
     -- 0.707 px/frame per axis, the same total speed as a cardinal, whatever the
     -- stick deflection. The diagonal JUDDER this used to cause is fixed at the
     -- pixel-write below, not by speeding the diagonal up.
     local vx, vy = dx * pace, dy * pace
 
-    local blocked = function(cx, cy) return blockedCell(state, p, cx, cy) end
+    bState, bPlayer = state, p
+    local ox, oz = pos.x, pos.z
     local hitX, hitY
     pos.x, hitX = C.slideX(pos.x, pos.z, vx, C.RADIUS, blocked)
     pos.z, hitY = C.slideZ(pos.x, pos.z, vy, C.RADIUS, blocked)
@@ -288,6 +332,8 @@ function M.install()
       V.subpixel.y = (pos.z - 8) - p.py
     end
     lastPx, lastPy = p.px, p.py
+    -- frames until the body enters its next cell, for the follower's step
+    C.setFollowHint(followHint, pos.x, pos.z, pos.x - ox, pos.z - oz)
 
     local ncx = math.floor(pos.x / 16)
     local ncy = math.floor(pos.z / 16)
@@ -342,6 +388,9 @@ function M.install()
   if not OverworldState.freeRoamHook then
     local inner = OverworldState.handleInput
     function OverworldState:handleInput()
+      followHint.fresh = false   -- set again by tick when the free walk drives
+      V.followPace = nil         -- (the same, for the free follower)
+      liveOw = self
       if V.option("enabled", true) == false then
         if pos then
           local p = self.player
@@ -403,7 +452,7 @@ function M.install()
     local innerUpdate = PlayerCls.update
     function PlayerCls:update(...)
       local r1, r2 = innerUpdate(self, ...)
-      if seam and seam.player == self then pcall(applySeam, self) end
+      if seam and seam.player == self then V.try("gen1.seam", applySeam, self) end
       return r1, r2
     end
     PlayerCls.freeRoamUpdateHook = true
@@ -411,50 +460,119 @@ function M.install()
   if okPl and type(PlayerCls) == "table" and type(PlayerCls.draw) == "function"
      and not PlayerCls.freeRoamDrawHook then
     local innerDraw = PlayerCls.draw
+    -- the held draw handed to the layer: one function and one argument
+    -- table for the session, refilled each frame, instead of a new closure
+    -- and table every frame the free walk drives (L.capture calls it before
+    -- it returns, and the draw is never re-entered)
+    local drawSelf, drawArgs = nil, { n = 0 }
+    local function heldDraw()
+      return innerDraw(drawSelf, unpack(drawArgs, 1, drawArgs.n))
+    end
     function PlayerCls:draw(...)
       local L = V.layer
       if L and self == layerPlayer and (pos or seam) and type(L.capture) == "function" then
-        local args = { n = select("#", ...), ... }
-        return L.capture(function()
-          return innerDraw(self, unpack(args, 1, args.n))
-        end)
+        drawSelf = self
+        C.packInto(drawArgs, ...)
+        return L.capture(heldDraw)
       end
       return innerDraw(self, ...)
     end
     PlayerCls.freeRoamDrawHook = true
   end
 
-  -- live state the entry point exports read, plus the pure pieces the suite
-  -- drives headlessly
-  -- TRUE PACE for the party follower (Yellow's Pikachu, or a follower mod's
-  -- companion, which rides the same seam): it walks each cell over the
-  -- player's step length, read as the step starts, so hand it the slowed one
-  -- for its own update and thin its per-frame leg clock to match. Only while
-  -- the free walk is on and the player is on foot, exactly when the player
-  -- itself is slowed.
+  -- A map connection crossed (by the free walk or the grid walk): the free
+  -- follower carries its trail into the new map's coordinates (lib/follow).
+  if type(OverworldState.crossConnection) == "function" and not OverworldState.freeRoamSeamHook then
+    local innerCross = OverworldState.crossConnection
+    function OverworldState:crossConnection(...)
+      V.seamSerial = (V.seamSerial or 0) + 1
+      return innerCross(self, ...)
+    end
+    OverworldState.freeRoamSeamHook = true
+  end
+
+  -- The party follower (Yellow's Pikachu, Vivid Worlds OG's companion on
+  -- the same seam, or Untamed Tohjo's own follower NPC). FOLLOWER = FREE
+  -- (lib/follow): it walks the player's real path, off the grid. FOLLOWER =
+  -- GRID: 0.5.24's governor (lib/core's C.followerGovernor) -- each grid
+  -- step timed to land as the player moves on, a step back through the
+  -- player held while they cross over it. Gen 1 steers that grid step by
+  -- the follower's facing, so its facing is left to the engine there, and
+  -- its legs (a per-frame clock) are slowed to match a longer step.
   local okFol, Follower = pcall(require, "src.world.PikachuFollower")
   if okFol and type(Follower) == "table" and type(Follower.update) == "function"
      and not Follower.freeRoamPaceHook then
-    local function slowNow(p)
-      local Game = require("src.core.Game")
-      return V.option("enabled", true) ~= false
-        and C.footFactor(V.option("truePace", false) == true,
-          not (Game.save and Game.save.onBike) and not p.surfing) ~= 1
+    local rawUpdate = Follower.update
+    local legRate = 1
+    local function current(ow)
+      if type(Follower.current) ~= "function" then return nil end
+      return Follower.current(ow)
     end
-    local paced = C.paceFollowerUpdate(Follower.update,
-      { "stepFramesCur", "stepFrames" }, slowNow,
-      function(_, ow) return ow and ow.player end)
+    local governed = C.followerGovernor(rawUpdate, {
+      hint = followHint,
+      getNpc = function(_, ow) return current(ow) end,
+      getPlayer = function(_, ow) return ow and ow.player end,
+      enabled = function() return V.option("enabled", true) ~= false end,
+      onStep = function(_, frames, _, ow)
+        local p = ow and ow.player
+        local native = tonumber(p and (p.stepFramesCur or p.stepFrames)) or 16
+        legRate = math.min(1, native / math.max(1, frames))
+      end,
+    })
     local thinLegs = C.newLegThinner()
-    Follower.update = function(game, ow, ...)
-      local out = { paced(game, ow, ...) }
-      local p = ow and ow.player
-      local npc = type(Follower.current) == "function" and Follower.current(ow) or nil
-      thinLegs(npc, p ~= nil and slowNow(p))
-      return (table.unpack or unpack)(out)
+    local out = { n = 0 }   -- reused every frame
+    local function grid(game, ow, ...)
+      C.packInto(out, governed(game, ow, ...))
+      local npc = current(ow)
+      if npc and not npc.moving then legRate = 1 end
+      thinLegs(npc, npc and npc.moving and legRate or 1)
+      return unpack(out, 1, out.n)
+    end
+    -- a scripted walk moving it (Bill's House, the Fan Club, Oak's Lab)
+    local function scriptMoved(ow, npc)
+      local moves = ow and ow.scriptMoves
+      if type(moves) ~= "table" then return false end
+      for i = 1, #moves do
+        local mv = moves[i]
+        if type(mv) == "table" and mv.entity == npc then return true end
+      end
+      return false
+    end
+    -- the free follower (lib/follow), guarded: if it cannot be set up the
+    -- follower keeps 0.5.24's grid walk and the free walk is untouched
+    local okF, err = pcall(function()
+      local Follow = V.require("follow")
+      local update, rec, recU = Follow.npcDriver({
+        gen = 1, inner = rawUpdate, grid = grid,
+        world = function(_, ow)
+          if type(ow) == "table" then liveOw = ow end
+          return ow
+        end,
+        current = current,
+        owned = function(ow, npc)
+          if ow.pikaHop then return false end
+          if type(Follower.isFollowingDisabled) == "function"
+             and Follower.isFollowingDisabled(ow) then
+            return false
+          end
+          return not scriptMoved(ow, npc)
+        end,
+        ownedUntamed = function(ow, npc) return not scriptMoved(ow, npc) end,
+      })
+      Follower.update = update
+      -- the world draw: a Wooble mod's art spacing turned along the heading
+      Follow.wrapDrawMethod(OverworldState, { rec, recU })
+      M.followers = { rec, recU }
+    end)
+    if not okF then
+      V.warn("follow install", err)
+      Follower.update = grid
     end
     Follower.freeRoamPaceHook = true
   end
 
+  -- live state the entry point exports read, plus the pure pieces the suite
+  -- drives headlessly
   M.active = function() return pos ~= nil end
   M.position = function()
     if not pos then return nil end

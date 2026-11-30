@@ -110,6 +110,21 @@ function M.install()
     return V.option("enabled", true) ~= false
   end
 
+  local followHint = C.newFollowHint()  -- the follower's step length (lib/core)
+  local liveWorld = nil   -- the world last stepped (the free follower's player)
+
+  -- the player's true centre, for the free follower (lib/follow): the free
+  -- body's exact spot while it owns the player, else the engine's pixels
+  V.playerCenter = function()
+    local w = liveWorld
+    local p = w and w.player
+    if not (p and tonumber(p.px) and tonumber(p.py)) then return nil end
+    if w._frTrueX and not p.moving and p.px == w._frPx and p.py == w._frPy then
+      return w._frTrueX + 8, w._frTrueY + 8
+    end
+    return p.px + 8, p.py + 8
+  end
+
   -- ---- eligibility -------------------------------------------------------
 
   local function surfing(world)
@@ -133,13 +148,15 @@ function M.install()
       or test("isIce") or test("isWhirlpool")
   end
 
-  -- the same rules for any cell (the body's next one)
+  -- the same rules for any cell (the body's next one); the rule names are
+  -- one list for the session, not a new table on every cell checked
+  local FORCED_RULES = { "currentDirection", "isIce", "isWhirlpool" }
   local function forcedAt(world, cx, cy)
     if not Permissions or not world.map then return false end
     local ok, coll = pcall(world.map.cellCollision, world.map, cx, cy)
     if not ok or coll == nil then return false end
-    for _, name in ipairs({ "currentDirection", "isIce", "isWhirlpool" }) do
-      local f = Permissions[name]
+    for i = 1, #FORCED_RULES do
+      local f = Permissions[FORCED_RULES[i]]
       if type(f) == "function" then
         local okT, out = pcall(f, coll)
         if okT and out then return true end
@@ -244,7 +261,7 @@ function M.install()
         tod = world.tod, daytime = world.daytime })
     end
     if type(world.clearWarpCooldownIfLeft) == "function" then
-      pcall(world.clearWarpCooldownIfLeft, world)
+      V.try("gen2.warp_cooldown", world.clearWarpCooldownIfLeft, world)
     end
     if callOr(world, "checkWarpOnArrive", false) then return true end
     if not world.map then return true end
@@ -256,28 +273,38 @@ function M.install()
 
   -- can the engine's cell verdict let the body into (cx, cy)? nil = yes,
   -- otherwise the reason it refused
+  -- the cell's surf permission (named, so no closure per cell checked)
+  local function surfableAt(map, cx, cy)
+    return Permissions and Permissions.surfable(map:cellCollision(cx, cy))
+  end
+
+  -- the collision lookup Permissions.stepPermitted is handed: one function
+  -- for the session, pointed at the world and map just before each call
+  -- (stepPermitted runs it synchronously and is done with it on return)
+  local lookWorld, lookMap = nil, nil
+  local function lookAcross(x, y)
+    if type(lookWorld.cellCollisionAcross) == "function" then
+      return lookWorld:cellCollisionAcross(lookMap, x, y)
+    end
+    return lookMap:cellCollision(x, y)
+  end
+
   local function cellVerdict(world, p, cx, cy, dir)
     local map = world.map
     if not map:inBounds(cx, cy) then return "bounds" end
     local walkable
     if surfing(world) then
       -- .CheckSurfPerms: water, or dry land to step out onto
-      local okS, kind = pcall(function()
-        return Permissions and Permissions.surfable(map:cellCollision(cx, cy))
-      end)
+      local okS, kind = pcall(surfableAt, map, cx, cy)
       walkable = okS and kind ~= nil
     else
       walkable = map:isWalkable(cx, cy)
     end
     local permitted = true
     if walkable and dir and Permissions and type(Permissions.stepPermitted) == "function" then
-      local ok, allowed = pcall(Permissions.stepPermitted,
-        function(x, y)
-          if type(world.cellCollisionAcross) == "function" then
-            return world:cellCollisionAcross(map, x, y)
-          end
-          return map:cellCollision(x, y)
-        end, p.cellX, p.cellY, dir)
+      lookWorld, lookMap = world, map
+      local ok, allowed = pcall(Permissions.stepPermitted, lookAcross, p.cellX, p.cellY, dir)
+      if not ok then V.warnOnce("gen2.step_permitted", allowed) end
       permitted = (not ok) or allowed ~= false
     end
     if not (walkable and permitted) then return "tile" end
@@ -320,6 +347,26 @@ function M.install()
     if not ok then return why end
     if allowed then return nil end
     return ctx.reason or why
+  end
+
+  -- for the free follower stepping round to the player's back (lib/trail):
+  -- the way the player faces, and whether a cell is open by the engine's
+  -- own rules alone (no movement.collision hook is asked: a look must never
+  -- bump a mod's wild Pokemon into a battle)
+  V.playerFacing = function()
+    local p = liveWorld and liveWorld.player
+    return p and p.facing
+  end
+  V.cellOpen = function(cx, cy)
+    local w = liveWorld
+    local p = w and w.player
+    if not (p and w.map) then return false end
+    if cx == p.cellX and cy == p.cellY then return true end
+    local dx, dy = cx - p.cellX, cy - p.cellY
+    local dir = (dx == 1 and dy == 0 and "right") or (dx == -1 and dy == 0 and "left")
+      or (dy == 1 and dx == 0 and "down") or (dy == -1 and dx == 0 and "up") or nil
+    local okV, why = pcall(cellVerdict, w, p, cx, cy, dir)
+    return okV and why == nil
   end
 
   -- start the engine's step (already begun) where the body stood along it,
@@ -373,6 +420,8 @@ function M.install()
     if world.player then world.player._frMoved = false end
   end
 
+  local PUSH_DELTA = { up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } }
+
   -- a firm push into a ledge, a map edge or a boulder: hand it to the engine's
   -- own handler once; true means the engine took it
   local function pushSpecial(world, p, dir, why, along, perp)
@@ -401,7 +450,7 @@ function M.install()
       return true
     end
     if why == "entity" and type(world.tryPushBoulder) == "function" then
-      local d = ({ up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } })[dir]
+      local d = PUSH_DELTA[dir]
       if d and callOr(world, "tryPushBoulder", false, dir,
           p.cellX + d[1], p.cellY + d[2]) then
         return true
@@ -416,16 +465,14 @@ function M.install()
     if not (surfing(world) and Permissions and type(Permissions.surfable) == "function") then
       return
     end
-    local ok, kind = pcall(function()
-      return Permissions.surfable(world.map:cellCollision(cx, cy))
-    end)
+    local ok, kind = pcall(surfableAt, world.map, cx, cy)
     if not (ok and kind == "land") then return end
     if type(world.applyPlayerState) == "function" and FieldMoves then
-      pcall(world.applyPlayerState, world, FieldMoves.PLAYER_NORMAL)
+      V.try("gen2.exit_water", world.applyPlayerState, world, FieldMoves.PLAYER_NORMAL)
     end
     local data = world.game and world.game.data
     if data and data.audio and data.audio.runtime then
-      pcall(function()
+      V.try("gen2.exit_water_music", function()
         local Music = require("src.core.Music")
         Music.playMap(data, world.map.id, nil, surfing(world), nil,
           type(world.mapMusicSong) == "function" and world:mapMusicSong(world.map.id) or nil)
@@ -443,6 +490,11 @@ function M.install()
     return taken
   end
 
+  -- the slide's cell verdict, pointed at this frame's world and player by
+  -- tick (the slide calls it synchronously): one function for the session
+  local bWorld, bPlayer = nil, nil
+  local function blocked(cx, cy) return blockedCell(bWorld, bPlayer, cx, cy) end
+
   -- one free frame of motion
   local function tick(world, hx, hy)
     local p = world.player
@@ -450,16 +502,19 @@ function M.install()
     ensureWalkPhase(p)
 
     p.facing = C.quantise(hx, hy, p.facing, C.TIE)
-    -- TRUE PACE: walking slows to two thirds; the bicycle and surf never do
+    -- TRUE PACE: on foot, the walk or run factor for the engine's own step
+    -- length (lib/core); the bicycle and surf never slow
     local biking = FieldMoves and type(FieldMoves.isBiking) == "function"
       and FieldMoves.isBiking(world.playerState) or false
+    local frames = framesPerCell(world)
     local foot = C.footFactor(V.option("truePace", false) == true,
-      not biking and not surfing(world))
-    local pace = C.pace(framesPerCell(world)) * foot
+      not biking and not surfing(world), frames)
+    local pace = C.pace(frames) * foot
+    V.followPace, V.followNative = pace, C.pace(frames)
     local dx, dz = hx * pace, hy * pace
     local ox, oz = world._frX, world._frZ
 
-    local function blocked(cx, cy) return blockedCell(world, p, cx, cy) end
+    bWorld, bPlayer = world, p
     local nx, hitX = C.slideX(ox, oz, dx, RADIUS, blocked)
     local nz, hitZ = C.slideZ(nx, oz, dz, RADIUS, blocked)
     if foot ~= 1 then nx, nz = C.tidy(nx), C.tidy(nz) end
@@ -497,6 +552,8 @@ function M.install()
     -- the exact position the whole-pixel write dropped the fraction of; only
     -- World:draw sees it (see the draw seam below)
     world._frTrueX, world._frTrueY = nx - 8, nz - 8
+    -- frames until the body enters its next cell, for the follower's step
+    C.setFollowHint(followHint, nx, nz, nx - ox, nz - oz)
 
     local cx, cy = math.floor(nx / 16), math.floor(nz / 16)
     if cx ~= p.cellX or cy ~= p.cellY then
@@ -561,22 +618,36 @@ function M.install()
 
   -- pollInput: the native read stays authoritative for keys; the heading is
   -- stashed for stepBody to decide free versus native
+  -- one options table, refilled per poll (C.heading is done with it on
+  -- return); the heading itself goes into a table each World keeps, read
+  -- the same frame by stepBody
+  local headingOpts = {}
   function World:pollInput(input)
     innerPoll(self, input)
     local hx, hy = nil, nil
     if optionOn() then
-      hx, hy = C.heading(input, {
-        analog = V.option("analog", true) ~= false,
-        diagonals = V.option("diagonals", true) ~= false,
-        facing = self.player and self.player.facing,
-      })
+      headingOpts.analog = V.option("analog", true) ~= false
+      headingOpts.diagonals = V.option("diagonals", true) ~= false
+      headingOpts.facing = self.player and self.player.facing
+      hx, hy = C.heading(input, headingOpts)
     end
-    self._frHeading = hx and { hx, hy } or nil
+    if hx then
+      local h = self._frHeadingBuf
+      if not h then h = {}; self._frHeadingBuf = h end
+      h[1], h[2] = hx, hy
+      self._frHeading = h
+    else
+      self._frHeading = nil
+    end
   end
 
   -- stepBody: free motion owns the frame when it is allowed; otherwise the
   -- native loop runs as it always does, with the stick steering its step
+  local stepOut = { n = 0 }   -- the native step's results, reused per frame
   function World:stepBody(...)
+    followHint.fresh = false   -- set again by tick when the free walk drives
+    V.followPace = nil         -- (the same, for the free follower)
+    liveWorld = self
     local heading = self._frHeading
     local paused = (self._frPause or 0) > 0
     if paused then self._frPause = self._frPause - 1 end
@@ -591,14 +662,14 @@ function M.install()
       if dir then self.heldDir = dir end
     end
 
-    local out = { innerStep(self, ...) }
+    local out = C.packInto(stepOut, innerStep(self, ...))
 
     -- riding a map-connection step: keep the body's line, nothing else
     if self._frSeam then
       applySeam(self)
       if self.player then self.player._frMoved = false end
       self._frMoved = false
-      return unpackResults(out)
+      return unpackResults(out, 1, out.n)
     end
 
     if wantFree and self.player and not self.player.moving and freeAllowed(self) then
@@ -611,7 +682,7 @@ function M.install()
         if self.player.moving then self._frTrueX, self._frTrueY = nil, nil end
       end
     end
-    return unpackResults(out)
+    return unpackResults(out, 1, out.n)
   end
 
   -- ---- sub-pixel smooth scroll ---------------------------------------------
@@ -627,9 +698,53 @@ function M.install()
   -- wrote); otherwise the draw is untouched.
   local innerDraw = World.draw
   if type(innerDraw) == "function" then
-    local packResults = table.pack or function(...)
-      return { n = select("#", ...), ... }
+    -- One stand-in player draw for the session, pointed at this frame's
+    -- values before the world draw runs, instead of a new closure (and two
+    -- result tables) every frame: the world draw calls it synchronously and
+    -- p.draw is put back the moment it returns. The arithmetic is 0.5.21's.
+    local dWorld, dBase, dTx, dTy, dWx, dWy = nil, nil, 0, 0, 0, 0
+    local spriteOut = { n = 0 }
+    local drawDepth = 0   -- how many of our world draws are running
+    local function standInDraw(pl, ox, oy, scale, ...)
+      -- this frame's values, read once on entry
+      local world, base, tx, ty, wx, wy = dWorld, dBase, dTx, dTy, dWx, dWy
+      local cam = world.camera
+      local s = tonumber(scale) or 1
+      if cam and tonumber(ox) and tonumber(oy) then
+        -- where the sprite truly belongs, rounded once to a window pixel,
+        -- minus the whole-pixel offset the sprite will add itself
+        local camOx, camOy = -cam.x * s, -cam.y * s
+        local landX = math.floor(ox + (camOx - math.floor(camOx)) + tx * s + 0.5)
+        local landY = math.floor(oy + (camOy - math.floor(camOy)) + ty * s + 0.5)
+        ox = landX - wx * s
+        oy = landY - wy * s
+      end
+      pl.px, pl.py = wx, wy
+      local rr = C.packInto(spriteOut, pcall(base, pl, ox, oy, scale, ...))
+      pl.px, pl.py = tx, ty
+      if not rr[1] then error(rr[2], 0) end
+      return unpackResults(rr, 2, rr.n)
     end
+    -- 0.5.21's per-frame closure, kept for the nested case above
+    local function chainedDraw(world, baseDraw, tx, ty, wx, wy)
+      return function(pl, ox, oy, scale, ...)
+        local cam = world.camera
+        local s = tonumber(scale) or 1
+        if cam and tonumber(ox) and tonumber(oy) then
+          local camOx, camOy = -cam.x * s, -cam.y * s
+          local landX = math.floor(ox + (camOx - math.floor(camOx)) + tx * s + 0.5)
+          local landY = math.floor(oy + (camOy - math.floor(camOy)) + ty * s + 0.5)
+          ox = landX - wx * s
+          oy = landY - wy * s
+        end
+        pl.px, pl.py = wx, wy
+        local rr = C.packInto({ n = 0 }, pcall(baseDraw, pl, ox, oy, scale, ...))
+        pl.px, pl.py = tx, ty
+        if not rr[1] then error(rr[2], 0) end
+        return unpackResults(rr, 2, rr.n)
+      end
+    end
+
     function World:draw(...)
       local p = self.player
       local tx, ty = self._frTrueX, self._frTrueY
@@ -646,55 +761,102 @@ function M.install()
       -- its whole-pixel px, and the dropped fraction (plus the camera floor)
       -- moves into its window-pixel origin instead: the sprite lands on the
       -- same window pixel every frame, centred where the camera put it.
-      local world = self
       local ownDraw = rawget(p, "draw")
       local baseDraw = p.draw
-      if type(baseDraw) == "function" then
-        p.draw = function(pl, ox, oy, scale, ...)
-          local cam = world.camera
-          local s = tonumber(scale) or 1
-          if cam and tonumber(ox) and tonumber(oy) then
-            -- where the sprite truly belongs, rounded once to a window pixel,
-            -- minus the whole-pixel offset the sprite will add itself
-            local camOx, camOy = -cam.x * s, -cam.y * s
-            local landX = math.floor(ox + (camOx - math.floor(camOx)) + tx * s + 0.5)
-            local landY = math.floor(oy + (camOy - math.floor(camOy)) + ty * s + 0.5)
-            ox = landX - wx * s
-            oy = landY - wy * s
-          end
-          pl.px, pl.py = wx, wy
-          local rr = packResults(pcall(baseDraw, pl, ox, oy, scale, ...))
-          pl.px, pl.py = tx, ty
-          if not rr[1] then error(rr[2], 0) end
-          return unpackResults(rr, 2, rr.n)
-        end
+      -- an enclosing world draw's values, put back after ours, so a draw
+      -- made from inside a draw sees exactly what 0.5.21's closures saw
+      local sWorld, sBase, sTx, sTy, sWx, sWy = dWorld, dBase, dTx, dTy, dWx, dWy
+      if baseDraw == standInDraw then
+        -- a world draw made from INSIDE one of ours, for the same player:
+        -- the draw underneath is our own stand-in, so this level wraps it
+        -- in its own closure, exactly as 0.5.21 did on every frame (the
+        -- shared stand-in wrapping itself would recurse forever). Rare,
+        -- so the allocation is only paid here.
+        p.draw = chainedDraw(self, baseDraw, tx, ty, wx, wy)
+      elseif type(baseDraw) == "function" then
+        dWorld, dBase, dTx, dTy, dWx, dWy = self, baseDraw, tx, ty, wx, wy
+        p.draw = standInDraw
       end
-      local r = packResults(pcall(innerDraw, self, ...))
+      drawDepth = drawDepth + 1
+      local ok, a1, a2, a3 = pcall(innerDraw, self, ...)
+      drawDepth = drawDepth - 1
+      -- only an enclosing draw's values are put back: at the top level this
+      -- frame's stay, so the stand-in is never left half-empty (a late call
+      -- sees the last frame, as a kept 0.5.21 closure would)
+      if drawDepth > 0 then
+        dWorld, dBase, dTx, dTy, dWx, dWy = sWorld, sBase, sTx, sTy, sWx, sWy
+      end
       p.draw = ownDraw
       p.px, p.py = wx, wy
-      if not r[1] then error(r[2], 0) end
-      return unpackResults(r, 2, r.n)
+      if not ok then error(a1, 0) end
+      return a1, a2, a3
     end
   end
 
   World.freeRoamHook = true
 
-  -- TRUE PACE for the party follower: Gold's follower walks each cell over
-  -- the player's step length, read as the step starts, so hand it the slowed
-  -- one for its own update. Its legs run on its step's own progress, so they
-  -- slow with it. Only while the free walk is on and the player is on foot.
+  -- A map connection crossed: the free follower carries its trail into the
+  -- new map's coordinates (lib/follow).
+  if type(World.tryConnection) == "function" and not World.freeRoamSeamHook then
+    local innerConn = World.tryConnection
+    function World:tryConnection(...)
+      local a, b, c = innerConn(self, ...)
+      if a then V.seamSerial = (V.seamSerial or 0) + 1 end
+      return a, b, c
+    end
+    World.freeRoamSeamHook = true
+  end
+
+  -- The party follower (Vivid Worlds OG's companion, or Untamed Tohjo's own
+  -- follower NPC). FOLLOWER = FREE (lib/follow): it walks the player's real
+  -- path, off the grid. FOLLOWER = GRID: 0.5.24's governor (lib/core's
+  -- C.followerGovernor) -- each grid step timed to land as the player moves
+  -- on, a step back through the player held while they cross over it, and
+  -- a steady facing. World:step runs it right after stepBody, so the player
+  -- it follows is this frame's.
   local GenFollower = optional("src.world.gen2.Follower")
   if GenFollower and type(GenFollower.update) == "function"
      and not GenFollower.freeRoamPaceHook then
-    GenFollower.update = C.paceFollowerUpdate(GenFollower.update,
-      { "stepFrames" },
-      function(_, _game, world)
-        local biking = FieldMoves and type(FieldMoves.isBiking) == "function"
-          and FieldMoves.isBiking(world.playerState) or false
-        return optionOn() and C.footFactor(V.option("truePace", false) == true,
-          not biking and not surfing(world)) ~= 1
+    local rawUpdate = GenFollower.update
+    local governed = C.followerGovernor(rawUpdate, {
+      hint = followHint,
+      getNpc = function(_, world)
+        return world and type(GenFollower.current) == "function" and GenFollower.current(world) or nil
       end,
-      function(_, world) return world and world.player end)
+      getPlayer = function(_, world) return world and world.player end,
+      steadyFacing = true,
+      enabled = optionOn,
+    })
+    -- a script or the api walking it, or one of the object's own set pieces
+    local function scripted(npc)
+      return npc.apiMoves ~= nil or npc.teleport ~= nil or npc.treeShake ~= nil
+        or npc.rockSmash ~= nil
+    end
+    -- the free follower (lib/follow), guarded: if it cannot be set up the
+    -- follower keeps 0.5.24's grid walk and the free walk is untouched
+    local okF, err = pcall(function()
+      local Follow = V.require("follow")
+      local update, rec, recU = Follow.npcDriver({
+        gen = 2, inner = rawUpdate, grid = governed,
+        world = function(_, world)
+          if type(world) == "table" then liveWorld = world end
+          return world
+        end,
+        current = function(world)
+          return type(GenFollower.current) == "function" and GenFollower.current(world) or nil
+        end,
+        owned = function(_, npc) return not scripted(npc) end,
+        ownedUntamed = function(_, npc) return not scripted(npc) end,
+      })
+      GenFollower.update = update
+      -- the world draw: a Wooble mod's art spacing turned along the heading
+      Follow.wrapDrawMethod(World, { rec, recU })
+      M.followers = { rec, recU }
+    end)
+    if not okF then
+      V.warn("follow install", err)
+      GenFollower.update = governed
+    end
     GenFollower.freeRoamPaceHook = true
   end
 

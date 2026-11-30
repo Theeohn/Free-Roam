@@ -76,17 +76,36 @@ function M.install()
   local pendingHeading = nil      -- staircase path only: set around one update
   local body = nil                -- the one continuous foot body
   local seam = nil                -- a map-connection step the body rides
+  local followHint = C.newFollowHint()  -- the follower's step length (lib/core)
+
+  -- the player's true centre, for the free follower (lib/follow): the free
+  -- body's exact spot while it owns the player, else the engine's pixels
+  V.playerCenter = function()
+    if not (tonumber(Player.px) and tonumber(Player.py)) then return nil end
+    local b = body
+    if b and not Player.moving and Player.px == b.lastPx and Player.py == b.lastPy then
+      return b.x, b.z
+    end
+    return Player.px + 8, Player.py + 8
+  end
+
+  -- a map connection crossed: the free follower carries its trail over
+  local function seamCrossed(result)
+    if result == "connection" then V.seamSerial = (V.seamSerial or 0) + 1 end
+  end
 
   local function enabled()
     return V.option("enabled", true) ~= false
   end
 
+  -- one options table, refilled per call (C.heading is done with it on
+  -- return), instead of a new one every frame
+  local headingOpts = {}
   local function headingOf(input)
-    return C.heading(input, {
-      analog = V.option("analog", true) ~= false,
-      diagonals = V.option("diagonals", true) ~= false,
-      facing = Player.facing,
-    })
+    headingOpts.analog = V.option("analog", true) ~= false
+    headingOpts.diagonals = V.option("diagonals", true) ~= false
+    headingOpts.facing = Player.facing
+    return C.heading(input, headingOpts)
   end
 
   local function currentMap()
@@ -231,27 +250,53 @@ function M.install()
   -- can the engine let the body into cell (cx, cy)? nil = yes, else the reason.
   -- A diagonal cell must be reachable by both of its cardinal approaches, so a
   -- blocked corner is never cut and one-way tiles are respected.
+  -- one cardinal approach from (ax, ay) into (bx, by), as the engine judges
+  -- it (named, with game passed in, so no closure per cell checked)
+  local function hop(game, ax, ay, bx, by)
+    local dir = (bx > ax and "right") or (bx < ax and "left")
+      or (by > ay and "down") or "up"
+    local ok, ent, why = pcall(Collision.canEnter, game, bx, by, {
+      fromX = ax, fromY = ay, dir = dir,
+      surfing = Player.surfing or Player.underwater,
+      elevation = Player.currentElevation,
+    })
+    if not ok then return "tile" end
+    if ent then return specialCell(bx, by) end
+    return why or "tile"
+  end
+
   local function blockedCell(game, cx, cy)
     if not Collision or type(Collision.canEnter) ~= "function" then return "tile" end
     local fx, fy = Player.cellX, Player.cellY
     if cx == fx and cy == fy then return nil end
-    local function hop(ax, ay, bx, by)
-      local dir = (bx > ax and "right") or (bx < ax and "left")
-        or (by > ay and "down") or "up"
-      local ok, ent, why = pcall(Collision.canEnter, game, bx, by, {
-        fromX = ax, fromY = ay, dir = dir,
-        surfing = Player.surfing or Player.underwater,
-        elevation = Player.currentElevation,
-      })
-      if not ok then return "tile" end
-      if ent then return specialCell(bx, by) end
-      return why or "tile"
-    end
     if cx ~= fx and cy ~= fy then
-      return hop(fx, fy, cx, fy) or hop(cx, fy, cx, cy)
-        or hop(fx, fy, fx, cy) or hop(fx, cy, cx, cy)
+      return hop(game, fx, fy, cx, fy) or hop(game, cx, fy, cx, cy)
+        or hop(game, fx, fy, fx, cy) or hop(game, fx, cy, cx, cy)
     end
-    return hop(fx, fy, cx, cy)
+    return hop(game, fx, fy, cx, cy)
+  end
+
+  -- for the free follower stepping round to the player's back (lib/trail):
+  -- the way the player faces, and whether a cell is open by its tiles alone
+  -- (bounds, walkable or water as the player is, elevation). Never
+  -- Collision.canEnter: follower mods hook its entity check, and a look
+  -- must never bump a wild Pokemon into a battle.
+  V.playerFacing = function() return Player.facing end
+  V.cellOpen = function(cx, cy)
+    if not Collision then return false end
+    if cx == Player.cellX and cy == Player.cellY then return true end
+    if type(Collision.inBounds) == "function" and not Collision.inBounds(cx, cy) then return false end
+    local onWater = Player.surfing or Player.underwater
+    if onWater then
+      if not (type(Collision.isWater) == "function" and Collision.isWater(cx, cy)) then return false end
+    elseif not (type(Collision.isWalkable) == "function" and Collision.isWalkable(cx, cy)) then
+      return false
+    end
+    if not onWater and type(Collision.elevationMismatchOn) == "function" then
+      local mismatch = Collision.elevationMismatchOn(Collision._mapDef, Player.currentElevation, cx, cy)
+      if mismatch then return false end
+    end
+    return true
   end
 
   -- the engine's own frame count for an ordinary step (walk 16, running shoes
@@ -287,6 +332,7 @@ function M.install()
     Player.facing = dir
     Player.turnArmed = false
     local result = innerTry(dir, game, run, input)
+    seamCrossed(result)
     local ordinary = result == "step" and Player.moving and not Player.jumping
        and not Player.biking and not Player.dismounting
        and math.abs((Player.targetX or 0) - Player.cellX)
@@ -429,16 +475,23 @@ function M.install()
     return true, result
   end
 
+  -- the slide's cell verdict, pointed at this frame's game by moveBody (the
+  -- slide calls it synchronously): one function for the session
+  local bGame = nil
+  local function blocked(cx, cy) return blockedCell(bGame, cx, cy) end
+
   -- one free frame of motion for a synced, idle body
   local function moveBody(game, input, b, hx, hz)
     local run = wantsRun(input)
     local frames = framesFor(run, game, C.cardinal(hx, hz), input)
-    -- TRUE PACE: walking and the running shoes slow to two thirds; surf and
-    -- dive (which this body also drives) never do. The leg clock below runs
-    -- on distance, so it slows with the body by itself.
+    -- TRUE PACE: walking and the running shoes take their factors from the
+    -- engine's own step length (lib/core); surf and dive (which this body
+    -- also drives) never slow. The leg clock below runs on distance, so it
+    -- slows with the body by itself.
     local foot = C.footFactor(V.option("truePace", false) == true,
-      not (Player.surfing or Player.underwater))
+      not (Player.surfing or Player.underwater), frames)
     local pace = C.pace(frames) * foot
+    V.followPace, V.followNative = pace, C.pace(frames)
     b.moving = false
     b.run = run
     b.animRate = C.animRate(hx, hz)
@@ -448,7 +501,7 @@ function M.install()
       Player.facing = C.quantise(hx, hz, Player.facing, C.TIE)
     end
 
-    local function blocked(cx, cy) return blockedCell(game, cx, cy) end
+    bGame = game
     local dx, dz = hx * pace, hz * pace
     local ox, oz = b.x, b.z
 
@@ -493,6 +546,8 @@ function M.install()
 
     if started then
       commit(b, b.x, b.z, math.sqrt((b.x - ox) ^ 2 + (b.z - oz) ^ 2))
+      -- frames until the body enters its next cell, for the follower's step
+      C.setFollowHint(followHint, b.x, b.z, b.x - ox, b.z - oz)
       return
     end
 
@@ -503,6 +558,7 @@ function M.install()
     b.moving = moved > 1e-6
     if b.moving then b.clock = b.clock + moved * b.animRate end
     write(b)
+    C.setFollowHint(followHint, b.x, b.z, b.x - ox, b.z - oz)
 
     -- a firm push: the heading leans on the wall the body is stopped by
     if b.cooldown == 0 then
@@ -571,8 +627,10 @@ function M.install()
 
   -- ---- the staircase path (bicycle, surf, underwater, hops) ---------------
 
+  local headingPair = {}   -- the staircase heading, refilled per frame
   local function stairFrame(game, input, hx, hz)
-    pendingHeading = { hx, hz }
+    headingPair[1], headingPair[2] = hx, hz
+    pendingHeading = headingPair
     -- assert the dominant cardinal so dirs_from_input returns non-nil (stick
     -- included) and native reaches tryMove; tryMove swaps in the stepper's dir
     local result = innerUpdate(game, assertDir(input, C.cardinal(hx, hz)))
@@ -582,7 +640,11 @@ function M.install()
 
   -- ---- the seams -----------------------------------------------------------
 
+  local untamedTick = nil     -- finds and follows Untamed Advanced's actor
   Player.update = function(game, input)
+    followHint.fresh = false   -- set again by moveBody when the body walks
+    V.followPace = nil         -- (the same, for the free follower)
+    if untamedTick then V.try("follow.untamed_advanced_find", untamedTick) end
     pendingHeading = nil
     if not enabled() or not input or type(input.isDown) ~= "function" then
       if body and not enabled() then dropBody(true) end
@@ -610,9 +672,15 @@ function M.install()
     local h = pendingHeading
     if h and enabled() and not Player.moving then
       local chosen = stepper.choose(h[1], h[2])
-      if chosen then return innerTry(chosen, game, run, input) end
+      if chosen then
+        local a, b2, c2 = innerTry(chosen, game, run, input)
+        seamCrossed(a)
+        return a, b2, c2
+      end
     end
-    return innerTry(dir, game, run, input)
+    local a, b2, c2 = innerTry(dir, game, run, input)
+    seamCrossed(a)
+    return a, b2, c2
   end
 
   -- ---- the sprite ------------------------------------------------------------
@@ -667,13 +735,15 @@ function M.install()
   local OwSprites = optional("src.core.game3.ow_sprites")
   if OwSprites and type(OwSprites.draw) == "function" and not OwSprites.freeRoamDrawHook then
     local innerOw = OwSprites.draw
+    -- the held draw: one function and argument table for the session,
+    -- refilled per frame (L.capture runs it before returning)
+    local owArgs = { n = 0 }
+    local function heldOw() return innerOw(unpack(owArgs, 1, owArgs.n)) end
     OwSprites.draw = function(graphicsId, px, py, ...)
       local L = V.layer
       if L and (body or seam) and type(L.capture) == "function" and isPlayerAt(px, py) then
-        local args = { n = select("#", ...), ... }
-        return L.capture(function()
-          return innerOw(graphicsId, px, py, unpack(args, 1, args.n))
-        end)
+        C.packInto(owArgs, graphicsId, px, py, ...)
+        return L.capture(heldOw)
       end
       return innerOw(graphicsId, px, py, ...)
     end
@@ -687,13 +757,13 @@ function M.install()
   if SpriteRenderer and type(SpriteRenderer.draw) == "function"
      and not SpriteRenderer.freeRoamDrawHook then
     local innerSr = SpriteRenderer.draw
+    local srArgs = { n = 0 }
+    local function heldSr() return innerSr(unpack(srArgs, 1, srArgs.n)) end
     SpriteRenderer.draw = function(self, px, py, ...)
       local L = V.layer
       if L and (body or seam) and type(L.capture) == "function" and isPlayerAt(px, py) then
-        local args = { n = select("#", ...), ... }
-        return L.capture(function()
-          return innerSr(self, px, py, unpack(args, 1, args.n))
-        end)
+        C.packInto(srArgs, self, px, py, ...)
+        return L.capture(heldSr)
       end
       return innerSr(self, px, py, ...)
     end
@@ -705,11 +775,13 @@ function M.install()
   if FieldEffects and type(FieldEffects.drawSurfBlob) == "function"
      and not FieldEffects.freeRoamBlobHook then
     local innerBlob = FieldEffects.drawSurfBlob
+    local blobArgs = { n = 0 }
+    local function heldBlob() return innerBlob(unpack(blobArgs, 1, blobArgs.n)) end
     FieldEffects.drawSurfBlob = function(...)
       local L = V.layer
       if L and (body or seam) and type(L.capture) == "function" then
-        local args = { n = select("#", ...), ... }
-        return L.capture(function() return innerBlob(unpack(args, 1, args.n)) end)
+        C.packInto(blobArgs, ...)
+        return L.capture(heldBlob)
       end
       return innerBlob(...)
     end
@@ -718,23 +790,54 @@ function M.install()
 
   Player.freeRoamHook = true
 
-  -- TRUE PACE for the party follower (a follower mod's companion): it walks
-  -- each cell over Player.stepFrames, read as the step starts, so hand it the
-  -- slowed one for its own update. Its walk frame is just moving / still, so
-  -- nothing else needs slowing. Only while the free walk is on and the player
-  -- is on foot (not the bicycle, surf or dive), exactly when the player is.
+  -- A follower mod's companion (Wilds of Hoenn, HG/SS or PMD art).
+  -- FOLLOWER = FREE (lib/follow): it walks the player's real path, off the
+  -- grid. FOLLOWER = GRID: 0.5.24's governor (lib/core's
+  -- C.followerGovernor) -- each step timed by how far it really goes (Gen 3
+  -- walks straight to its goal, two cells at once in half the step length
+  -- when it can), a step back through the player held while they cross over
+  -- it, and a steady facing. The field tick runs it after Player.update, so
+  -- the player it follows is this frame's.
   local GenFollower = optional("src.world.game3.Follower")
+  -- the free follower (lib/follow), guarded: if it cannot be set up the
+  -- follower keeps 0.5.24's grid walk and the free walk is untouched
+  local okLoad, Follow = pcall(V.require, "follow")
+  if not okLoad then
+    V.warn("follow load", Follow)
+    Follow = nil
+  end
+  M.followers = {}
   if GenFollower and type(GenFollower.update) == "function"
      and not GenFollower.freeRoamPaceHook then
-    GenFollower.update = C.paceFollowerUpdate(GenFollower.update,
-      { "stepFrames" },
-      function()
-        return enabled() and not Player.biking
-          and C.footFactor(V.option("truePace", false) == true,
-            not (Player.surfing or Player.underwater)) ~= 1
+    local governed = C.followerGovernor(GenFollower.update, {
+      hint = followHint,
+      getNpc = function()
+        return type(GenFollower.current) == "function" and GenFollower.current() or nil
       end,
-      function() return Player end)
+      getPlayer = function() return Player end,
+      straight = true,
+      steadyFacing = true,
+      enabled = enabled,
+    })
+    local okF, rec = false, nil
+    if Follow then okF, rec = pcall(Follow.installGen3, GenFollower, governed) end
+    if okF then
+      M.followers[1] = rec
+    else
+      if Follow then V.warn("follow install", rec) end
+      GenFollower.update = governed
+    end
     GenFollower.freeRoamPaceHook = true
+  end
+  -- Untamed Advanced's own follower actor (found once that mod is loaded)
+  if Follow then
+    local okU, tick, uaRec = pcall(Follow.untamedAdvanced)
+    if okU then
+      untamedTick = tick
+      M.followers[#M.followers + 1] = uaRec
+    else
+      V.warn("follow untamed advanced", tick)
+    end
   end
 
   M.active = function() return enabled() end

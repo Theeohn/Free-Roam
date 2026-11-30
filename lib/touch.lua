@@ -27,6 +27,11 @@ local M = {}
 local DEAD = 0.16           -- the engine's DPAD_DEAD, as a share of the d-pad width
 local SQRT_HALF = 1 / math.sqrt(2)
 
+-- the eight compass headings DIAGONAL snaps to, made once (0.5.21 built both
+-- tables on every frame a finger was down)
+local HX = { 1, SQRT_HALF, 0, -SQRT_HALF, -1, -SQRT_HALF, 0, SQRT_HALF }
+local HY = { 0, SQRT_HALF, 1, SQRT_HALF, 0, -SQRT_HALF, -1, -SQRT_HALF }
+
 -- the live d-pad finger: dx, dy from the d-pad centre and the pad width
 local finger = nil
 
@@ -52,8 +57,6 @@ function M.heading()
   -- DIAGONAL: the nearest of eight 45-degree sectors
   local a = math.atan2(dy, dx)
   local k = math.floor(a / (math.pi / 4) + 0.5) % 8
-  local HX = { 1, SQRT_HALF, 0, -SQRT_HALF, -1, -SQRT_HALF, 0, SQRT_HALF }
-  local HY = { 0, SQRT_HALF, 1, SQRT_HALF, 0, -SQRT_HALF, -1, -SQRT_HALF }
   local hx, hy = HX[k + 1], HY[k + 1]
   if math.abs(hx) < 1e-9 then hx = 0 end
   if math.abs(hy) < 1e-9 then hy = 0 end
@@ -84,12 +87,12 @@ function M.install()
 
   TC.touchpressed = function(self, id, x, y, ...)
     local r = pressed(self, id, x, y, ...)
-    pcall(track, self, id, x, y)
+    V.try("touch.track", track, self, id, x, y)
     return r
   end
   TC.touchmoved = function(self, id, x, y, ...)
     local r = moved(self, id, x, y, ...)
-    pcall(track, self, id, x, y)
+    V.try("touch.track", track, self, id, x, y)
     return r
   end
   TC.touchreleased = function(self, id, x, y, ...)

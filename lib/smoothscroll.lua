@@ -32,6 +32,7 @@
 
 local V = ...
 local unpack = table.unpack or unpack
+local C = V.core
 
 local M = {}
 
@@ -132,12 +133,18 @@ function M.install()
     L.merged = true
   end
 
-  -- a fresh, cleared segment canvas made current
+  -- a fresh, cleared segment canvas made current. The { canvas, held }
+  -- entries are kept and refilled rather than made anew each capture: only
+  -- L.segs points at them, and it is emptied at every pass.
+  local segEntries = {}
   local function openSegment(g, held)
     local i = #L.segs + 1
     local c = sized(L.pool[i], L.A:getWidth(), L.A:getHeight())
     L.pool[i] = c
-    L.segs[i] = { canvas = c, held = held }
+    local e = segEntries[i]
+    if not e then e = {}; segEntries[i] = e end
+    e.canvas, e.held = c, held
+    L.segs[i] = e
     g.setCanvas(c)
     clearAll(g, 0, 0, 0, 0)
     return c
@@ -167,8 +174,8 @@ function M.install()
     woobleApi = nil
     local mod = V.mod
     if mod and type(mod.find) == "function" then
-      local ok, found = pcall(mod.find, mod, "gen3-hd-sprites")
-      local ex = ok and type(found) == "table" and found.exports
+      local okF, found = pcall(mod.find, mod, "gen3-hd-sprites")
+      local ex = okF and type(found) == "table" and found.exports
       if type(ex) == "table" and type(ex.tag) == "function" and type(ex.tagOf) == "function" then
         woobleApi = ex
       end
@@ -205,30 +212,41 @@ function M.install()
       and img:typeOf("Image")
   end
 
-  -- the player's draw as WoobleView recorded draws, nudged back by the shift
+  -- the player's draw as WoobleView recorded draws, nudged back by the shift.
+  -- The tagging g.draw stays a closure of its own per capture, exactly as in
+  -- 0.5.21: love.graphics.draw is shared with WoobleView and other mods that
+  -- swap it in and out, so whatever is in place there is self-contained.
+  -- Only the results table is kept and reused.
+  local woobleOut = { n = 0 }
   local function woobleCapture(g, ex, drawFn)
     local tx, ty = shiftNow()
     local draw = g.draw
     g.draw = function(img, ...)
       if isImage(img) then
         local okT, spec = pcall(ex.tagOf, img)
-        if okT and spec == nil then pcall(ex.tag, img, { scale = 1, anchor = "feet" }) end
+        if okT and spec == nil then
+          -- a fresh spec per image: WoobleView keeps the table it is given
+          local okG, errG = pcall(ex.tag, img, { scale = 1, anchor = "feet" })
+          if not okG then V.warnOnce("smoothscroll.wooble_tag", errG) end
+        end
       end
       return draw(img, ...)
     end
     g.push()
     g.translate(tx, ty)
-    local r = { n = 0 }
-    local function keep(...) r = { n = select("#", ...), ... } end
-    keep(pcall(drawFn))
+    local r = C.packInto(woobleOut, pcall(drawFn))
     g.pop()
     g.draw = draw
     if not r[1] then error(r[2], 0) end
     return unpack(r, 2, r.n)
   end
 
+  -- kept between captures: the draw's results and the { from, to } ranges
+  -- (L.held points at them; it is emptied at every pass)
+  local captureOut, heldRanges = { n = 0 }, {}
+
   -- Called by an arm around a player-anchored draw (the player's sprite, the
-  -- surf blob under it). Draws it into a held segment and points the rest of
+  -- surf blob under it, the free follower walking in step with them). Draws it into a held segment and points the rest of
   -- the pass at a new world segment; or, if this frame does not split, just
   -- draws. (With WoobleView recording the field: see woobleCapture.)
   function L.capture(drawFn)
@@ -256,19 +274,32 @@ function M.install()
     local list = redraws()
     local n0 = list and #list or 0
     openSegment(g, true)
-    local r = { n = 0 }
-    local function keep(...) r = { n = select("#", ...), ... } end
-    keep(pcall(drawFn))
+    -- the draw's results go straight into a kept table and straight back out
+    -- (a capture inside drawFn finishes before this one packs its own)
+    local r = C.packInto(captureOut, pcall(drawFn))
     list = redraws()
-    L.held[#L.held + 1] = { n0 + 1, list and #list or 0 }
+    local k = #L.held + 1
+    local range = heldRanges[k]
+    if not range then range = {}; heldRanges[k] = range end
+    range[1], range[2] = n0 + 1, list and #list or 0
+    L.held[k] = range
     openSegment(g, false)
     L.hasP = true
     if not r[1] then error(r[2], 0) end
     return unpack(r, 2, r.n)
   end
 
+  -- whether a capture this frame lands in the player's held layer (it does
+  -- whenever this frame splits): the free follower picks its drawn pixel by
+  -- it (lib/follow)
+  function L.willHold()
+    return L.active == true and G() ~= nil
+  end
+
   local function heldRedraw(i)
-    for _, h in ipairs(L.held) do
+    local held = L.held
+    for k = 1, #held do
+      local h = held[k]
       if i >= h[1] and i <= h[2] then return true end
     end
     return false
@@ -283,6 +314,35 @@ function M.install()
   -- under it (that compositor's own blits of its layers) passes through
   -- untouched: nothing is ever shifted twice.
   local inBlit = false
+
+  -- The shifted blit's body, run under pcall. Its arguments are put in
+  -- these upvalues by shiftedBlit just before, instead of a closure made
+  -- every frame; inBlit guarantees the body is never re-entered.
+  local bInner, bSelf, bCanvas, bSx, bSy, bZones, bZoneSx, bZoneSy
+  local bWx, bWy, bBx, bBy, bBoxX, bBoxY, bBoxW, bBoxH, bDpiX, bDpiY
+  local bMode, bAlphaMode
+  local function blitBody(g)
+    if not (L.hasP and L.merged and bCanvas == L.A and L.base) then
+      bInner(bSelf, bCanvas, bSx, bSy, bZones, bZoneSx, bZoneSy,
+             bWx, bWy, bBoxX, bBoxY, bBoxW, bBoxH, bDpiX, bDpiY)
+      return
+    end
+    bInner(bSelf, L.base, bSx, bSy, bZones, bZoneSx, bZoneSy,
+           bWx, bWy, bBoxX, bBoxY, bBoxW, bBoxH, bDpiX, bDpiY)
+    -- the segments were drawn onto transparent canvases, so their colour
+    -- is premultiplied: composite them that way or translucent overlays
+    -- (fog, flash darkness) come out darker than the engine drew them
+    if g and g.getBlendMode then bMode, bAlphaMode = g.getBlendMode() end
+    if g and g.setBlendMode then g.setBlendMode("alpha", "premultiplied") end
+    local segs = L.segs
+    for i = 1, #segs do
+      local seg = segs[i]
+      local x, y = bWx, bWy
+      if seg.held then x, y = bBx, bBy end
+      bInner(bSelf, seg.canvas, bSx, bSy, bZones, bZoneSx, bZoneSy,
+             x, y, bBoxX, bBoxY, bBoxW, bBoxH, bDpiX, bDpiY)
+    end
+  end
 
   local function shiftedBlit(inner, self, canvas, sx, sy, zoneList, zoneSx, zoneSy,
                              bx, by, boxX, boxY, boxW, boxH, dpiX, dpiY)
@@ -309,7 +369,8 @@ function M.install()
       L.shiftedRedraws = true
       local list = redraws()
       if list then
-        for i, rd in ipairs(list) do
+        for i = 1, #list do
+          local rd = list[i]
           local own = L.hasP and heldRedraw(i)
           if not own and type(rd.x) == "number" and type(rd.y) == "number" then
             rd.x, rd.y = rd.x - shiftX / sx, rd.y - shiftY / sy
@@ -320,30 +381,15 @@ function M.install()
 
     inBlit = true
     local g = G()
-    local mode, alphaMode
-    local ok, err = pcall(function()
-      if not (L.hasP and L.merged and canvas == L.A and L.base) then
-        inner(self, canvas, sx, sy, zoneList, zoneSx, zoneSy,
-              wx, wy, boxX, boxY, boxW, boxH, dpiX, dpiY)
-        return
-      end
-      inner(self, L.base, sx, sy, zoneList, zoneSx, zoneSy,
-            wx, wy, boxX, boxY, boxW, boxH, dpiX, dpiY)
-      -- the segments were drawn onto transparent canvases, so their colour
-      -- is premultiplied: composite them that way or translucent overlays
-      -- (fog, flash darkness) come out darker than the engine drew them
-      if g and g.getBlendMode then mode, alphaMode = g.getBlendMode() end
-      if g and g.setBlendMode then g.setBlendMode("alpha", "premultiplied") end
-      for _, seg in ipairs(L.segs) do
-        local x, y = wx, wy
-        if seg.held then x, y = bx, by end
-        inner(self, seg.canvas, sx, sy, zoneList, zoneSx, zoneSy,
-              x, y, boxX, boxY, boxW, boxH, dpiX, dpiY)
-      end
-    end)
-    if g and g.setBlendMode and mode then g.setBlendMode(mode, alphaMode) end
+    bMode, bAlphaMode = nil, nil
+    bInner, bSelf, bCanvas, bSx, bSy = inner, self, canvas, sx, sy
+    bZones, bZoneSx, bZoneSy, bWx, bWy, bBx, bBy = zoneList, zoneSx, zoneSy, wx, wy, bx, by
+    bBoxX, bBoxY, bBoxW, bBoxH, bDpiX, bDpiY = boxX, boxY, boxW, boxH, dpiX, dpiY
+    local okB, err = pcall(blitBody, g)
+    if g and g.setBlendMode and bMode then g.setBlendMode(bMode, bAlphaMode) end
+    bInner, bSelf, bCanvas, bZones = nil, nil, nil, nil
     inBlit = false
-    if not ok then error(err, 0) end
+    if not okB then error(err, 0) end
   end
 
   function L.wrapOutermost()
@@ -382,8 +428,11 @@ function M.install()
   if type(innerEnd) == "function" then
     function Renderer:endWorldPass(...)
       if L.hasP and not L.merged then
-        local okM = pcall(merge)
-        if not okM then L.hasP = false end
+        local okM, errM = pcall(merge)
+        if not okM then
+          L.hasP = false
+          V.warnOnce("smoothscroll.merge", errM)
+        end
       end
       return innerEnd(self, ...)
     end
@@ -399,9 +448,11 @@ function M.install()
       if L.wooble then L.folded = true end
       if L.hasP and not L.merged then
         local g = G()
-        pcall(merge)
-        for _, seg in ipairs(L.segs) do
-          if current == seg.canvas then current = L.A end
+        local okM, errM = pcall(merge)
+        if not okM then V.warnOnce("smoothscroll.merge_exchange", errM) end
+        local segs = L.segs
+        for i = 1, #segs do
+          if current == segs[i].canvas then current = L.A end
         end
         if g then g.setCanvas(L.A) end
         L.hasP = false
