@@ -43,6 +43,7 @@ T.CUT_RADIUS = 3       -- the player back within this of an older point ...
 T.CUT_DETOUR = 6       -- ... whose path to them is this much longer: cut the loop
 T.CATCH_UP = 1.35      -- a frame's step is at most this share of the pace
 T.MIN_PACE = 0.5       -- px a frame a held follower may always catch up at
+T.PACE_CAP = 4         -- most px a frame the player's measured move counts for
 T.MAX_LAG = 96         -- more path than this behind: set down LAG_KEEP behind
 T.LAG_KEEP = 16        -- (that far past GAP)
 T.CAP = 192            -- stored points before the arrays are compacted
@@ -390,8 +391,12 @@ function T.step(t, px, pz, pace, facing, open)
   local mx, mz = px - (t.lastPX or px), pz - (t.lastPZ or pz)
   local pmoved = sqrt(mx * mx + mz * mz)
   t.lastPX, t.lastPZ = px, pz
-  pace = tonumber(pace)
-  if not pace or pace <= 1e-6 then pace = pmoved end
+  -- the pace to keep up with: the arm's, or what the player really moved
+  -- (a ledge hop or a scripted walk the arm does not drive), held to a
+  -- walking step so a one-off nudge of the player never becomes a lunge
+  pace = tonumber(pace) or 0
+  local measured = pmoved < T.PACE_CAP and pmoved or T.PACE_CAP
+  if measured > pace then pace = measured end
   if pace > 1e-6 then t.pace = pace end
   t.pn = record(t.pxs, t.pzs, t.pn, px, pz)
 

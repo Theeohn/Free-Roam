@@ -315,8 +315,7 @@ M.wrapPmd = wrapPmd
 -- ------- writing an engine npc (Gen 1 / Gen 2 / Gen 3 follower, Untamed) ---
 
 -- the fields every engine's follower is read by, always in a shape the grid
--- game could produce. `gen` picks the leg clock; `opts.idleTarget` keeps a
--- target on a still follower (none of the engines do).
+-- game could produce. `gen` picks the leg clock and the engine's extras.
 function M.writeNpc(rec, npc, gen, map)
   local t = rec.trail
   local wx, wy, cx, cy = spot(rec)
@@ -446,7 +445,7 @@ function M.wrapNpc(rec, npc, gen)
     local a = rec.dArgs
     a.self, a[1], a[2], a[3], a[4] = self, a1, a2, a3, a4
     local ok, r1, r2
-    if L then ok, r1, r2 = pcall(L.capture, held) else ok, r1, r2 = pcall(held) end
+    if L then ok, r1, r2 = pcall(L.capture, held, true) else ok, r1, r2 = pcall(held) end
     a.self = nil
     restore(self, saved)
     rec.drawing = false
@@ -470,8 +469,6 @@ end
 
 -- ------- the per-generation drivers ----------------------------------------
 
-local packOut = { n = 0 }
-
 -- One engine npc follower and (Gen 1 / 2) Untamed Tohjo's, around the
 -- engine's follower update. `o`:
 --   inner(...)              the engine's own update
@@ -488,6 +485,7 @@ function M.npcDriver(o)
   local gen = o.gen
   rec.gen, recU.gen = gen, gen
   recU.ownFlip = true
+  local packOut = { n = 0 }   -- this wrap's own results table, reused
   if gen == 2 then
     local okN, Npc = pcall(require, "src.world.gen2.Npc")
     if okN and type(Npc) == "table" and type(Npc.grassAt) == "function" then
@@ -567,6 +565,7 @@ function M.installGen3(Follower, grid)
   local rawActor = Follower.actor
   local rec = M.newRecord("engine")
   rec.gen = 3
+  local packOut = { n = 0 }   -- this wrap's own results table, reused
   local function current()
     if type(Follower.current) ~= "function" then return nil end
     local ok, npc = pcall(Follower.current)
@@ -609,7 +608,7 @@ function M.installGen3(Follower, grid)
       cur, curCX, curCY = a, camX, camY
       local L = layer()
       local ok, r1
-      if L then ok, r1 = pcall(L.capture, heldDraw) else ok, r1 = pcall(heldDraw) end
+      if L then ok, r1 = pcall(L.capture, heldDraw, true) else ok, r1 = pcall(heldDraw) end
       cur = nil
       if not ok then error(r1, 0) end
       return r1
@@ -759,7 +758,7 @@ function M.untamedAdvanced()
       local dx, dy = M.drawSpot(rec, L ~= nil and willHold())
       args.a, args[1], args[2], args[3], args[4] = a, sx + (dx - a.px), sy + (dy - a.py), p3, p4
       local ok, r1
-      if L then ok, r1 = pcall(L.capture, heldDraw) else ok, r1 = pcall(heldDraw) end
+      if L then ok, r1 = pcall(L.capture, heldDraw, true) else ok, r1 = pcall(heldDraw) end
       args.a = nil
       if not ok then error(r1, 0) end
       return r1
@@ -769,6 +768,7 @@ function M.untamedAdvanced()
   local function install()
     local Field = E.Field
     local inner = Field.update
+    local packOut = { n = 0 }   -- this wrap's own results table, reused
     Field.update = function(...)
       if actor then M.pre(rec, actor) end
       C.packInto(packOut, inner(...))

@@ -218,9 +218,21 @@ function M.install()
   -- swap it in and out, so whatever is in place there is self-contained.
   -- Only the results table is kept and reused.
   local woobleOut = { n = 0 }
-  local function woobleCapture(g, ex, drawFn)
+  local function woobleCapture(g, ex, drawFn, noTag)
     local tx, ty = shiftNow()
     local draw = g.draw
+    if noTag then
+      -- (the follower: its own mod tags -- and sizes -- the sheets it wants
+      -- WoobleView to draw; anything else it draws, a shared sprite page
+      -- under a palette shader among them, must stay exactly as that mod
+      -- set it, so nothing is tagged here, only nudged)
+      g.push()
+      g.translate(tx, ty)
+      local r = C.packInto(woobleOut, pcall(drawFn))
+      g.pop()
+      if not r[1] then error(r[2], 0) end
+      return unpack(r, 2, r.n)
+    end
     g.draw = function(img, ...)
       if isImage(img) then
         local okT, spec = pcall(ex.tagOf, img)
@@ -246,15 +258,16 @@ function M.install()
   local captureOut, heldRanges = { n = 0 }, {}
 
   -- Called by an arm around a player-anchored draw (the player's sprite, the
-  -- surf blob under it, the free follower walking in step with them). Draws it into a held segment and points the rest of
-  -- the pass at a new world segment; or, if this frame does not split, just
-  -- draws. (With WoobleView recording the field: see woobleCapture.)
-  function L.capture(drawFn)
+  -- surf blob under it, the free follower walking in step with them). Draws
+  -- it into a held segment and points the rest of the pass at a new world
+  -- segment; or, if this frame does not split, just draws. (With WoobleView
+  -- recording the field: see woobleCapture; `noTag` there tags nothing.)
+  function L.capture(drawFn, noTag)
     local g = G()
     if not (L.active and g and type(drawFn) == "function") then
       return drawFn()
     end
-    if L.wooble then return woobleCapture(g, L.wooble, drawFn) end
+    if L.wooble then return woobleCapture(g, L.wooble, drawFn, noTag) end
     local cur = g.getCanvas()
     local R = L.renderer
     if not L.hasP then
