@@ -79,6 +79,19 @@ Version headings match `manifest.json`'s `version`.
   code can't be set up at all, followers keep 0.5.24's grid walk and the
   free walk is untouched.
 
+- **Sizes and art stay the follower mod's.** Free Roam never changes a
+  follower's size (Wilds of Hoenn's and Vivid Worlds OG's Species Sizes,
+  WoobleDex species, WoobleView's sharp field sprites). The spacing it
+  turns along the heading keeps the length the mod worked out from the
+  sized art. With WoobleView drawing the field, the follower is moved with
+  you without tagging anything: the sheets its mod tagged and sized at
+  load keep their tags, and anything else it draws (Untamed Advanced's
+  shared sprite pages under a palette shader) is left exactly as that mod
+  set it.
+- **Ledge hops and scripted walks.** When the game itself moves you (a
+  ledge hop, a script walking you), the follower keeps up at your real
+  speed instead of the last speed the free walk set.
+
 ### Handed back to the game
 - The follower goes back to the game or its mod, put down on its tile, for
   anything that moves it there: a cutscene or script walking it (Bill's
@@ -101,6 +114,14 @@ Version headings match `manifest.json`'s `version`.
   in-between angles), and the gap stays at 16 px.
 - `tests/freefollowua.lua`: Untamed Advanced's real follower state machine
   behind the free walk.
+- `tests/wooblecap.lua`: with WoobleView recording the field, the player's
+  held draw tags its own image (as in 0.5.1) and the follower's tags
+  nothing, while both get the same nudge.
+- Booted stacked with WoobleDex and WoobleView: Emerald with Wilds of
+  Hoenn, FireRed with Untamed Advanced, Crystal and Yellow with Vivid
+  Worlds OG, and Crystal with Untamed Tohjo. Free Roam logs 0 warnings in
+  every stack, and the other mods log the same as they do without Free
+  Roam.
 - Booted through the engine's mod loader alongside Vivid Worlds OG
   (Crystal, Yellow), Wilds of Hoenn (Emerald, real follower adapter for
   1,500 frames, HG/SS and PMD settings), Untamed Tohjo and Untamed
