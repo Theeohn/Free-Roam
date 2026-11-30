@@ -83,8 +83,45 @@ mod.options:define({
   { key = "truePace",  label = "TRUE PACE",     type = "toggle", default = false },
 })
 
+-- ------- logging
+--
+-- The loader's mod.log is a table of methods (info / warn / error), not a
+-- function. Up to 0.5.21 the install failure handlers below called it as
+-- mod.log("..."), which itself raised "attempt to call a table value", so a
+-- failed install took the whole mod down with the wrong error instead of
+-- standing down with the right one.
+local warned = {}
+V.warnings = {}
+
+function V.warn(label, err)
+  local line = tostring(label) .. ": " .. tostring(err)
+  V.warnings[#V.warnings + 1] = line
+  local log = mod.log
+  if type(log) == "table" and type(log.warn) == "function" then
+    log:warn("%s", line)
+  elseif type(log) == "function" then
+    log("free_roam " .. line)
+  end
+end
+
+-- once per label: for anything that can fail every frame
+function V.warnOnce(label, err)
+  if warned[label] then return end
+  warned[label] = true
+  V.warn(label, err)
+end
+
+-- pcall that logs the failure once per label instead of dropping it
+function V.try(label, fn, ...)
+  local ok, a, b, c = pcall(fn, ...)
+  if not ok then V.warnOnce(label, a); return nil end
+  return a, b, c
+end
+
 function V.option(key, default)
-  local value = mod.options:get(key)
+  -- a failed read falls back to the default (the normal walk), and says so
+  local ok, value = pcall(mod.options.get, mod.options, key)
+  if not ok then V.warnOnce("option." .. tostring(key), value); return default end
   if value == nil then return default end
   return value
 end
@@ -95,6 +132,11 @@ end
 -- pick a compat arm), so requiring it is safe on every boot. Absent / failing
 -- reads as Gen 1, the engine's own default.
 local function generation()
+  -- the loader stamps the boot's generation on the mod object (the same
+  -- value it built itself from GameVersion); GameVersion is the fallback
+  -- for engines that predate the field
+  local stamped = tonumber(mod.generation)
+  if stamped == 1 or stamped == 2 or stamped == 3 then return stamped end
   local ok, GameVersion = pcall(require, "src.core.GameVersion")
   if ok and GameVersion and type(GameVersion.generation) == "function" then
     local n = GameVersion.generation()
@@ -130,24 +172,20 @@ end
 local ok, err = pcall(arm.install, V)
 if not ok then
   -- Never leave movement broken: report and stand down.
-  if mod.log then mod.log("free_roam install failed: " .. tostring(err)) end
+  V.warn("install", err)
 end
 
 -- the phone d-pad as an 8-way / 360 heading (TOUCHPAD option)
 local okTouch, errTouch = pcall(function() return V.require("touch").install() end)
-if not okTouch and mod.log then
-  mod.log("free_roam touch install failed: " .. tostring(errTouch))
-end
+if not okTouch then V.warn("touch install", errTouch) end
 
 -- sub-pixel smooth scroll (Gen 1 only in effect; a no-op where no remainder is
 -- reported). Guarded: a render-wrap failure must never break movement.
 local okScroll, errScroll = pcall(function() return V.require("smoothscroll").install() end)
-if not okScroll and mod.log then
-  mod.log("free_roam smoothscroll install failed: " .. tostring(errScroll))
-end
+if not okScroll then V.warn("smoothscroll install", errScroll) end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "0.5.21"
+mod.exports.version = "0.5.24"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()
@@ -163,4 +201,5 @@ mod.exports._internal = {
   generation = V.generation,
   arm = arm,
   subpixel = V.subpixel,
+  warnings = V.warnings,
 }

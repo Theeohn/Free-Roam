@@ -14,10 +14,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam_v0.5.1.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-0.5.24.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam_v0.5.1.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-0.5.24.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -44,7 +44,7 @@ In the Mod Manager (`F10`) → **Free Roam** → **OPTIONS**.
 | `STICK 360` | ON / OFF | ON: the left stick moves you in any direction. OFF: the stick acts like a d-pad (eight directions, or four with KEY DIAGONALS off). |
 | `KEY DIAGONALS` | ON / OFF | ON: holding two directions on the keys or d-pad walks a true diagonal. OFF: keys and d-pad go four ways only, but you still move freely between tiles rather than snapping to the grid. |
 | `TOUCHPAD` | DEFAULT / DIAGONAL / 360 | The on-screen d-pad on phones and tablets. DEFAULT: the game's own four directions. DIAGONAL: your thumb's angle picks one of eight directions. 360: you walk exactly where your thumb points, like a stick. Speed never depends on how far you push. |
-| `TRUE PACE` | OFF / ON | ON: walking and running are a third slower (a tile takes 24 frames walking instead of 16, and 12 running instead of 8). A follower Pokémon slows to stay in step. The bicycle and surfing keep their normal speed. |
+| `TRUE PACE` | OFF / ON | ON: walking and running are slower than the game's own pace (a tile takes 27 frames walking instead of 16, and 12 running instead of 8). The bicycle and surfing keep their normal speed. |
 
 `FREE ROAM`, `STICK 360` and `KEY DIAGONALS` start ON; `TOUCHPAD` starts on
 DEFAULT; `TRUE PACE` starts OFF. Menus and everything else still read the d-pad the normal way.
