@@ -3,6 +3,112 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [0.6.0] - 2026-11-29
+
+### Added
+- **Follower Pokémon walk free.** A follower no longer steps tile by tile.
+  It walks the path you really walked, at your speed, one tile of path
+  behind you, in any direction. Walk a circle and it walks the same circle.
+  This covers Yellow's Pikachu, Vivid Worlds OG and Wilds of Hoenn (Vivid
+  Worlds) with HG/SS or PMD art, and Untamed Tohjo and Untamed Advanced, on
+  all 11 games.
+  - **Smooth.** Each frame it moves exactly as far along the path as you
+    have gone past it: no stop-start, no staircase on a diagonal, no
+    lunge. If it falls behind (you walked over it, say), it catches up at
+    up to 1.35x your pace, never in one jump.
+  - **Never through a wall.** The path is where your own body went.
+  - **Turning back.** Walk back the way you came and the loop you just made
+    is cut out of its path. It stops while you walk over it, then follows on
+    the other side. Stop on top of it and after a moment it steps round to
+    your back: one tile behind the way you are facing, never out in front
+    of you, wherever it came from, facing the same way you are. If that spot
+    is blocked (a wall or a building at your back), it goes back along the
+    path you just walked instead, and only then the way it came. The tiles
+    on the way are checked with the game's own tile and NPC rules only. No
+    follower mod's collision hook is asked, so a wild Pokémon standing
+    there is never bumped into a battle by the check. Spinning the stick on
+    the spot doesn't drag it in.
+  - **Map edges.** Crossing from a town onto a route, it carries on walking
+    behind you, with no jump, including on the GBA games, where the game
+    makes a new follower at every map change. Doors, warps and Fly put it
+    down where the game always has.
+  - **Facing (GBC, HG/SS and PMD sheets all have four directions).** It
+    faces the way it is really heading, sticks with that direction near a
+    45° tie the same way you do, and has to head a new way for a few frames
+    before it turns, so it never flickers on a diagonal. Standing, it turns
+    to watch you if you walk around it.
+  - **Walk cycle.** Its legs run on the distance it covers, slow on
+    diagonals like yours, and follow TRUE PACE, so they never move faster
+    than it does. That covers Gen 1's leg clock, Gen 2's step frames, the
+    HG/SS walk both Wooble mods time from the step length, the PMD walk
+    animation, and Untamed Advanced's own anims.
+  - **Steady on screen.** It moves on screen with you (the smooth scroll's
+    layer), so on a diagonal it stays exactly the same distance from you
+    instead of shaking by a pixel. On Gold, Silver and Crystal it is placed
+    at its exact position, the same way you are.
+  - **Vivid Worlds OG / Wilds of Hoenn.** The extra spacing these mods give
+    a large sprite (along one of four directions) is pointed back along the
+    way the follower is really walking, eased into each turn, and only for
+    the draw. The mod's own value is put back before its next tick reads it.
+  - **Untamed Tohjo.** Its own follower NPC is walked the same way, with its
+    bobbing GBC idle animation left as it is. In Yellow, with Pikachu out as
+    well, it walks two tiles behind you, behind Pikachu, rather than on top
+    of it.
+  - **Untamed Advanced.** Its follower actor walks the trail while the mod's
+    own state machine keeps running: coming out of and going into its ball,
+    talking, scripts and ledge hops are still its own, and its walk and run
+    animations are turned to face the way it is going.
+- **FOLLOWER option** (FREE / GRID, starts on FREE). GRID brings back
+  0.5.24's tile-by-tile follower on the next frame.
+- `exports.follower()`: the free follower's position (world px, its
+  centre) and facing, or nil.
+
+### Safety
+- **No crash at any angle.** The engines' own NPC step reads a follower's
+  facing as one of four directions and its step target as a whole tile
+  (Gen 1 indexes its direction table with the facing, and lands the step
+  on the target). A follower moved off the grid with any other facing, a
+  fractional tile, or a step with no target stops the game there, and
+  only when walking at an angle. Now every field the engine and the follower mods read
+  is always something the grid game could have produced: whole tiles,
+  whole pixels, a tile computed from those pixels, one of the four
+  facings, and a whole-tile target whenever it is moving. The engine's own
+  step for the follower is switched off while Free Roam walks it, then
+  handed back on its tile. Every hook is guarded: if one fails, it is
+  logged once and the follower is left to its own code. If the follower
+  code can't be set up at all, followers keep 0.5.24's grid walk and the
+  free walk is untouched.
+
+### Handed back to the game
+- The follower goes back to the game or its mod, put down on its tile, for
+  anything that moves it there: a cutscene or script walking it (Bill's
+  House, the Fan Club, Oak's Lab, Gold's scripted moves), Yellow's Poké
+  Center hop and story scenes, and Untamed Advanced's ball, talk and
+  scripts. The same happens when `FOLLOWER` is set to GRID or `FREE ROAM`
+  is OFF.
+
+### Development
+- `lib/trail.lua` (the path maths, unit-pure) and `lib/follow.lua` (the
+  followers of each generation and each follower mod).
+- `tests/freefollow1.lua`, `freefollow2.lua`, `freefollow3.lua`: the
+  engine's real Gen 1, Gen 2 and Gen 3 followers behind the free walk at
+  every angle, on curves, circles, back-and-forth, stop-and-go and a
+  spinning stick, walking, running and at TRUE PACE, and stopping on top of
+  the follower facing each of the four ways (it settles one tile behind
+  your back every time). Every frame they check
+  each field the engine and mods read, and they also cover map edges,
+  warps and hand-backs. Speed wobble is 0 at every angle (0.5.24: 5-16% at
+  in-between angles), and the gap stays at 16 px.
+- `tests/freefollowua.lua`: Untamed Advanced's real follower state machine
+  behind the free walk.
+- Booted through the engine's mod loader alongside Vivid Worlds OG
+  (Crystal, Yellow), Wilds of Hoenn (Emerald, real follower adapter for
+  1,500 frames, HG/SS and PMD settings), Untamed Tohjo and Untamed
+  Advanced: 0 Free Roam warnings, 0 errors from those mods' follower ticks.
+- `tests/benchfollow.lua`: the free follower makes no garbage per frame
+  (0.1 bytes over the engine's own follower, collector stopped, JIT off).
+  `luacheck .` reports no warnings.
+
 ## [0.5.24] - 2026-11-29
 
 ### Fixed

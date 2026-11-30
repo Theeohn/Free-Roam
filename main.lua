@@ -41,6 +41,10 @@
 --           step; the arm neuters the native direction read, lets update run
 --           all its gates, and fires tryMove once per cell crossed.
 --
+-- A party follower walks free as well (0.6.0, lib/trail + lib/follow): it
+-- follows the player's real path, one cell behind, on every generation and
+-- for the follower mods that ride the engine's follower or bring their own.
+--
 -- Nothing here writes save state, rolls encounters or decides what a warp
 -- does. It moves a point, keeps the cell honest, and lets the engine be the
 -- engine. Turn the option off, or let any native assumption fall through, and
@@ -81,6 +85,8 @@ mod.options:define({
   { key = "touchpad",  label = "TOUCHPAD",      type = "choice", default = "default",
     choices = { { "DEFAULT", "default" }, { "DIAGONAL", "diagonal" }, { "360", "360" } } },
   { key = "truePace",  label = "TRUE PACE",     type = "toggle", default = false },
+  { key = "follower",  label = "FOLLOWER",      type = "choice", default = "free",
+    choices = { { "FREE", "free" }, { "GRID", "grid" } } },
 })
 
 -- ------- logging
@@ -185,7 +191,7 @@ local okScroll, errScroll = pcall(function() return V.require("smoothscroll").in
 if not okScroll then V.warn("smoothscroll install", errScroll) end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "0.5.24"
+mod.exports.version = "0.6.0"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()
@@ -193,6 +199,14 @@ end
 mod.exports.position = function()
   if not arm.position then return nil end
   return arm.position()
+end
+-- the free follower's spot (world px, its centre) and facing, or nil
+mod.exports.follower = function()
+  for _, rec in ipairs(arm.followers or {}) do
+    local t = rec.active and rec.trail
+    if t and t.fx then return t.fx, t.fz, t.facing end
+  end
+  return nil
 end
 -- named for the suite: the pure core and the active arm's internals, so each
 -- generation's walk can be driven headlessly
@@ -202,4 +216,5 @@ mod.exports._internal = {
   arm = arm,
   subpixel = V.subpixel,
   warnings = V.warnings,
+  followers = arm.followers,
 }

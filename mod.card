@@ -1,10 +1,10 @@
 -- Sharing metadata.  Read by tooling and the manager detail pane; never by
 -- the loader's merge.
 return {
-  summary = "Walk, cycle and surf in any direction on the overhead map in Gen 1, 2 and 3.",
+  summary = "Walk, cycle and surf in any direction on the overhead map in Gen 1, 2 and 3, with your follower Pokemon walking free behind you.",
   author = "Theeohn",
   contact = "",
-  tags = { "movement", "overworld", "controller", "quality-of-life" },
+  tags = { "movement", "overworld", "controller", "quality-of-life", "followers" },
   differences = {
     changed = {
       "overworld walking, running, surfing and diving (and cycling on Gen 1/2) move smoothly in any direction instead of one tile at a time; keys and d-pad give eight directions, a left stick a full 360",
@@ -13,6 +13,8 @@ return {
       "the screen scrolls smoothly on diagonals with the player held steady (Gen 1 and Gen 3 by canvas, Gen 2 by its own draw)",
       "crossing a map edge (town to route) keeps the player on the line they were walking; doors and warps unchanged",
       "ice, currents, spinners, slides, waterfalls and whirlpools are entered through the game's own tile step and run tile by tile as normal",
+      "a follower Pokemon walks the player's real path off the grid, at the player's speed, one tile behind, in any direction and around curves; never through a wall, never through the player on a turn, carried across map edges without a jump; stop on top of it and it steps round to the player's back (one tile behind their facing)",
+      "followers of Yellow, Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo and Untamed Advanced (GBC, HG/SS or PMD art) all walk free: facing from the real heading (four directions, held steady on diagonals), walk cycle on distance, a large sprite's spacing pointed along the real heading, drawn steady with the player",
     },
     added = {
       "FREE ROAM: ON / OFF -- OFF restores the normal grid walk on the next frame",
@@ -20,6 +22,7 @@ return {
       "KEY DIAGONALS: ON / OFF -- OFF limits keys and d-pad to four ways, still off-grid",
       "TOUCHPAD: DEFAULT / DIAGONAL / 360 -- the phone on-screen d-pad as four, eight or any direction",
       "TRUE PACE: OFF / ON -- ON walks and runs slower than the game (27 frames a tile walking, 12 running) on all 11 games; the bicycle and surf keep their speed",
+      "FOLLOWER: FREE / GRID -- FREE walks a follower Pokemon off the grid; GRID keeps 0.5.24's tile-by-tile follower",
     },
     known = {
       "Gen 3 bicycle still steps a tile at a time (any direction works, as a zig-zag)",
@@ -27,6 +30,8 @@ return {
       "custom touch skins keep their own d-pad handling; TOUCHPAD applies to the built-in on-screen d-pad",
       "works with WoobleView (gen3-hd-sprites): its screen-resolution field sprites scroll with the world",
       "no camera changes: the view stays the flat overhead one",
+      "a follower is handed back to its own code (set down on its tile) for cutscenes and scripts that move it, Yellow's counter hop and story scenes, and Untamed Advanced's ball, talk and scripts",
+      "talking to a follower works when it stands on the tile the player faces",
     },
   },
   credits = {
