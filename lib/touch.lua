@@ -36,7 +36,7 @@ local HY = { 0, SQRT_HALF, 1, SQRT_HALF, 0, -SQRT_HALF, -1, -SQRT_HALF }
 local finger = nil
 
 function M.mode()
-  local m = V.option("touchpad", "default")
+  local m = V.option("touchpad", "360")
   if m == "diagonal" or m == "360" then return m end
   return "default"
 end
