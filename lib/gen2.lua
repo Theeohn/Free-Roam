@@ -820,6 +820,88 @@ function M.install()
     p.turnArmed = true
   end
 
+  -- open water to land on already surfing: a party mon that can surf --
+  -- taught it, or let by a mod (FieldMoves.partyMoveUser asks the same
+  -- fieldmove.eligibility chain the party menu's SURF row does)
+  Arm.surfMon = function()
+    local w = worldNow()
+    if not (w and FieldMoves and type(FieldMoves.partyMoveUser) == "function") then return nil end
+    local ctx = nil
+    if type(w.fieldContext) == "function" then
+      local okC, c = pcall(w.fieldContext, w)
+      if okC then ctx = c end
+    end
+    local party = ctx and ctx.party
+    if not party then
+      local save = (w.game and w.game.save) or (ctx and ctx.save)
+      party = save and save.party
+    end
+    if type(party) ~= "table" then return nil end
+    -- the FOGBADGE first, as TrySurfOW asks it
+    if type(FieldMoves.hasBadge) == "function" and FieldMoves.BADGE then
+      local save = (ctx and ctx.save) or (w.game and w.game.save)
+      local okH, has = pcall(FieldMoves.hasBadge, save, FieldMoves.BADGE.SURF)
+      if not (okH and has) then return nil end
+    end
+    local ok, mon = pcall(FieldMoves.partyMoveUser, party, "SURF", ctx)
+    if ok and type(mon) == "table" then return mon end
+    return nil
+  end
+  Arm.surfLandable = function(cx, cy)
+    local w = worldNow()
+    local p = w and w.player
+    if not (p and w.map and Permissions and type(Permissions.surfable) == "function") then return false end
+    local ok, kind = pcall(surfableAt, w.map, cx, cy)
+    if not (ok and kind == "water") then return false end
+    -- never a waterfall or a current: those take the d-pad away
+    local okC, coll = pcall(w.map.cellCollision, w.map, cx, cy)
+    if not okC or coll == nil then return false end
+    if type(Permissions.isWaterfall) == "function" and Permissions.isWaterfall(coll) then return false end
+    if forcedAt(w, cx, cy) then return false end
+    local npc = callOr(w, "npcAt", nil, cx, cy)
+    if npc and npc ~= p and not npc.passable then return false end
+    for _, e in ipairs(w.entities or {}) do
+      if e ~= p and not e.passable and e.cellX == cx and e.cellY == cy then return false end
+    end
+    return Arm.surfMon() ~= nil
+  end
+  -- touch down already on the Pokemon's back (runSurf's player state and
+  -- music, minus the got-on text: the ride's descent is the arrival)
+  Arm.landOntoSurf = function(cx, cy, f)
+    Arm.land(cx, cy, f)
+    local w = worldNow()
+    if not (w and w.player and FieldMoves) then return end
+    local mon = Arm.surfMon()
+    local state = type(FieldMoves.surfType) == "function" and FieldMoves.surfType(mon)
+      or FieldMoves.PLAYER_SURF
+    if type(w.applyPlayerState) == "function" and state ~= nil then
+      V.try("gen2.flight_surf_on", w.applyPlayerState, w, state)
+    end
+    local data = w.game and w.game.data
+    if data and data.audio and data.audio.runtime and w.map then
+      V.try("gen2.flight_surf_music", function()
+        local Music = require("src.core.Music")
+        Music.playMap(data, w.map.id, nil, true, nil,
+          type(w.mapMusicSong) == "function" and w:mapMusicSong(w.map.id) or nil)
+      end)
+    end
+  end
+
+  -- the surf ride (lib/flight): surfing, not fishing
+  Arm.surfRiding = function()
+    local w = worldNow()
+    return w ~= nil and w.player ~= nil and surfing(w) and not w.player.fishing
+  end
+  Arm.party = function()
+    local w = worldNow()
+    local save = w and w.game and w.game.save
+    return save and save.party or nil
+  end
+  Arm.game = function()
+    local w = worldNow()
+    return w and w.game or nil
+  end
+
   local GenFollowerMod = optional("src.world.gen2.Follower")
   -- (one list for the session, refilled per call: the flight asks every frame)
   local followerList = {}
@@ -902,9 +984,23 @@ function M.install()
   end
   -- anywhere FLY works (surfing included: off the Pokemon's back)
   Arm.canTakeOff = function() return true end
-  -- FLIGHT or MAP, asked over the party menu (the menu box the engine's own
-  -- mod prompts use on Red and Gold); B goes back to the party menu
+  -- FLIGHT or MAP, asked over the party menu in Gold's own submenu box (the
+  -- one the FLY row was picked from, reopened with the two answers); B goes
+  -- back to the party list. Anything else on top: the engine's menu box.
   Arm.prompt = function(game, labels, onChoose)
+    local top = game and game.stack and game.stack:top()
+    if type(top) == "table" and type(top.updateSubmenu) == "function"
+       and type(top.closeSubmenu) == "function" and type(top.party) == "table" then
+      local mon = top.party[top.index]
+      local items = {}
+      for i, label in ipairs(labels) do
+        local index = i
+        items[i] = { id = "FREE_ROAM_" .. tostring(label), label = label,
+          onSelect = function() onChoose(index) end }
+      end
+      top.submenu = { items = items, index = 1, mon = mon, slot = top.index }
+      return
+    end
     local Menu = require("src.ui.Menu")
     local items = {}
     for i, label in ipairs(labels) do
@@ -995,6 +1091,7 @@ function M.install()
   -- stepBody: free motion owns the frame when it is allowed; otherwise the
   -- native loop runs as it always does, with the stick steering its step
   local stepOut = { n = 0 }   -- the native step's results, reused per frame
+  local function airCollision() return 0x00 end   -- COLL_FLOOR: nothing forces a step
   function World:stepBody(...)
     followHint.fresh = false   -- set again by tick when the free walk drives
     V.followPace = nil         -- (the same, for the free follower)
@@ -1005,14 +1102,23 @@ function M.install()
         -- the native loop runs (scripts, people, the menu drain) with no
         -- step; the flight moves the body once the world is idle
         self.heldDir = nil
-        local outF = C.packInto(stepOut, innerStep(self, ...))
+        -- nothing underfoot in the air: the native loop's .CheckTile reads
+        -- the collision of the cell the body is over, and a door there
+        -- forces a step DOWN (a current, a whirlpool or an ice latch would
+        -- pull the same way) -- so it reads plain floor while airborne
+        self.turningDirection = nil
+        local ownColl = rawget(self, "playerCollision")
+        rawset(self, "playerCollision", airCollision)
+        local outF = C.packInto(stepOut, pcall(innerStep, self, ...))
+        rawset(self, "playerCollision", ownColl)
+        if not outF[1] then error(outF[2], 0) end
         if self.player and self.map and not self.player.moving
            and driving(self) and not busy(self) then
           local game = self.game
           local ok, err = pcall(F.tick, game and game.input)
           if not ok then V.warn("gen2.flight", err); F.abort("failed") end
         end
-        return unpackResults(outF, 1, outF.n)
+        return unpackResults(outF, 2, outF.n)
       end
     end
     local heading = self._frHeading
@@ -1073,12 +1179,56 @@ function M.install()
     local G2 = function() return love.graphics end
     local rSelf, rOx, rOy, rScale, rPx, rPy = nil, 0, 0, 1, 0, 0
     local rArgs = { n = 0 }
+    -- the surf ride: the player on foot (Gold's normal state sprite, with its
+    -- own palette), standing, seated on the Pokemon's back -- the game's surf
+    -- sprite is the Pokemon, drawn under them instead
+    local normal = { w = nil, name = nil, daytime = nil, sprite = nil, spriteDef = nil }
+    local function normalSprite(w)
+      if not (w and FieldMoves and type(FieldMoves.stateSprite) == "function") then return nil end
+      local gender = type(w.playerGender) == "function" and callOr(w, "playerGender", nil) or nil
+      local name = FieldMoves.stateSprite(FieldMoves.PLAYER_NORMAL, gender)
+      local def = name and type(w.sprites) == "table" and w.sprites[name]
+      if not def then return nil end
+      if normal.w ~= w or normal.name ~= name or not normal.sprite then
+        local holder = {}
+        local okS = pcall(Player.setSprite, holder, def)
+        if not (okS and holder.sprite) then return nil end
+        normal.w, normal.name, normal.daytime = w, name, false
+        normal.sprite, normal.spriteDef = holder.sprite, holder.spriteDef
+      end
+      if normal.daytime ~= w.daytime and type(w.applySpritePalette) == "function" then
+        local entity = { sprite = normal.sprite, spriteDef = normal.spriteDef }
+        if type(w.playerObjectDef) == "function" then
+          local okD, d = pcall(w.playerObjectDef, w)
+          if okD then entity.def = d end
+        end
+        V.try("gen2.surf_ride_palette", w.applySpritePalette, w, entity)
+        normal.daytime = w.daytime
+      end
+      return normal.sprite, normal.spriteDef
+    end
+    local function standing() return 0 end
     local function rider(dx, dy)
       local G = G2()
       local me = rSelf
       G.pop()                                  -- out of the ride's space
       me.px, me.py = rPx + dx, rPy + dy
+      local surf = F.surfRiding()
+      local keepSprite, keepDef, ownPhase, swapped = nil, nil, nil, false
+      if surf then
+        local ns, nd = normalSprite(worldNow())
+        if ns then
+          keepSprite, keepDef, swapped = me.sprite, me.spriteDef, true
+          me.sprite, me.spriteDef = ns, nd
+        end
+        ownPhase = rawget(me, "walkPhase")
+        rawset(me, "walkPhase", standing)
+      end
       local ok, a, b = pcall(innerRide, me, rOx, rOy, rScale, unpackResults(rArgs, 1, rArgs.n))
+      if surf then
+        if swapped then me.sprite, me.spriteDef = keepSprite, keepDef end
+        rawset(me, "walkPhase", ownPhase)
+      end
       me.px, me.py = rPx, rPy
       G.push()
       G.translate(rOx, rOy)

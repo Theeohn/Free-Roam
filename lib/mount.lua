@@ -25,10 +25,12 @@
 -- An art handle answers four things for the flight core (lib/flight):
 --   art:tick(clock)                      advance its own animation one frame,
 --                                        setting art.beat (0 / 1: which wing
---                                        frame shows) when its frames follow
---                                        the shared beat -- the ride bobs on
---                                        it, so mount and rider move as one;
---                                        nil for art that animates itself (PMD)
+--                                        frame shows; art.beats > 2 for more
+--                                        frames, 0 always the rest frame) when
+--                                        its frames follow the shared beat --
+--                                        the ride bobs on it, so mount and
+--                                        rider move as one; nil for art that
+--                                        animates itself (PMD)
 --   art:height(facing)                   px its art reaches above its feet
 --   art:seat(facing)                     exact rider seat (x from the tile's
 --                                        left, y from its top), or nil
@@ -134,6 +136,42 @@ end
 -- 10 and 11 frames in turn, 5% slower than 10 on average)
 local function beat(clock) return floor((clock or 0) / M.FLAP_TICKS) % 2 end
 
+-- The walk cycle the follower mods walk their Pokemon with (Vivid Worlds
+-- OG's and Wilds of Hoenn's lib/follower_adapter, the engine's own walker
+-- step on Gen 1 / 2): one foot's walk frame, stand, the other foot's, stand,
+-- each held a FLAP_TICKS -- so the bob (every frame but the stand) keeps its
+-- pace. Two frames only (walkA, walkB) never reach the stand, and on a GBC
+-- sheet facing up or down walkB is walkA mirrored: a flier's wings stood
+-- still. Beats: the stand 0, each foot its own (1, 2), so each is measured.
+local WALK_CYCLE = { "walkA", "stand", "walkB", "stand" }
+local WALK_BEAT = { 1, 0, 2, 0 }
+local function walkStep(clock)
+  local i = floor((clock or 0) / M.FLAP_TICKS) % 4 + 1
+  return WALK_CYCLE[i], WALK_BEAT[i]
+end
+M.walkStep = walkStep
+
+-- The art a follower mod has for the air or the water. An HG/SS or GBC
+-- renderer (Vivid Worlds OG's, Wilds of Hoenn's, any renderer with a
+-- `presentation` and an `imagePath`) is asked for each presentation in turn,
+-- and counts only when the sheet it resolves to really is that one (these
+-- renderers fall back to the land sheet when a species has no other): its
+-- own art, by what is installed, never by a list of species -- so a dex
+-- mod's new Pokemon, or another sprite pack, carries through.
+M.FLY_ART = { "levitates" }               -- hovering / flying sheets
+M.SURF_ART = { "swimming", "levitates" }   -- on water: its swim sheet, else its hovering one
+local function presentationArt(rr, wants)
+  if type(rr) ~= "table" or type(rr.imagePath) ~= "function" then return nil end
+  for _, pres in ipairs(wants) do
+    rr.presentation = pres
+    local ok, path = pcall(rr.imagePath, rr)
+    if ok and type(path) == "string" and path:find("/" .. pres .. "/", 1, true) then return pres end
+  end
+  rr.presentation = "land"
+  return nil
+end
+M._presentationArt = presentationArt
+
 -- ========================================================================
 -- Source: Wilds of Hoenn (Gen 3) -- HG/SS or PMD, its own FlyMount
 -- ========================================================================
@@ -156,25 +194,89 @@ local function wildsOfHoenn(game, mon)
   mine.chosen = mon
   local ok, r = pcall(mine._renderer, mine)
   if not ok or type(r) ~= "table" or type(r.draw) ~= "function" then return nil end
-  -- Wilds of Hoenn hands a species with no flying art to its stand-in
-  -- Pidgeot; the player picked THIS Pokemon, so its own art is looked for
-  -- in the next source instead
+  -- Wilds of Hoenn's own Fly hands a Pokemon with no flying art (its
+  -- Config.FLY_MOUNT.noFlight list: Doduo, Delibird ...) to a stand-in
+  -- Pidgeot. Here the Pokemon walks the air on its own walk art, so any
+  -- Pokemon that knows FLY -- a cheat's Mewtwo, a Doduo -- is drawn as
+  -- itself: its renderer made by Wilds of Hoenn's own renderer factory, the
+  -- one its wild Pokemon are drawn with (SpawnManager:refreshSpriteStyle,
+  -- run on a one-entity stand-in so nothing of the mod's own changes)
   local species = speciesGen3(mon)
-  if tonumber(mine.key) == 18 and species ~= 18 then return nil end
+  if tonumber(mine.key) == 18 and species ~= 18 then
+    r = nil
+    local EP = found.exports.enginePatch
+    local sm = found.exports.spawnManager
+    local smCls = type(sm) == "table" and getmetatable(sm) or nil
+    smCls = type(smCls) == "table" and (type(smCls.__index) == "table" and smCls.__index or smCls) or nil
+    local okK, key = false, nil
+    if type(EP) == "table" and type(EP.nationalFor) == "function" then okK, key = pcall(EP.nationalFor, species) end
+    if okK and key and smCls and type(smCls.refreshSpriteStyle) == "function" then
+      local shiny = false
+      if type(EP.isShiny) == "function" and mon.personality ~= nil then
+        local okS, sh = pcall(EP.isShiny, mon.personality, tonumber(mon.otId), tonumber(mon.otSecretId))
+        shiny = okS and sh == true
+      end
+      local one = { renderer = {}, dex = key, shiny = shiny, terrain = "land" }
+      local standIn = setmetatable({ mod = flyMount.mod, entities = { one }, underwater = false },
+        { __index = smCls })
+      local okF = pcall(smCls.refreshSpriteStyle, standIn)
+      local fresh = okF and one.renderer or nil
+      if type(fresh) == "table" and type(fresh.draw) == "function" then
+        -- art installed for it? (an HG/SS sheet path, or PMD sheet info)
+        local has = fresh.isPmd and fresh.info ~= nil
+        if not fresh.isPmd and type(fresh.imagePath) == "function" then
+          local okP, path = pcall(fresh.imagePath, fresh)
+          has = okP and path ~= nil
+        end
+        if has then
+          fresh.clock = 0
+          r = fresh
+          mine.renderer, mine.key = fresh, key
+        end
+      end
+    end
+    -- no art of its own at all: the next source draws THIS Pokemon instead
+    if not r then return nil end
+  end
 
-  local art = { source = "wilds_of_hoenn", style = r.isPmd and "pmd" or "hgss", r = r, fm = mine }
-  local POSE_A, POSE_B = "walkA", "walkB"
+  local art = { source = "wilds_of_hoenn", style = r.isPmd and "pmd" or "hgss", r = r, fm = mine,
+    beats = 3, presentation = "land", pmdAnim = "walk", pmdSwim = false, water = false }
+  local POSE_A = "walkA"
 
+  -- what it rides as: "fly" its flying art where it has one (PMD its "fly"
+  -- animation; HG/SS its hovering sheet), else its walk; "surf" its own
+  -- water art (PMD cut at its waterline, as its followers swim; HG/SS its
+  -- swimming sheet, else its hovering one), else its walk
+  function art:mode(m)
+    local rr = self.r
+    self.water = false
+    if rr.isPmd then
+      local info = type(rr.info) == "table" and rr.info or {}
+      self.pmdAnim = (m == "fly" and info.fly) and "fly" or "walk"
+      local okC, can = false, false
+      if m == "surf" and type(rr.canSwim) == "function" then okC, can = pcall(rr.canSwim, rr) end
+      self.pmdSwim = okC and can == true
+      self.water = self.pmdSwim
+    else
+      local got = nil
+      if m == "fly" then got = presentationArt(rr, M.FLY_ART)
+      elseif m == "surf" then got = presentationArt(rr, M.SURF_ART) end
+      self.presentation = got or "land"
+      self.water = m == "surf" and got ~= nil
+    end
+  end
+
+  -- its followers' own walk: HG/SS on the walk cycle above, PMD its walk
+  -- (or fly) animation (PMD art animates itself and does not bob)
   function art:tick(clock)
     local rr = self.r
     if rr.isPmd then
-      rr.swimming = false
-      if type(rr.advanceAs) == "function" then rr:advanceAs("fly", 1, "walk") end
+      rr.swimming = self.pmdSwim
+      if type(rr.advanceAs) == "function" then rr:advanceAs(self.pmdAnim, 1, "walk") end
       self.beat = nil
     else
-      rr.presentation = "land"
-      self.beat = beat(clock)
-      self.pose = self.beat == 0 and POSE_A or POSE_B
+      rr.presentation = self.presentation
+      self.pose, self.beat = walkStep(clock)
     end
   end
 
@@ -182,7 +284,7 @@ local function wildsOfHoenn(game, mon)
     local rr = self.r
     local okH, h
     if rr.isPmd then
-      okH, h = pcall(rr.headLift, rr, { "fly", "walk" })
+      okH, h = pcall(rr.headLift, rr, { self.pmdAnim, "walk" })
     elseif type(rr.headLift) == "function" then
       okH, h = pcall(rr.headLift, rr)
     end
@@ -206,7 +308,7 @@ local function wildsOfHoenn(game, mon)
 
   function art:draw(tileX, tileY, camX, camY, facing)
     local rr = self.r
-    return rr:draw(tileX, tileY, camX, camY, facing, self.pose or POSE_A)
+    return rr:draw(tileX, tileY, camX, camY, facing, self.pose or "stand")
   end
 
   return art
@@ -239,18 +341,40 @@ local function untamedAdvanced(game, mon)
   local art = { source = "untamed_advanced", style = "gba", E = E, sheet = sheet, row = row,
     fh = fh, asym = asym, flap = 0 }
 
-  function art:tick(clock) self.flap = beat(clock); self.beat = self.flap end
+  -- its follower's own walk: its "go" animation (sAnimTable_Following:
+  -- stand, walk, walk, stand, read from its own tables), timed so each half
+  -- lasts a FLAP_TICKS -- the bob rides its walk frame
+  local Fo = E.Follower
+  local goAnims = type(Fo) == "table" and type(Fo.ANIMS) == "table" and type(Fo.animFrame) == "function"
+    and Fo.ANIMS[asym] and Fo.ANIMS[asym].go or nil
+  if type(goAnims) ~= "table" or type(goAnims.down) ~= "table" then goAnims = nil end
+  art.t = 0
+  function art:tick(clock)
+    if goAnims then
+      self.t = floor((clock or 0) * 12 / M.FLAP_TICKS)
+      local f = Fo.animFrame(goAnims.down, self.t)
+      self.beat = (f == goAnims.down[1]) and 0 or 1
+    else
+      self.beat = beat(clock)
+    end
+    self.flap = self.beat
+  end
   function art:height() return max(8, self.fh - 2) end
   function art:seat() return nil end
 
   function art:draw(tileX, tileY, camX, camY, facing)
-    local f = UA_FACE[facing] or 0
-    local flip = false
-    if facing == "right" then
-      if self.asym then f = 6 else flip = true end
+    local f, flip
+    local anim = goAnims and goAnims[facing]
+    if anim then
+      f, flip = Fo.animFrame(anim, self.t)
+    else
+      f, flip = UA_FACE[facing] or 0, false
+      if facing == "right" then
+        if self.asym then f = 6 else flip = true end
+      end
+      -- the walk frame on the walk beat: its legs (or wings) move in the air
+      f = f + self.flap
     end
-    -- the walk frame on the down beat: its legs (or wings) move in the air
-    f = f + self.flap
     return self.E.Gfx.draw(self.sheet, f, flip, self.row, floor(tileX - camX), floor(tileY - camY))
   end
 
@@ -280,10 +404,21 @@ local function vividWorldsOg(game, mon)
     if not okP or not path then return nil end
   end
 
-  local art = { source = "vivid_worlds_og", style = style == "followers" and "gbc" or "hgss", r = r }
+  -- its followers' own walk cycle (lib/follower_adapter), see walkStep
+  local art = { source = "vivid_worlds_og", style = style == "followers" and "gbc" or "hgss", r = r,
+    beats = 3, presentation = "land", water = false }
+  -- "fly": its hovering sheet where it has one; "surf": its swimming sheet,
+  -- else its hovering one (as its followers on water); else its walk
+  function art:mode(m)
+    local got = nil
+    if m == "fly" then got = presentationArt(self.r, M.FLY_ART)
+    elseif m == "surf" then got = presentationArt(self.r, M.SURF_ART) end
+    self.presentation = got or "land"
+    self.water = m == "surf" and got ~= nil
+  end
   function art:tick(clock)
-    self.beat = beat(clock)
-    self.pose = self.beat == 0 and "walkA" or "walkB"
+    self.r.presentation = self.presentation
+    self.pose, self.beat = walkStep(clock)
   end
   function art:height()
     local rr = self.r
@@ -295,7 +430,7 @@ local function vividWorldsOg(game, mon)
   end
   function art:seat() return nil end
   function art:draw(tileX, tileY, camX, camY, facing)
-    return self.r:draw(tileX, tileY, camX, camY, facing, self.pose or "walkA")
+    return self.r:draw(tileX, tileY, camX, camY, facing, self.pose or "stand")
   end
   return art
 end
@@ -418,16 +553,27 @@ local function untamedTohjo(game, mon)
   if not dex then return nil end
   local okS, sheet = pcall(tohjoSheet, dex, isShinyGb(mon))
   if not okS or not sheet then return nil end
-  local art = { source = "overworldmons", style = "gbc", sheet = sheet, flap = 0 }
-  function art:tick(clock) self.flap = beat(clock); self.beat = self.flap end
+  return M._tohjoArt(sheet)
+end
+
+-- the art handle on one built Untamed Tohjo sheet (split out for tests)
+function M._tohjoArt(sheet)
+  -- the engine's own walker step, as its follower walks (SpriteRenderer
+  -- pose): walk, stand, the walk frame mirrored facing up or down (the
+  -- other foot), stand -- on the walk cycle above
+  local art = { source = "overworldmons", style = "gbc", sheet = sheet, beats = 3 }
+  function art:tick(clock) self.pose, self.beat = walkStep(clock) end
   function art:height() return 14 end
   function art:seat() return nil end
   function art:draw(tileX, tileY, camX, camY, facing)
-    local f = (WALK_FRAME[facing] or 0) + self.flap * 3
+    local walking = (self.beat or 0) ~= 0
+    local f = (WALK_FRAME[facing] or 0) + (walking and 3 or 0)
     local q = self.sheet.quads[f]
     local x, y = floor(tileX - camX), floor(tileY - camY)
     love.graphics.setColor(1, 1, 1, 1)
-    if facing == "right" then
+    local mirror = facing == "right"
+      or ((facing == "down" or facing == "up") and self.beat == 2)
+    if mirror then
       love.graphics.draw(self.sheet.image, q, x + CELL, y, 0, -1, 1)
     else
       love.graphics.draw(self.sheet.image, q, x, y)

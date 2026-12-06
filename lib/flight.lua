@@ -53,7 +53,7 @@ local floor, max, min, sqrt, abs = math.floor, math.max, math.min, math.sqrt, ma
 local CELL = 16
 F.CRUISE = 28             -- px the mount flies above the ground (a tile higher than 12)
 F.RISE_FRAMES = 20        -- takeoff and touchdown, frames
-F.PACE = 2                -- px per frame: the bicycle's 8 frames a cell
+F.PACE = 1.78             -- px per frame: 11% under the bicycle's 2 (9 frames a cell)
 F.BOOST = 1.75            -- A held
 F.BOB = 1                 -- px the ride rises on the wing beat (art whose body holds still)
 F.SHIFT_MAX = 3           -- px: a body shift between wing frames larger than this is a wing, not the body
@@ -66,6 +66,7 @@ local r2 = Mount.r2
 
 local S = {
   phase = "idle",   -- idle | rise | air | descend
+  surf = nil,       -- the surf ride (below)
   perch = nil,      -- on a roof / rock: { kind = "roof" | "rock", mapKey }
   t = 0,            -- 0 on the ground .. 1 at cruise
   clock = 0,
@@ -78,12 +79,24 @@ local S = {
 }
 F.state = S
 
-function F.enabled() return V.option("flight", false) == true end
+-- The surf ride: surfing, the Pokemon you surf on is drawn under you, part
+-- of it in the water, you seated on its back -- the same art as a flight.
+local SR = { on = false, mon = nil, art = nil, geo = nil, clock = 0, pending = nil, failed = false }
+S.surf = SR
+F.SURF_SINK = 0.4         -- of the art's height at most, under the water line
+F.SURF_SINK_MIN = 2       -- px
+F.SURF_SINK_MAX = 12      -- px
+F.SURF_WATERLINE = 3      -- px above the tile's bottom edge the water cuts the art
+F.SURF_MENU_FRAMES = 600  -- a party-menu SURF pick counts as the surfer this long
+local dropSurf, firstPartyMon   -- (below, with the surf ride)
+local frameNo = 0                -- frames F.frame has seen
+
+function F.enabled() return V.option("flight", true) == true end
 function F.airborne() return S.phase ~= "idle" end
 function F.perched() return S.perch ~= nil end
 -- in the air or on a perch: out of the ground's reach either way
 function F.aloft() return S.phase ~= "idle" or S.perch ~= nil end
-function F.visible() return S.phase ~= "idle" end
+function F.visible() return S.phase ~= "idle" or S.surf.on end
 function F.phase() return S.phase end
 
 V.airborne = F.airborne
@@ -107,32 +120,48 @@ local function ease(t)
 end
 
 -- The art's own body shift between its two wing frames, for the heading
--- being flown: px its body sits LOWER on the second frame (most overworld
--- art draws its second walk frame a pixel or two down), measured from the
--- art itself (drawRide), or nil when not measured.
-local function bodyShift()
-  local geo = S.geo and S.geo[S.facing]
-  return geo and geo.shift or nil
+-- being flown: px its body sits LOWER on the current frame than on its
+-- first (beat 0) frame (most overworld art draws a walk frame a pixel or two
+-- down), measured from the art itself (drawRide), or nil when not measured.
+-- Art may show more than two frames (Vivid Worlds OG's walk: walkA, stand,
+-- walkB, stand -- beats 1, 0, 2, 0); each beat is measured against beat 0.
+local function headingGeo() return S.geo and S.geo[S.facing] end
+local function bodyShift(beat)
+  local geo = headingGeo()
+  if not geo or not beat or beat == 0 then return nil end
+  if geo.shifts then return geo.shifts[beat] end
+  if beat == 1 then return geo.shift end
+  return nil
+end
+-- whether the art moves its own body on any frame of this heading
+local function artMoves()
+  local geo = headingGeo()
+  if not geo then return false end
+  if geo.shifts then
+    for _, d in pairs(geo.shifts) do if d ~= 0 then return true end end
+    return false
+  end
+  return geo.shift ~= nil and geo.shift ~= 0
 end
 
--- the ride's own bob this frame: the second wing frame lifts the whole ride a
--- pixel -- unless the art already moves its body on that frame, in which case
--- that movement IS the bob (the rider rides it, see F.riderShift)
+-- the ride's own bob this frame: every frame but the first lifts the whole
+-- ride a pixel -- unless the art already moves its body between its frames,
+-- in which case that movement IS the bob (the rider rides it, see
+-- F.riderShift)
 function F.bob()
   local art = S.art
-  if S.phase ~= "air" or not art or art.beat ~= 1 then return 0 end
-  local d = bodyShift()
-  if d and d ~= 0 then return 0 end
+  if S.phase ~= "air" or not art or (art.beat or 0) == 0 then return 0 end
+  if artMoves() then return 0 end
   return F.BOB
 end
 
 -- px the rider is moved down this frame to stay on the mount's body: the
--- art's own body shift, on its second wing frame (climbing and landing too:
--- the wings beat all the way)
+-- art's own body shift on this frame (climbing and landing too: the wings
+-- beat all the way)
 function F.riderShift()
   local art = S.art
-  if S.phase == "idle" or not art or art.beat ~= 1 then return 0 end
-  return bodyShift() or 0
+  if S.phase == "idle" or not art then return 0 end
+  return bodyShift(art.beat) or 0
 end
 
 -- px above the ground the mount's feet are drawn, this frame: whole pixels,
@@ -199,6 +228,21 @@ function F.perchKind(cx, cy)
   end
   if kind == "roof" or kind == "rock" then return kind end
   return nil
+end
+
+-- A water cell the body may touch down on and begin surfing at once: the
+-- arm's own tile check, true only with a party mon that can surf -- taught
+-- it, or a mod's own way in (the same fieldmove.eligibility chain the
+-- party menu's own SURF row already asks, so QoL Comp and the like just
+-- work here too). Never a rock or a roof (F.perchKind already claims those)
+-- and never where F.landable already says yes.
+function F.surfLandable(cx, cy)
+  local A = arm()
+  if not (A and A.surfLandable) then return false end
+  local okB, inside = pcall(A.inBounds, cx, cy)
+  if not (okB and inside) then return false end
+  local ok, yes = pcall(A.surfLandable, cx, cy)
+  return ok and yes == true
 end
 
 -- Perched: may the player step onto (cx, cy)? Only onto a cell of the same
@@ -323,6 +367,8 @@ F._perchLink = perchLink
 
 local function resolveArt()
   local art, i = Mount.resolve(V.generation or 1, S.game, S.mon, nil)
+  -- its flying art where its mod has one, else its walk
+  if art and art.mode then V.try("flight.art_mode", art.mode, art, "fly") end
   S.art, S.artIndex = art, i
   S.geo = {}
 end
@@ -406,13 +452,28 @@ function F.abort(reason)
   finish(reason or "ended", false)
 end
 
--- touchdown on the cell the body stands in (a perch: on its roof or rock)
+-- touchdown on the cell the body stands in (a perch: on its roof or rock;
+-- open water: straight into surfing, a party mon able)
 local function touchdown()
   local A = arm()
   local cx, cy = floor(S.x / CELL), floor(S.z / CELL)
   local perch = S.target and S.target.perch or nil
-  if A then V.try("flight.land", A.land, cx, cy, S.facing) end
-  if perch then finish("perched", true, perch) else finish("landed", true) end
+  local surf = S.target and S.target.surf or false
+  if surf and A and A.landOntoSurf then
+    -- the surf ride's Pokemon: the first in the party
+    dropSurf()
+    if A.party then SR.pending, SR.pendingAt = firstPartyMon(A), frameNo end
+    V.try("flight.land_surf", A.landOntoSurf, cx, cy, S.facing)
+  elseif A then
+    V.try("flight.land", A.land, cx, cy, S.facing)
+  end
+  if perch then
+    finish("perched", true, perch)
+  elseif surf then
+    finish("surfed", true)
+  else
+    finish("landed", true)
+  end
 end
 
 -- ------- movement ---------------------------------------------------------------
@@ -446,15 +507,23 @@ local function axis(A, horizontal, v)
     return nil
   end
   local ccx0, ccy0 = floor(x / CELL), floor(z / CELL)
+  local parked = false
+  local dir
+  if horizontal then dir = v > 0 and "right" or "left" else dir = v > 0 and "down" or "up" end
   if not A.inBounds(ccx0, ccy0) then
     -- parked just past an edge by a crossing (Gen 2 / Gen 3 park the player
     -- one cell outside the new map): free within that cell, and on into the
-    -- map, but never back out through another edge of the NEW map
-    if cx == ccx0 and cy == ccy0 then S.x, S.z = nx, nz end
-    return nil
+    -- map. Straight back out the side it came in by is the way it came, so
+    -- that crosses back at once; never out through another edge of the NEW
+    -- map (a turn at a corner takes no other connection)
+    if cx == ccx0 and cy == ccy0 then S.x, S.z = nx, nz; return nil end
+    local back = (dir == "left" and A.inBounds(ccx0 + 1, ccy0))
+      or (dir == "right" and A.inBounds(ccx0 - 1, ccy0))
+      or (dir == "up" and A.inBounds(ccx0, ccy0 + 1))
+      or (dir == "down" and A.inBounds(ccx0, ccy0 - 1))
+    if not back then return nil end
+    parked = true
   end
-  local dir
-  if horizontal then dir = v > 0 and "right" or "left" else dir = v > 0 and "down" or "up" end
   -- the offset within the current cell rides across the seam
   local ox = x - (floor(x / CELL) * CELL + 8)
   local oz = z - (floor(z / CELL) * CELL + 8)
@@ -463,6 +532,13 @@ local function axis(A, horizontal, v)
     local bx, bz = A.center()
     if bx then
       local ccx, ccy = floor(bx / CELL), floor(bz / CELL)
+      if parked then
+        -- crossed back from the parked cell: that cell was the old map's
+        -- edge cell all along, so the body is ON the landing cell, not
+        -- parked a cell short of it (no jump back a cell)
+        if dir == "left" then ccx = ccx - 1 elseif dir == "right" then ccx = ccx + 1
+        elseif dir == "up" then ccy = ccy - 1 else ccy = ccy + 1 end
+      end
       S.x, S.z = ccx * CELL + 8 + ox, ccy * CELL + 8 + oz
     end
     S.mapKey = A.mapKey()
@@ -488,20 +564,25 @@ local function moveBody(A, hx, hz, pace)
   axis(A, false, hz * pace)
 end
 
--- B: straight down onto the cell below, if a player could stand there or
--- it is a perch (a whole roof or rock cell); otherwise the ride dips and
--- comes back up, and the flight goes on
+-- B: straight down onto the cell below, if a player could stand there, it
+-- is a perch (a whole roof or rock cell), or it is open water a party mon
+-- can surf on; otherwise the ride dips and comes back up, and the flight
+-- goes on
 local function startDescent()
   local cx, cy = floor(S.x / CELL), floor(S.z / CELL)
-  local perch = nil
+  local perch, surf = nil, false
   if not F.landable(cx, cy) then
     perch = F.perchKind(cx, cy)
     if not perch then
-      if not (S.dip and S.dip > 0) then S.dip = F.DIP_FRAMES end
-      return false
+      if F.surfLandable(cx, cy) then
+        surf = true
+      else
+        if not (S.dip and S.dip > 0) then S.dip = F.DIP_FRAMES end
+        return false
+      end
     end
   end
-  S.target = { x = cx * CELL + 8, z = cy * CELL + 8, cx = cx, cy = cy, perch = perch }
+  S.target = { x = cx * CELL + 8, z = cy * CELL + 8, cx = cx, cy = cy, perch = perch, surf = surf }
   S.phase, S.dip = "descend", nil
   return true
 end
@@ -576,7 +657,12 @@ function F.tick(input)
     -- checked again at touchdown, and if it can't be landed on any more the
     -- ride climbs back up instead
     local tg = S.target
-    local still = F.landable(tg.cx, tg.cy) or (tg.perch ~= nil and F.perchKind(tg.cx, tg.cy) == tg.perch)
+    local still
+    if tg.surf then
+      still = F.surfLandable(tg.cx, tg.cy)
+    else
+      still = F.landable(tg.cx, tg.cy) or (tg.perch ~= nil and F.perchKind(tg.cx, tg.cy) == tg.perch)
+    end
     if still then
       touchdown()
     else
@@ -591,6 +677,8 @@ end
 local function artFailed(err)
   V.warnOnce("flight.art." .. tostring(S.art and S.art.source), err)
   local art, i = Mount.resolve(V.generation or 1, S.game, S.mon, S.artIndex)
+  -- (the next source flies on its flying art too, where it has one)
+  if art and art.mode then V.try("flight.art_mode", art.mode, art, "fly") end
   S.art, S.artIndex = art, i
   S.geo = {}
 end
@@ -697,9 +785,49 @@ end
 local shiftCanvas = nil
 local SHIFT_W, SHIFT_H = 128, 128
 
--- both wing frames of `art` facing `facing`, drawn off screen; the body's
--- drop on the second frame in whole px, or nil when it can't be measured
-function F.measureShift(art, facing)
+-- the clock that shows beat `want` of `art` (its first, searching a few
+-- whole cycles), or nil
+local function clockFor(art, want, beats)
+  local span = math.ceil(Mount.FLAP_TICKS) * (beats + 1) * 2
+  for c = 0, span do
+    local ok = pcall(art.tick, art, c)
+    if not ok then return nil end
+    if art.beat == want then return c end
+  end
+  return nil
+end
+
+-- one frame of `art` facing `facing` at `clock`, drawn off screen: its
+-- ImageData, or nil
+local function frameAt(G, art, facing, clock)
+  V.try("flight.shift_tick", art.tick, art, clock)
+  G.push("all")
+  local okD = pcall(function()
+    G.setCanvas(shiftCanvas)
+    G.origin()
+    -- a clean slate: whatever the draw around it had on (a scissor, a
+    -- stencil test, a shader, a blend) is put back by the pop below
+    if G.setScissor then G.setScissor() end
+    if G.setStencilTest then G.setStencilTest() end
+    if G.setShader then G.setShader() end
+    if G.setBlendMode then G.setBlendMode("alpha") end
+    G.clear(0, 0, 0, 0)
+    G.setColor(1, 1, 1, 1)
+    -- the art's tile, low and centred: room above for tall art
+    art:draw(SHIFT_W / 2 - CELL / 2, SHIFT_H - CELL * 2, 0, 0, facing)
+  end)
+  G.setCanvas()
+  G.pop()
+  if not okD then return nil end
+  local okI, data = pcall(shiftCanvas.newImageData, shiftCanvas)
+  if not okI then return nil end
+  return data
+end
+
+-- every frame of `art` facing `facing`, drawn off screen: the body's drop
+-- on each beat against beat 0, in whole px ({ [beat] = px }), or nil when
+-- it can't be measured. The art is put back on the flight's own clock.
+function F.measureShifts(art, facing, clock)
   local G = love and love.graphics
   if not (art and art.beat ~= nil and G and G.newCanvas and G.setCanvas and G.push and G.pop
           and G.origin and G.clear) then
@@ -710,43 +838,41 @@ function F.measureShift(art, facing)
     if not okC or not c then return nil end
     shiftCanvas = c
   end
+  local beats = max(2, floor(tonumber(art.beats) or 2))
   local frames = {}
   local okAll = true
-  for b = 0, 1 do
-    V.try("flight.shift_tick", art.tick, art, b == 0 and 0 or math.ceil(Mount.FLAP_TICKS))
-    G.push("all")
-    local okD = pcall(function()
-      G.setCanvas(shiftCanvas)
-      G.origin()
-      -- a clean slate: whatever the draw around it had on (a scissor, a
-      -- stencil test, a shader, a blend) is put back by the pop below
-      if G.setScissor then G.setScissor() end
-      if G.setStencilTest then G.setStencilTest() end
-      if G.setShader then G.setShader() end
-      if G.setBlendMode then G.setBlendMode("alpha") end
-      G.clear(0, 0, 0, 0)
-      G.setColor(1, 1, 1, 1)
-      -- the art's tile, low and centred: room above for tall art
-      art:draw(SHIFT_W / 2 - CELL / 2, SHIFT_H - CELL * 2, 0, 0, facing)
-    end)
-    G.setCanvas()
-    G.pop()
-    if not okD then okAll = false break end
-    local okI, data = pcall(shiftCanvas.newImageData, shiftCanvas)
-    if not okI or not data then okAll = false break end
+  for b = 0, beats - 1 do
+    local c = clockFor(art, b, beats)
+    if c == nil then
+      if b == 0 then okAll = false end
+      break
+    end
+    local data = frameAt(G, art, facing, c)
+    if not data then okAll = false break end
     frames[b] = data
   end
-  V.try("flight.shift_tick", art.tick, art, S.clock)
-  local d = nil
-  if okAll and frames[0] and frames[1] then
-    local okS, shift = pcall(F.frameShift, frames[0], frames[1])
-    if okS then d = shift end
+  V.try("flight.shift_tick", art.tick, art, clock or S.clock)
+  local shifts = nil
+  if okAll and frames[0] then
+    shifts = {}
+    for b = 1, beats - 1 do
+      if frames[b] then
+        local okS, d = pcall(F.frameShift, frames[0], frames[b])
+        if okS and d then shifts[b] = d end
+      end
+    end
+    if next(shifts) == nil then shifts = nil end
   end
-  for b = 0, 1 do
-    local data = frames[b]
-    if data and type(data.release) == "function" then pcall(data.release, data) end
+  for _, data in pairs(frames) do
+    if type(data.release) == "function" then pcall(data.release, data) end
   end
-  return d
+  return shifts
+end
+
+-- the body's drop on the second frame (beat 1) against the first, or nil
+function F.measureShift(art, facing)
+  local shifts = F.measureShifts(art, facing)
+  return shifts and shifts[1] or nil
 end
 
 -- the mount, grown by `s` about its feet (fx, fy), A px above its tile
@@ -767,6 +893,7 @@ end
 -- (dx, dy). Returns what drawRider returned.
 function F.drawRide(px, py, camX, camY, drawRider)
   local G = love and love.graphics
+  if G and S.phase == "idle" and SR.on then return F.drawSurfRide(px, py, camX, camY, drawRider) end
   if not G or S.phase == "idle" then return drawRider(0, 0) end
   local lx, ly = floor(px - camX), floor(py - camY)
   local A = F.altitude()
@@ -784,8 +911,13 @@ function F.drawRide(px, py, camX, camY, drawRider)
       if okH and tonumber(hh) then geo.h = hh end
       local okS, sx, sy = pcall(art.seat, art, facing)
       if okS and tonumber(sx) and tonumber(sy) then geo.seatX, geo.seatY = sx, sy end
-      local okM, d = pcall(F.measureShift, art, facing)
-      if okM then geo.shift = d else V.warnOnce("flight.shift", d) end
+      local okM, d = pcall(F.measureShifts, art, facing)
+      if okM then
+        geo.shifts = d
+        geo.shift = d and d[1] or nil
+      else
+        V.warnOnce("flight.shift", d)
+      end
       S.geo[facing] = geo
     end
     h, seatX, seatY = geo.h, geo.seatX, geo.seatY
@@ -808,6 +940,229 @@ function F.drawRide(px, py, camX, camY, drawRider)
   local clipY = ly + CELL - lift - sink
   if sink <= 0 then return drawRider(shiftX, -lift) end
   return withClip(clipY, drawRider, shiftX, -lift)
+end
+
+-- ------- the surf ride --------------------------------------------------------------
+--
+-- With SURF RIDE on, surfing draws the Pokemon you surf on in place of the
+-- game's own surf sprite (Gen 1 / 2) or surf blob (Gen 3): its art from the
+-- same sources as a flight (Wilds of Hoenn, Untamed Advanced, Vivid Worlds
+-- OG, Untamed Tohjo, else its party icon), walking its followers' own walk
+-- cycle, sunk into the water to under half its height, you seated on its
+-- back. Which Pokemon: the one picked from the party menu (its SURF row),
+-- else the one the game itself surfs with (its own SURF check, mods'
+-- fieldmove.eligibility included); landing on the water from a flight, the
+-- first Pokemon in the party. Art that can't be drawn: the game's own sprite.
+
+function F.surfOn() return V.option("surf", true) ~= false end
+function F.surfRiding() return SR.on end
+
+local menuMon, menuAt = nil, -1e9
+
+local function isEgg(m) return type(m) ~= "table" or m.isEgg == true or m.egg == true end
+
+-- does `mon` know SURF (move 57 in every generation, or by name)?
+local function knowsSurf(mon)
+  if type(mon) ~= "table" or type(mon.moves) ~= "table" then return false end
+  for _, m in ipairs(mon.moves) do
+    local id = m
+    if type(m) == "table" then id = m.id or m.move or m.name end
+    if tonumber(id) == 57 then return true end
+    if type(id) == "string" and id:upper():gsub("^MOVE_", ""):gsub("%s+", "_") == "SURF" then return true end
+  end
+  return false
+end
+F.knowsSurf = knowsSurf
+
+function firstPartyMon(A)
+  local ok, party = pcall(A.party)
+  if not ok or type(party) ~= "table" then return nil end
+  for _, m in ipairs(party) do if not isEgg(m) then return m end end
+  return nil
+end
+
+local function pickSurfMon(A)
+  local p = SR.pending
+  SR.pending = nil
+  if p ~= nil and not isEgg(p) and frameNo - (SR.pendingAt or -1e9) <= 30 then return p end
+  local okG, gameMon = false, nil
+  if A.surfMon then okG, gameMon = pcall(A.surfMon) end
+  if not okG then gameMon = nil end
+  local m = menuMon
+  menuMon = nil                   -- (one surf per pick)
+  if m ~= nil and frameNo - menuAt <= F.SURF_MENU_FRAMES and not isEgg(m)
+     and (knowsSurf(m) or rawequal(m, gameMon)) then
+    return m
+  end
+  if type(gameMon) == "table" then return gameMon end
+  return firstPartyMon(A)
+end
+
+function dropSurf()
+  SR.on, SR.mon, SR.art, SR.geo, SR.failed = false, nil, nil, nil, false
+end
+F.dropSurf = dropSurf
+
+-- each frame: is the player surfing (and the ride on)? who carries them?
+local function surfFrame()
+  frameNo = frameNo + 1
+  local A = arm()
+  local riding = false
+  if A and A.surfRiding and F.surfOn() and S.phase == "idle" and S.perch == nil then
+    local ok, r = pcall(A.surfRiding)
+    riding = ok and r == true
+  end
+  if not riding then
+    if SR.mon ~= nil or SR.on then dropSurf() end
+    return
+  end
+  if SR.mon == nil then
+    SR.mon = pickSurfMon(A)
+    SR.art, SR.failed, SR.clock, SR.geo = nil, false, 0, {}
+  end
+  if not SR.art and not SR.failed and SR.mon ~= nil then
+    local game = nil
+    if A.game then
+      local okG, g = pcall(A.game)
+      if okG then game = g end
+    end
+    local okR, art = pcall(Mount.resolve, V.generation or 1, game or S.game, SR.mon, nil)
+    if okR and type(art) == "table" then SR.art = art else SR.failed = true end
+    -- its own water art where its mod has one (it then sits in the water as
+    -- that mod's followers do), else its walk, sunk to its measured depth
+    if SR.art and SR.art.mode then V.try("flight.surf_mode", SR.art.mode, SR.art, "surf") end
+    if not okR then V.warnOnce("flight.surf_art", art) end
+    SR.geo = {}
+  end
+  SR.on = SR.art ~= nil
+  if SR.on then
+    SR.clock = SR.clock + 1
+    local ok, err = pcall(SR.art.tick, SR.art, SR.clock)
+    if not ok then
+      V.warnOnce("flight.surf_tick", err)
+      SR.art, SR.on, SR.failed = nil, false, true
+    end
+  end
+end
+F.surfFrame = surfFrame
+
+-- the shape of `art` facing `facing`, measured once (height, seat, shifts)
+local function geoFor(store, art, facing, clock)
+  local geo = store[facing]
+  if geo then return geo end
+  geo = { h = CELL }
+  local okH, hh = pcall(art.height, art, facing)
+  if okH and tonumber(hh) then geo.h = hh end
+  local okS, sx, sy = pcall(art.seat, art, facing)
+  if okS and tonumber(sx) and tonumber(sy) then geo.seatX, geo.seatY = sx, sy end
+  local okM, d = pcall(F.measureShifts, art, facing, clock)
+  if okM then
+    geo.shifts = d
+    geo.shift = d and d[1] or nil
+  else
+    V.warnOnce("flight.shift", d)
+  end
+  if store == SR.geo and not art.water then
+    local okK, k = pcall(F.measureSink, art, facing, clock)
+    if okK then geo.sink = k end
+  end
+  store[facing] = geo
+  return geo
+end
+
+-- px the surfing mount sits under the water line, for art `h` px tall
+-- (when its shape can't be measured)
+function F.surfSink(h)
+  return max(F.SURF_SINK_MIN, min(F.SURF_SINK_MAX, floor((tonumber(h) or CELL) * F.SURF_SINK + 0.5)))
+end
+
+-- How deep land art sits in the water, from its own shape (`rows`, as
+-- opaqueRows reads a frame): a body floats with the water at its widest --
+-- a Lapras's shell, a Wailmer's belly -- so the water line goes just under
+-- the widest row of its lower body, never deeper than F.SURF_SINK of its
+-- height (a slim one) and never shallower than F.SURF_SINK_MIN. Pure.
+function F.bodySink(rows, y0, y1)
+  if not (y0 and y1) or y1 < y0 then return nil end
+  local h = y1 - y0 + 1
+  local deepest = max(F.SURF_SINK_MIN, floor(h * F.SURF_SINK + 0.5))
+  local top = y1 - deepest
+  local wide, widest = nil, -1
+  for y = y1, max(y0, top), -1 do
+    local n = 0
+    local row = rows[y]
+    if row then for _ in pairs(row) do n = n + 1 end end
+    if n > widest then wide, widest = y, n end
+  end
+  if not wide then return nil end
+  return max(F.SURF_SINK_MIN, min(deepest, F.SURF_SINK_MAX, y1 - wide))
+end
+
+-- its rest frame drawn off screen, its depth in the water measured
+function F.measureSink(art, facing, clock)
+  local G = love and love.graphics
+  if not (art and G and G.newCanvas and G.setCanvas and G.push and G.pop and G.origin and G.clear) then
+    return nil
+  end
+  if not shiftCanvas then
+    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H)
+    if not okC or not c then return nil end
+    shiftCanvas = c
+  end
+  local c0 = 0
+  if art.beat ~= nil then c0 = clockFor(art, 0, max(2, floor(tonumber(art.beats) or 2))) or 0 end
+  local data = frameAt(G, art, facing, c0)
+  V.try("flight.sink_tick", art.tick, art, clock or 0)
+  if not data then return nil end
+  local okR, rows, y0, y1 = pcall(opaqueRows, data)
+  if type(data.release) == "function" then pcall(data.release, data) end
+  if not okR then return nil end
+  return F.bodySink(rows, y0, y1)
+end
+
+-- The surf ride, drawn where the player is drawn (as F.drawRide): the
+-- mount on the water, cut at the water line, the player seated on its back.
+function F.drawSurfRide(px, py, camX, camY, drawRider)
+  local G = love and love.graphics
+  local art = SR.art
+  if not (G and art) then return drawRider(0, 0) end
+  local A0 = arm()
+  local facing = "down"
+  if A0 and A0.facing then
+    local okF, f = pcall(A0.facing)
+    if okF and f then facing = f end
+  end
+  local geo = geoFor(SR.geo, art, facing, SR.clock)
+  local h = geo.h
+  local beat = art.beat or 0
+  local moves = false
+  if geo.shifts then for _, d in pairs(geo.shifts) do if d ~= 0 then moves = true end end end
+  local bob = (beat ~= 0 and not moves) and F.BOB or 0
+  local shift = (beat ~= 0 and geo.shifts and geo.shifts[beat]) or 0
+  local lx, ly = floor(px - camX), floor(py - camY)
+  local A, ok, err
+  G.push()
+  if art.water then
+    -- its mod's own water art: drawn on its tile as that mod's followers
+    -- swim (the art carries its own waterline / hover)
+    A = bob
+    ok, err = pcall(drawMount, G, art, px, py, camX, camY, lx + CELL / 2, ly + CELL - A, A, 1, facing)
+  else
+    -- land art: lowered so `sink` rows of it are under the water line, cut there
+    local sink = geo.sink or F.surfSink(h)
+    A = bob + F.SURF_WATERLINE - sink
+    local water = ly + CELL - F.SURF_WATERLINE
+    ok, err = pcall(withClip, water, drawMount, G, art, px, py, camX, camY, lx + CELL / 2, ly + CELL - A, A, 1,
+      facing)
+  end
+  G.pop()
+  if not ok then
+    V.warnOnce("flight.surf_draw", err)
+    SR.art, SR.on, SR.failed = nil, false, true
+    return drawRider(0, 0)
+  end
+  local shiftX, seatH = Mount.seatOf(h, geo.seatX, geo.seatY, 1)
+  local lift = max(0, A + floor(seatH + 0.5) - Mount.SINK - shift)
+  return withClip(ly + CELL - lift - Mount.SINK, drawRider, shiftX, -lift)
 end
 
 -- ------- followers: out of sight while airborne --------------------------------
@@ -886,6 +1241,16 @@ end
 function F.submenu(game, list, mon, ctx)
   local A = arm()
   if type(list) ~= "table" or not A or (ctx and ctx.battle) then return list end
+  -- the Pokemon whose menu this is: if its SURF row is picked, it carries
+  -- the surf ride (a menu with no SURF row forgets any earlier pick)
+  local hasSurf = false
+  for _, row in ipairs(list) do
+    if type(row) == "table" then
+      local okM, mv = pcall(A.rowMove, row)
+      if okM and mv == "SURF" then hasSurf = true break end
+    end
+  end
+  if hasSurf and type(mon) == "table" then menuMon, menuAt = mon, frameNo else menuMon = nil end
   local aloft = F.aloft()
   local flight = F.enabled() or aloft
   local water = not aloft and onWater(A)
@@ -913,8 +1278,10 @@ function F.submenu(game, list, mon, ctx)
   return out
 end
 
--- the two answers to FLY's prompt
+-- the two answers to FLY's prompt (and the line over them, where the game
+-- asks with a message: the GBA party menu)
 F.PROMPT = { "FLIGHT", "MAP" }
+F.PROMPT_TEXT = "Fly freely, or fly to a town on the MAP?"
 
 local function takeOff(game, mon)
   local A = arm()
@@ -1075,7 +1442,11 @@ function F.install()
     for _, name in ipairs({ "world.blacked_out", "battle.started", "save.loaded", "save.new_game" }) do
       pcall(events.on, events, name, function()
         F.abort(name)
-        if name ~= "battle.started" then F.endPerch(name) end
+        if name ~= "battle.started" then
+          F.endPerch(name)
+          dropSurf()
+          SR.pending = nil
+        end
       end)
     end
     -- the save has its snapshot: back into the air
@@ -1143,6 +1514,7 @@ local function perchFrame()
 end
 
 function F.frame()
+  V.try("flight.surf", surfFrame)
   V.try("flight.veto", F.vetoTouchBattles)
   F.restoreAfterSave()
   if S.perch and S.phase == "idle" then V.try("flight.perch", perchFrame) end

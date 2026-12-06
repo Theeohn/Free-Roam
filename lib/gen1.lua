@@ -531,7 +531,8 @@ function M.install()
     MapMod.defPassable = passable
     if not ok then error(crossed, 0) end
     if crossed and p.moving then
-      p.stepFramesCur = 8                 -- the seam step at flying speed
+      -- the seam step at flying speed (a cell at F.PACE)
+      p.stepFramesCur = math.max(1, math.floor(16 / ((F and F.PACE) or 2) + 0.5))
       startAt(p, along)
       seam = { dir = dir, perp = perp, tx = p.targetX, ty = p.targetY, player = p }
     end
@@ -605,6 +606,57 @@ function M.install()
     if V.subpixel then V.subpixel.x, V.subpixel.y = 0, 0 end
     p.turnArmed = true
   end
+
+  -- open water to land on already surfing: a party mon that can surf --
+  -- taught it, or let by a mod (ow:partyKnows asks the same
+  -- fieldmove.eligibility chain the party menu's SURF row does)
+  Arm.surfMon = function()
+    local ow = owNow()
+    if not (ow and type(ow.partyKnows) == "function") then return nil end
+    local ok, mon = pcall(ow.partyKnows, ow, "SURF")
+    if ok and type(mon) == "table" then return mon end
+    return nil
+  end
+  Arm.surfLandable = function(cx, cy)
+    local ow = owNow()
+    local map = ow and ow.map
+    if not (map and ow.player) then return false end
+    if not tileSays(map, "isWaterCell", cx, cy) then return false end
+    if Collision.occupied(ow.entities, cx, cy, ow.player) then return false end
+    return Arm.surfMon() ~= nil
+  end
+  -- touch down already on the Pokemon's back: the ride's descent is the
+  -- arrival, so no got-on text (trySurf's state, minus the dialogue)
+  Arm.landOntoSurf = function(cx, cy, f)
+    Arm.land(cx, cy, f)
+    local ow = owNow()
+    local p = ow and ow.player
+    if not p then return end
+    local Game = gameOf()
+    if Game and Game.save then Game.save.onBike = false end
+    p.surfing = true
+    if type(ow.syncSurfingPikachu) == "function" then
+      V.try("gen1.flight_surf_pika", ow.syncSurfingPikachu, ow)
+    end
+    V.try("gen1.flight_surf_music", function()
+      local Music = require("src.core.Music")
+      if ow.map and Game then Music.playMap(Game.data, ow.map.id, false, true) end
+    end)
+  end
+
+  -- the surf ride (lib/flight): surfing on the water, not mid-hop, not fishing
+  -- (the game draws its on-foot fishing pose there)
+  Arm.surfRiding = function()
+    local ow = owNow()
+    local p = ow and ow.player
+    return p ~= nil and p.surfing == true and not p.fishing
+      and not (p.hopFrames and p.hopFrames > 0)
+  end
+  Arm.party = function()
+    local Game = gameOf()
+    return Game and Game.save and Game.save.party or nil
+  end
+  Arm.game = function() return gameOf() end
 
   -- (one list for the session, refilled per call: the flight asks every frame)
   local followerList = {}
@@ -872,10 +924,24 @@ function M.install()
     local innerRide = PlayerCls.draw
     local rSelf, rPx, rPy = nil, 0, 0
     local rArgs = { n = 0 }
+    local function standing() return 0 end
     local function rider(dx, dy)
       local me = rSelf
       me.px, me.py = rPx + dx, rPy + dy
+      -- on the surf ride the player sits on the Pokemon's back: the on-foot
+      -- sheet (not the game's surf sprite), standing
+      local surf = F.surfRiding()
+      local wasSurf, wasPika, ownPhase
+      if surf then
+        wasSurf, wasPika, ownPhase = me.surfing, me.surfingPikachu, rawget(me, "walkPhase")
+        me.surfing, me.surfingPikachu = false, false
+        rawset(me, "walkPhase", standing)
+      end
       local ok, a, b = pcall(innerRide, me, unpack(rArgs, 1, rArgs.n))
+      if surf then
+        me.surfing, me.surfingPikachu = wasSurf, wasPika
+        rawset(me, "walkPhase", ownPhase)
+      end
       me.px, me.py = rPx, rPy
       if not ok then error(a, 0) end
       return a, b

@@ -948,6 +948,101 @@ function M.install()
     Player.turnArmed = true
   end
 
+  -- open water to land on already surfing: a party mon that can surf --
+  -- taught it, or let by a mod (FieldMoves.partyMoveUser asks the same
+  -- fieldmove.eligibility chain the party menu's SURF row does)
+  Arm.surfMon = function()
+    local FM = optional("src.core.game3.field_moves")
+    if not (FM and type(FM.partyMoveUser) == "function") then return nil end
+    local PartyMenu = optional("src.ui.game3.party_menu")
+    local RT = package.loaded["src.core.game3.runtime"]
+    local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
+    session = session or (PartyMenu and PartyMenu._session)
+    -- the live party (the session's), the party menu's copy only failing it
+    local party = (session and session.party) or (PartyMenu and PartyMenu._party)
+    if type(party) ~= "table" then return nil end
+    local Space = optional("src.core.game3.scripting.space")
+    local ctx = { game = liveGame, session = session, store = Space and Space.store, party = party }
+    -- the badge first, as trySurfOW asks it
+    if type(FM.hasBadge) == "function" then
+      local okH, has = pcall(FM.hasBadge, ctx, "SURF")
+      if not (okH and has) then return nil end
+    end
+    local ok, mon = pcall(FM.partyMoveUser, party, "SURF", ctx)
+    if ok and type(mon) == "table" then return mon end
+    return nil
+  end
+  Arm.surfLandable = function(cx, cy)
+    if not (Collision and type(Collision.isWater) == "function") then return false end
+    local okW, water = pcall(Collision.isWater, cx, cy)
+    if not (okW and water) then return false end
+    if specialCell(cx, cy) == "forced" then return false end
+    if type(Collision.behavior) == "function" then
+      local okB, beh = pcall(Collision.behavior, cx, cy)
+      if not okB then return false end
+      -- never a waterfall; and the metatile must be one the game surfs on
+      if type(Collision.isWaterfall) == "function" and Collision.isWaterfall(beh) then return false end
+      if type(Collision.isSurfable) == "function" and not Collision.isSurfable(beh) then return false end
+    end
+    if Objects and type(Objects.at) == "function" then
+      local okO, obj = pcall(Objects.at, cx, cy)
+      if okO and obj then return false end
+    end
+    return Arm.surfMon() ~= nil
+  end
+  -- touch down already on the Pokemon's back: no hop (Dive.syncAvatar's
+  -- own way onto the water's surface), the surf music in
+  Arm.landOntoSurf = function(cx, cy, f)
+    Arm.land(cx, cy, f)
+    Player.biking, Player.running = false, false
+    Player.surfHopping, Player.dismounting, Player.underwater = false, false, false
+    Player.surfing = true
+    V.try("gen3.flight_surf_music", function()
+      local A = audio()
+      if A and type(A.startSurfMusic) == "function" then A.startSurfMusic() end
+    end)
+  end
+
+  -- the surf ride (lib/flight): on the water's surface, not hopping on or
+  -- off, not fishing; the player keeps the game's own seated surfing pose
+  Arm.surfRiding = function()
+    return Player.surfing == true and not Player.surfHopping and not Player.dismounting
+      and not Player.underwater and not Player.fishing
+  end
+  Arm.party = function()
+    local RT = package.loaded["src.core.game3.runtime"]
+    local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
+    if not session then
+      local PartyMenu = optional("src.ui.game3.party_menu")
+      session = PartyMenu and PartyMenu._session
+    end
+    return session and session.party or nil
+  end
+  Arm.game = function() return liveGame end
+  -- the game's surf blob gives way to the Pokemon drawn under the player
+  do
+    local FE = optional("src.core.game3.field_effects")
+    if FE and type(FE.drawSurfBlob) == "function" and not FE.freeRoamSurfRideHook then
+      local innerBlob = FE.drawSurfBlob
+      local liveField = false   -- inside the field's own behind-the-player draw
+      FE.drawSurfBlob = function(...)
+        if liveField and F and F.surfRiding() then return true end
+        return innerBlob(...)
+      end
+      local innerBehind = FE.drawBehind
+      if type(innerBehind) == "function" then
+        FE.drawBehind = function(...)
+          liveField = true
+          local ok, a, b = pcall(innerBehind, ...)
+          liveField = false
+          if not ok then error(a, 0) end
+          return a, b
+        end
+      end
+      FE.freeRoamSurfRideHook = true
+    end
+  end
+
   local function untamedActor()
     local found = V.mod and type(V.mod.find) == "function" and V.mod.find("untamed_advanced")
     local E = type(found) == "table" and found.exports and found.exports.engine
@@ -1084,10 +1179,80 @@ function M.install()
   Arm.canTakeOff = function()
     return not (Player.underwater or Player.surfHopping or Player.dismounting)
   end
-  -- FLIGHT or MAP: the GBA games' own multichoice box, asked on the field
-  -- (the party menu holds the input while it is open, so it closes first,
-  -- as it does before any field move); B leaves you on the field
+  -- FLIGHT or MAP, asked over the party menu in its own two-row choice box
+  -- (the party menu's yes / no window, its rows FLIGHT and MAP): the party
+  -- menu stays on screen under it, and B goes back to the party list.
+  local partyPrompt = nil      -- { labels, cancelled } while asking
+  local function partyPromptHook(PartyMenu)
+    if PartyMenu.freeRoamPromptHook then return end
+    local innerInput = PartyMenu.handleInput
+    if type(innerInput) == "function" then
+      PartyMenu.handleInput = function(input, ...)
+        local ask = partyPrompt
+        if ask and PartyMenu.mode == "yesno" and PartyMenu._yesNoCallback == ask.cb and type(input) == "table"
+           and type(input.wasPressed) == "function" and input:wasPressed("b")
+           and not input:wasPressed("a") then
+          ask.cancelled = true
+        end
+        return innerInput(input, ...)
+      end
+    end
+    -- the two rows say FLIGHT and MAP while it asks (the window's own labels
+    -- otherwise: its layout's, or the ROM's YES / NO)
+    local innerDraw = PartyMenu.draw
+    if type(innerDraw) == "function" then
+      PartyMenu.draw = function(...)
+        local ask = partyPrompt
+        if not (ask and PartyMenu.mode == "yesno" and PartyMenu._yesNoCallback == ask.cb) then
+          return innerDraw(...)
+        end
+        local RomText = optional("src.core.game3.rom_text")
+        local plain = RomText and RomText.plain
+        if type(plain) == "function" then
+          RomText.plain = function(key, ...)
+            if key == "gText_Yes" then return ask.labels[1] end
+            if key == "gText_No" then return ask.labels[2] end
+            return plain(key, ...)
+          end
+        end
+        local Profile = optional("src.core.game3.profile")
+        local ui, had = nil, nil
+        if Profile and type(Profile.forSession) == "function" then
+          local okP, row = pcall(Profile.forSession, PartyMenu._session)
+          local pu = okP and type(row) == "table" and type(row.ui) == "table" and row.ui.party or nil
+          if type(pu) == "string" then pu = optional(pu) end
+          if type(pu) == "table" and pu.yesNoLabels ~= nil then
+            ui, had = pu, pu.yesNoLabels
+            pu.yesNoLabels = function() return { ask.labels[1], ask.labels[2] } end
+          end
+        end
+        local ok, err = pcall(innerDraw, ...)
+        if type(plain) == "function" then RomText.plain = plain end
+        if ui then ui.yesNoLabels = had end
+        if not ok then error(err, 0) end
+      end
+    end
+    PartyMenu.freeRoamPromptHook = true
+  end
   Arm.prompt = function(_, labels, onChoose)
+    local PartyMenu = optional("src.ui.game3.party_menu")
+    local open = PartyMenu and PartyMenu.open
+    if PartyMenu and type(PartyMenu.isOpen) == "function" then open = PartyMenu.isOpen() end
+    if open and type(PartyMenu.showYesNo) == "function" and #labels == 2 then
+      partyPromptHook(PartyMenu)
+      local ask = { labels = labels, cancelled = false }
+      partyPrompt = ask
+      -- (another yes / no the party menu asks later -- its own -- keeps its
+      -- own labels: the wrappers act only while this callback is the one up)
+      ask.cb = function(yes)
+        if partyPrompt == ask then partyPrompt = nil end
+        PartyMenu.mode = "list"
+        if ask.cancelled then onChoose(nil) else onChoose(yes and 1 or 2) end
+      end
+      PartyMenu.showYesNo(F.PROMPT_TEXT, ask.cb)
+      return
+    end
+    -- no party menu to ask over: the multichoice box, on the field
     local Choice = optional("src.ui.game3.choice")
     if not (Choice and type(Choice.multi) == "function") then error("no multichoice box", 0) end
     Arm.closeMenus()
