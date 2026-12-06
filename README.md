@@ -1,7 +1,9 @@
 # Free Roam
 
 Walk, run, cycle and surf in any direction on the normal overhead map, instead
-of one tile at a time. Works on **Gen 1, Gen 2 and Gen 3**. The camera and view are
+of one tile at a time, and (new in 1.0.0) **fly**: ride the Pokémon you choose
+for FLY over the overworld, off the grid, and land wherever you could walk.
+Works on **Gen 1, Gen 2 and Gen 3**, all 11 games. The camera and view are
 unchanged: same flat 2D overworld, just no longer locked to the grid.
 
 - **Keys / d-pad:** eight directions. Hold two together for a true 45° diagonal.
@@ -15,14 +17,21 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
   curve: Yellow's Pikachu, and the companions of Vivid Worlds OG, Wilds of
   Hoenn (Vivid Worlds), Untamed Tohjo and Untamed Advanced, with GBC, HG/SS
   or PMD art.
+- **Flight (ON to start):** FLY from the party menu asks **FLIGHT** or
+  **MAP**. FLIGHT lifts you onto that Pokémon's back and you fly anywhere, a
+  full 360° on a stick and true 45° diagonals on the d-pad, keys and WASD;
+  MAP is the game's own FLY. See [Flight](#flight).
+- **Surf ride (ON to start):** surfing, the Pokémon you surf on is drawn
+  under you, part of it in the water, you sitting on its back. See
+  [Surf ride](#surf-ride).
 
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-0.6.0.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.1.0.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-0.6.0.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.1.0.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -32,6 +41,12 @@ game's `mods` folder:
 | Linux | `~/.local/share/love/pokemon-love2d/mods/Free-Roam` |
 
 (Portable installs keep `mods` in the game's own folder instead.)
+
+**Nothing else is needed.** Every other mod named in this README (Vivid
+Worlds OG, Wilds of Hoenn, Untamed Tohjo, Untamed Advanced, Emerald Lens,
+QoL Comp, GameShark and the sprite and dex mods) is optional: Free Roam
+works with them when they're installed and works fully on its own when they
+aren't.
 
 Either way, finish by enabling **Free Roam** in the Mod Manager (`F10`) or a
 profile.
@@ -51,9 +66,12 @@ In the Mod Manager (`F10`) → **Free Roam** → **OPTIONS**.
 | `TOUCHPAD` | DEFAULT / DIAGONAL / 360 | The on-screen d-pad on phones and tablets. DEFAULT: the game's own four directions. DIAGONAL: your thumb's angle picks one of eight directions. 360: you walk exactly where your thumb points, like a stick. Speed never depends on how far you push. |
 | `TRUE PACE` | OFF / ON | ON: walking and running are slower than the game's own pace (a tile takes 27 frames walking instead of 16, and 12 running instead of 8). The bicycle and surfing keep their normal speed. |
 | `FOLLOWER` | FREE / GRID | FREE: a follower Pokémon walks your real path off the grid, in any direction. GRID: it steps tile by tile behind you, as in 0.5.24. |
+| `FLIGHT` | ON / OFF | ON: FLY from the party menu asks FLIGHT (fly freely over the overworld, see [Flight](#flight)) or MAP (the game's own FLY). OFF: FLY is the game's own town map, as always, and none of Flight's features run. |
+| `SURF RIDE` | ON / OFF | ON: while surfing, the Pokémon you surf on is drawn under you (see [Surf ride](#surf-ride)). OFF: the game's own surf sprite, as always. |
 
 `FREE ROAM`, `STICK 360` and `KEY DIAGONALS` start ON; `TOUCHPAD` starts on
-DEFAULT; `TRUE PACE` starts OFF; `FOLLOWER` starts on FREE. Menus and everything else still read the d-pad the normal way.
+DEFAULT; `TRUE PACE` starts OFF; `FOLLOWER` starts on FREE; `FLIGHT` and
+`SURF RIDE` start ON. Menus and everything else still read the d-pad the normal way.
 
 ## How it works
 
@@ -113,6 +131,208 @@ the walk animation is slowed slightly so it matches the actual speed. Walking
 from a town onto a route (or any other map edge) keeps you exactly where you
 were walking, rather than putting you back on a tile line.
 
+## Flight
+
+Turn `FLIGHT` on, open the party menu, pick a Pokémon and choose **FLY**.
+You're asked **FLIGHT** or **MAP**:
+
+- **FLIGHT**: the Pokémon takes off with you on its back, and you fly freely
+  over the overworld.
+- **MAP**: the game's own FLY: the town map, then your Pokémon sweeps you
+  away to the town you pick.
+- **B**: back to the party menu. The question opens over the party menu on
+  every game: on Red/Blue/Yellow in the engine's menu box, on
+  Gold/Silver/Crystal in the party menu's own little menu (where you picked
+  FLY), and on the GBA games in the party menu's own two-choice window.
+
+**Controls**
+
+| Input | In the air |
+| --- | --- |
+| Left stick | Fly in any direction, a full 360° (`STICK 360`) |
+| D-pad / keys / WASD | Eight directions, true 45° diagonals (`KEY DIAGONALS` off: four) |
+| Phone touch d-pad | As `TOUCHPAD` says: four, eight or any direction |
+| **B** | Land, straight down (see below) |
+| **A** (hold) | Fly faster |
+| START | The menu, as on foot |
+
+Speed is constant whatever way you fly: a little slower than the bicycle (a tile every 9 frames), and quicker with A held.
+
+**Taking off.** The same checks as the game's own FLY, run by the game's own
+code: the badge FLY needs in that game (for example the Thunder Badge on
+Red/Blue/Yellow and FireRed/LeafGreen, the Storm Badge on
+Gold/Silver/Crystal), and you must be outdoors. You get off your bicycle to
+fly, and while surfing you take off straight from the back of the Pokémon
+you're surfing on. Underwater (diving) there's nowhere to take off from, so
+FLY skips the question and goes straight to the map. Any Pokémon whose party menu shows
+FLY can carry you, so a mod that adds FLY without the move, like **QoL
+Comp**'s field moves, works too, and so does any Pokémon taught FLY that
+could never learn it (a cheat's Mewtwo, say): it flies on its own art.
+
+**In the air.** Water, trees, fences, roofs and walls are all below you, and
+so are doors: flying over one never pulls you down off it.
+Nothing on the ground reaches you: no wild battles, no trainers spotting you,
+no doors or warps, no step events, and follower mods' wild Pokémon
+(**Vivid Worlds OG**, **Wilds of Hoenn**, **Untamed Advanced**) can't start a
+battle by touching you. Flying past a map's edge takes you onto the next
+route or town, the same way walking does, and you can turn straight round
+and fly back the moment you've crossed. Indoors and in caves you can't
+take off at all.
+
+**Landing.** Press **B** and you come straight down onto the tile below you,
+if it's somewhere you could normally walk, or if it's a **roof** or a
+**rock in the water** (see below), or **open water you could surf on**
+(see below). Anywhere else (water with no one to surf, a wall, a tree, a
+ledge, a door or other warp tile, a person, ice, a current, a whirlpool or a
+waterfall) you don't land: you and your Pokémon dip down a little and rise
+straight back up, to show you can't land there, and you keep flying. Press a direction while you're coming down to change your mind and
+fly on. With **GameShark**'s WALL WALK cheat on, you can land anywhere on the
+map.
+
+What counts as walkable is read from each tile's own properties (its
+collision and behaviour data, the same data the game walks by), not from any
+list of places. So a mod that adds a new area, a new map or new tiles works
+with Flight without needing anything extra.
+
+**Landing on the water.** Over open water, if a Pokémon in your party can use
+SURF (it knows the move, or a mod like **QoL Comp** lets it use SURF without
+knowing it) and you have the badge SURF needs in that game, B lands you
+straight onto the water already surfing: no "Want to SURF?" question, no hop,
+and the surf music starts. With no one to surf, or without the badge, it's a
+dip as before. Never onto a waterfall, a current or a whirlpool. Choose FLY
+to take off from the water again.
+
+**Roofs and rocks.** You can land on top of a building, or on a rock out in
+the water, and walk around up there:
+
+- Only whole tiles count. A roof tile counts when the whole tile is roof,
+  and a rock counts when one tile holds the whole rock (like the cluster of
+  four small rocks on Crystal's Route 41). A tile that's only partly roof or
+  partly rock, such as a quarter of a big boulder, can't be landed on.
+- Up there you can only walk onto more of the same, so a roof's edges hold
+  you in and a rock is a single tile to stand on. With GameShark's WALL WALK
+  on you can walk off.
+- Choose FLY to take off again, or MAP to fly to a town.
+- Nothing on the ground reaches you up there: no trainers, no wild battles,
+  no talking to people below. Your follower waits out of sight until you're
+  back on the ground.
+- **Saving on a roof or a rock** records you on the nearest real ground
+  (up to 24 tiles away) that the game itself lets you stand on, even with
+  GameShark's WALL WALK on. So a save is always one the game can load as
+  normal, even if you later remove Free Roam.
+
+Where the roofs come from:
+
+| Game | How roofs and rocks are found |
+| --- | --- |
+| Red / Blue / Yellow | Each tile's colour data: all four of its 8×8 pieces use the roof palette. These games have no rocks in their water. |
+| Gold / Silver / Crystal | Each tile's colour data (all four pieces use the ROOF palette). Rocks are the tiles whose collision byte marks the small rocks in the water. |
+| Ruby / Sapphire / Emerald / FireRed / LeafGreen | These games don't mark roofs at all, so Free Roam carries a list of the roof tiles of every original town and route tileset, built from the games' disassemblies. A tileset a mod brings that isn't on the list is read by its shape instead: the solid tiles of that tileset above a door and the wall over it. Rocks are the single-tile rocks of Ruby, Sapphire and Emerald (FireRed and LeafGreen draw theirs across four tiles, so they have none). |
+
+On Gen 1 and Gen 2 this works on any map, a mod's new ones included. On the
+GBA games it works on any map built from the original tilesets; with a mod's
+own tileset, the shape rule finds most roofs but can miss some, and you just
+dip over those.
+
+**Fast travel is always there.** Choose MAP at the question, or in the air
+choose FLY again: the game's own town map opens, and picking a town flies
+you there the usual way.
+
+**Riding.** Your Pokémon flies under you, nearly two tiles above its shadow, with
+you sitting on its back. The two of you bob together in time with its wings
+(a beat every 10.5 frames), so you never shift against it. If the Pokémon's
+art has **flying sprites**, it flies on them: a PMD sheet's own fly
+animation (Wilds of Hoenn), or an HG/SS or GBC hovering sheet (Vivid Worlds
+OG, Wilds of Hoenn). Otherwise it moves with the same walk animation its
+follower mod walks it with: **Vivid Worlds OG** and **Wilds of Hoenn** (one
+foot's frame, standing, the other foot's, standing; PMD its walk
+animation), **Untamed Tohjo** (the game's own walk: the walk frame,
+standing, the walk frame mirrored, standing) and **Untamed Advanced** (its
+follower's own stand / walk animation). So a Crobat flaps its wings instead
+of gliding. Which sprites a Pokémon has is read from what's installed (the
+sheet the mod actually finds for it), not from a list of species, so a dex
+mod's new Pokémon and other sprite packs work the same way.
+A lot of
+overworld art draws its second wing or walk frame with the body a pixel or
+two lower; Free Roam measures that once per direction from the art itself
+and keeps you seated on the body as it moves, so the art's own movement is
+the bob. Art whose body holds still gets a one-pixel bob, you and the
+Pokémon together. You are drawn by whatever draws
+your player, so player-sprite mods like **Emerald Lens** (and Crystal Lens)
+ride along. Its art comes from the first of these you have installed:
+
+| Game | Art used for the Pokémon you ride |
+| --- | --- |
+| Ruby / Sapphire / Emerald / FireRed / LeafGreen | **Wilds of Hoenn** (HG/SS or PMD, in its own Sprite Style setting, with its rider seats), then **Untamed Advanced** |
+| Red / Blue / Yellow / Gold / Silver / Crystal | **Vivid Worlds OG** (HG/SS or GBC, in its own Sprite Style setting), then **Untamed Tohjo** (GBC) |
+| Every game, otherwise | The Pokémon's own party icon, as the game draws it |
+
+So all three styles of overworld art, GBC, HG/SS and PMD, are covered. The
+party icon goes through the game's own icon code, so sprite mods that change
+or add icons, such as **g9 battle sprites** and dex mods like **National Dex
+(Gen 3)**, show up here too. A Pokémon a dex mod adds flies with whichever of
+the above has art for it. Every Pokémon flies as itself: where Wilds of
+Hoenn's own Fly would swap in a Pidgeot (for a Pokémon it has no flying art
+for, or one that can't normally learn FLY), Free Roam asks Wilds of Hoenn
+for that Pokémon's own walk art instead, and if it has none the next mod on
+the list draws it.
+
+**Your follower** (Yellow's Pikachu or a follower mod's partner) waits out
+the flight: it's hidden while you're in the air or on a roof or rock, and
+appears beside you when you land on the ground. It stays hidden when you fly
+from one map to the next too: the follower the next town or route makes for
+you is never drawn, not even for a frame. This covers the game's own
+followers and any follower mod that uses them (Vivid Worlds OG, Wilds of
+Hoenn), plus Untamed Tohjo's and Untamed Advanced's own.
+
+## Surf ride
+
+With `SURF RIDE` on, while you surf the Pokémon you're surfing on is drawn
+under you in place of the game's own surf sprite (Gen 1 / Gen 2) or surf
+blob (Gen 3), with you sitting on its back, the same way you ride it in the
+air:
+
+- **In the water:** if its follower mod has **water sprites** for it (an
+  HG/SS or GBC swimming sheet, else its hovering one; Wilds of Hoenn's PMD
+  art cut at its own waterline), it uses them and sits on the water exactly
+  as that mod's follower does when it swims beside you. Otherwise its walk
+  sprite floats with the water line just under its **widest point**, read
+  from the sprite's own pixels: a bottom-heavy Pokémon like Lapras keeps its
+  shell above the water and only its flippers go under, while a slim
+  upright one sits a little deeper, never more than 40% of its height.
+- **Which Pokémon:** the one whose SURF you picked from the party menu; or,
+  surfing by walking into the water, the one the game itself surfs with (its
+  own SURF check, so QoL Comp and similar mods count); and when you land on
+  the water from a flight, **the first Pokémon in your party**.
+- **Its art and animation** come from exactly the same mods as a flight
+  (Wilds of Hoenn, Untamed Advanced, Vivid Worlds OG, Untamed Tohjo, else its
+  party icon, so g9 battle sprites, dex mods and WoobleView all carry
+  through), walking its follower mod's own walk animation, and bobbing with
+  you on it.
+- **You** are drawn on foot and standing on Red/Blue/Yellow and
+  Gold/Silver/Crystal (the game's normal player sprite, with its own palette
+  and any player-sprite mod), and in the game's own seated surfing pose on
+  the GBA games.
+- Hopping on or off the water, diving and fishing keep the game's own
+  sprites. If the art can't be drawn, the game's own surf sprite is used.
+- Turn `SURF RIDE` off and surfing looks exactly as it does in the game.
+
+**No saving in the air.** While you're flying, choosing SAVE from the START
+menu just says **"Land first to save the game!"**, and any other save (a
+mod's autosave, say) is refused until you land. Land on the ground, or on a
+roof or rock, and SAVE works again.
+
+**For mod authors.** `exports.flight` has `airborne()`, `phase()`,
+`mount()` (species, art source and style), `altitude()` and `perch()`
+(`"roof"`, `"rock"` or nil), and
+`exports.isFlying()` answers the same question under Free Fly's name. The
+events `mod.Free-Roam.flight_takeoff { species, level, art }` and
+`mod.Free-Roam.flight_landed { reason, x, y, species, perch }` mark each
+flight, and `mod.Free-Roam.flight_perch_left { reason }` the end of a stay
+on a roof or rock;
+`reason` is `landed`, `perched`, `fly` (the game's own Fly took over),
+`warp`, `failed`, or the engine event that ended it.
+
 ## Things to know
 
 - On Gen 3, the **bicycle** still moves a tile at a time (any direction still
@@ -134,6 +354,34 @@ were walking, rather than putting you back on a tile line.
   back to stepping tile by tile on the next frame.
 - If anything looks wrong, set `FREE ROAM` to OFF. The normal walk returns on
   the next frame.
+- **Flight** works with `FREE ROAM` on or off; after landing you walk the way
+  `FREE ROAM` says.
+- **Field moves in the party menu:**
+  - In the air and on a roof or rock, every field move is hidden except FLY
+    and the game's own SOFTBOILED and MILK DRINK. The SELECT item (the
+    bicycle) waits until you're back on the ground.
+  - While surfing or diving, only the game's own field moves (the moves your
+    Pokémon really knows) are shown, plus FLY and SWEET SCENT. A field move a
+    mod adds for a Pokémon that doesn't know it (like QoL Comp's) is hidden
+    on the water, except FLY and SWEET SCENT.
+  - This applies whether `FLIGHT` is on or off.
+- On the GBA games, the roof list counts a building's upper front as part
+  of the building too, so on tall buildings you can sometimes land on the
+  upper windows as well as the roof.
+- On Red/Blue/Yellow and Gold/Silver/Crystal the Pokémon you ride is drawn
+  where your player is drawn, so someone standing just below you can be
+  drawn over its lower half. On the GBA games you're drawn over everything,
+  as the game's own Fly bird is.
+- Wilds of Hoenn has no flying art for a few Pokémon and normally swaps in a
+  Pidgeot for them; Flight shows that Pokémon's own art from the next source
+  instead.
+- On a roof or rock with no real ground within 24 tiles (a rock far out at
+  sea), the save doesn't happen. Red/Blue/Yellow's save menu still shows its
+  "saved" message then, so fly closer to land first.
+- Landing on Cycling Road doesn't put you on your bicycle.
+- Flight was built and tested headlessly against the engine's own code and
+  the companion mods listed here, but has not yet been play-tested on a real
+  game. Reports are welcome.
 
 ## Credits
 
@@ -153,6 +401,46 @@ were walking, rather than putting you back on a tile line.
   **goldenroddeptstore** ([Untamed Tohjo](https://github.com/goldenroddeptstore/untamed-tohjo),
   [Untamed Advanced](https://github.com/goldenroddeptstore/Untamed-Advanced)):
   the follower mods the free follower was built and tested against.
+- **shanehudson** ([Free Fly and Wild Skies](https://github.com/shanehudson-gen1recomp-mods/monorepo)):
+  Flight is rebuilt from scratch for Free Roam, using Free Fly as its
+  reference: choosing FLY to ride your Pokémon into the air, B to land,
+  followers waiting out the flight, and
+  the game's own badge and outdoor checks.
+- **Wooble**: [Wilds of Hoenn](https://github.com/poooooby/wilds-of-hoenn)
+  (Flight draws the Pokémon you ride through its own Fly Mount, renderer
+  and rider seats), [Vivid Worlds OG](https://github.com/poooooby/vivid-worlds-og)
+  (through its own renderer), and
+  [National Dex (Gen 3)](https://github.com/poooooby/national_dex_gen3),
+  [g9 battle sprites](https://github.com/poooooby/g9-battle-sprites-gen3) and
+  [WoobleView](https://github.com/poooooby/gen3-hd-sprites), which Flight was
+  checked against.
+- **goldenroddeptstore**: [Untamed Tohjo](https://github.com/goldenroddeptstore/untamed-tohjo)
+  (Flight reads its GBC atlas and palettes from its own folder) and
+  [Untamed Advanced](https://github.com/goldenroddeptstore/Untamed-Advanced)
+  (drawn through its own sprite code).
+- **ElvieBlooms**: [Emerald Lens](https://github.com/ElvieBlooms/emerald_lens),
+  whose player looks ride along.
+- **goofwear**: [GameShark Compatibility](https://github.com/goofwear/gameshark),
+  whose WALL WALK cheat lets you land anywhere.
+- **Theeohn**: [QoL Comp](https://github.com/Theeohn/QoL-Comp), whose FLY rows
+  for Pokémon that don't know the move take off too.
+- **pret**: the [pokeruby](https://github.com/pret/pokeruby),
+  [pokeemerald](https://github.com/pret/pokeemerald) and
+  [pokefirered](https://github.com/pret/pokefirered) disassemblies, from
+  which the GBA games' roof and rock tile lists (`lib/perch_gba.lua`) were
+  read, and [pokered](https://github.com/pret/pokered) and
+  [pokecrystal](https://github.com/pret/pokecrystal), against which the
+  Gen 1 and Gen 2 roof and rock rules were checked.
+- **The art you see on the Pokémon you ride belongs to its artists.** Free
+  Roam ships none of it; it is drawn by, or read from, the mods above:
+  HG/SS / PokeMMO overworld sprites by many artists (see Wilds of Hoenn's and
+  Vivid Worlds OG's `THIRD_PARTY_NOTICES.md`); PMD sprites from
+  [PMDCollab/SpriteCollab](https://github.com/PMDCollab/SpriteCollab)
+  (CC BY-NC 4.0, per-species artists in Wilds of Hoenn's
+  `assets/pmd/CREDITS.txt`); Untamed Tohjo's GBC sprites by MegamanOmega,
+  FrenchOrange, ShockSlayer and the Crystal Clear team; Untamed Advanced's
+  sprites by the [pokeemerald-expansion](https://github.com/rh-hideout/pokeemerald-expansion)
+  (RHH) sprite artists.
 - Built for the Pokémon Gen 1 Recompilation Project by BOIS CLUB GAMES, LLC
   (https://github.com/bryanthaboi/gen1recomp).
 

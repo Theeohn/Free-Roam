@@ -3,6 +3,267 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.1.0] - 2026-12-06
+
+### Added
+- **SURF RIDE: ride the Pokémon you surf on.** A new `SURF RIDE` option (ON
+  to start). Surfing, the Pokémon you surf on is drawn under you in place of
+  the game's surf sprite (Gen 1 / 2) or surf blob (Gen 3), with you seated
+  on its back, in the water (below).
+  The Pokémon: the one whose SURF row was picked from the party menu (within
+  10 seconds; a party menu without a SURF row forgets it), else the game's own surfer (`partyKnows` / `partyMoveUser`,
+  so `fieldmove.eligibility` mods count), and the first in the party when a
+  flight lands on the water. Its art from the same sources as a flight, on
+  its follower mod's walk animation, with the body-shift measurement and the
+  bob. The rider: Gen 1, the on-foot sheet (`surfing` off for the draw only)
+  standing; Gen 2, Gold's normal state sprite with the player's own palette
+  (built once, repainted when the time of day changes), standing; Gen 3, the
+  game's seated surfing avatar, its surf blob hidden
+  (`FieldEffects.drawSurfBlob`). Hopping on or off, diving and fishing keep
+  the game's sprites; art that fails falls back to them.
+  - **Water art first:** where the Pokémon's follower mod has water sprites
+    for it (an HG/SS or GBC `swimming` sheet, else its `levitates` one;
+    Wilds of Hoenn's PMD art `swimming`, cut at its waterline when
+    `canSwim`), it is drawn with them, on its tile, as that mod's follower
+    swims, with no cut of ours.
+  - **Land art floats at its widest:** otherwise the depth is measured once
+    per heading from the art's own pixels (`F.bodySink`): the water line
+    just under the widest row of its lower body, 2 px at least and 40% of
+    its height at most, so a bottom-heavy Pokémon (Lapras's shell) rides
+    high and a slim one sits a little deeper; cut 3 px above the tile's
+    bottom.
+- **Flying sprites where they exist.** A flight uses the Pokémon's own
+  flying art when its mod has it: Wilds of Hoenn's PMD `fly` animation (its
+  Hover / wing-flap bake), or an HG/SS or GBC `levitates` (hovering) sheet
+  from Vivid Worlds OG or Wilds of Hoenn; otherwise its walk. A sheet counts
+  only when the renderer really resolves to it (`Mount._presentationArt`:
+  these renderers fall back to the land sheet), so it is read from what is
+  installed, never from a list of species.
+- **Every Pokémon flies as itself.** A Pokémon taught FLY by a cheat (a
+  Mewtwo) or one Wilds of Hoenn's own Fly swaps for a Pidgeot (its
+  `noFlight` list) is drawn on its own Wilds of Hoenn walk art, made by Wilds
+  of Hoenn's own renderer factory (its exported spawn manager's
+  `refreshSpriteStyle`, run on a one-entity stand-in); with no art of its
+  own installed, the next source draws it, never a stand-in.
+
+### Fixed
+- Red / Blue / Yellow: the engine's seam step across a map edge in flight
+  now runs at the flight's own pace (9 frames, was the bicycle's 8).
+- GBA games: a yes / no the party menu asks of its own after the FLIGHT /
+  MAP question (when that question was left up) keeps its own labels and
+  answer; only the question's own window reads FLIGHT and MAP.
+- FireRed / LeafGreen: the quest-log replay at load draws its own surf
+  blobs (the surf ride hides the blob only in the live field's draw).
+- A loaded save, a new game or a blackout forgets the surf ride's Pokémon;
+  the first-in-party pick a water landing makes lasts only for that landing.
+- Gold / Silver / Crystal: the air's plain-floor read puts back exactly
+  what the World had before it.
+- The surf ride's party-menu pick is used for one surf only, and only when
+  that menu had a SURF row; opening another Pokémon's menu with none forgets
+  it, so walking into the water afterwards rides the game's own surfer.
+- A mount whose art fails mid-flight hands over to the next source on its
+  flying art too (where that source has some), not its walk.
+
+### Changed
+- **`FLIGHT` starts ON.** With it off, none of Flight's features run (FLY is
+  the game's own; no water landing).
+- **Every mount without flying art walks its follower mod's own walk
+  animation:** Wilds of Hoenn's HG/SS art the same walkA, stand, walkB,
+  stand cycle as Vivid Worlds OG's (both mods' `follower_adapter`), its PMD
+  art its `walk` animation; Untamed Tohjo the engine's own walker step (walk,
+  stand, the walk frame mirrored facing up or down, stand: it never mirrored
+  before); Untamed Advanced its follower's own `go` animation, read from its
+  own `Follower.ANIMS` (the same stand / walk alternation it already drew).
+  Each foot's frame is measured for the body shift (`M.walkStep`).
+- Tests: the surf ride on all three generations (the surfer picked, the
+  water line, the rider on foot, SURF RIDE off, hopping, fishing, ashore,
+  landing from a flight); every mount's walk cycle; a cheat's Mewtwo and
+  Groudon; both options ON by default (`flight_boot`). Every 0.6.0 test
+  still matches.
+
+## [1.0.1] - 2026-12-06
+
+### Added
+- **FLIGHT: land on the water, already surfing.** Over open water, B lands
+  you straight onto it surfing when a party Pokémon can SURF and you have
+  SURF's badge: the game's own checks, so a Pokémon that knows SURF or one a
+  mod lets use SURF without the move (QoL Comp, through the
+  `fieldmove.eligibility` hook) both count (Gen 1 `partyKnows`, Gen 2 and
+  Gen 3 `FieldMoves.partyMoveUser`, plus the FOGBADGE / Soul Badge / Balance
+  Badge checks `TrySurfOW` makes). No question, no hop: the surf state and
+  music are set as the game sets them (Gen 1: surfing and Yellow's surfing
+  Pikachu; Gen 2: `FieldMoves.surfType`, so a Pikachu surfer rides the
+  surfing Pikachu; Gen 3: the surf blob, as Dive's resurfacing does). Never
+  onto a waterfall, current or whirlpool, or onto someone; rocks still land
+  as rocks. The landed event says `reason = "surfed"`.
+
+### Fixed
+- **Vivid Worlds OG mounts flap.** The mount now flies with that mod's own
+  walk cycle (walkA, stand, walkB, stand, as its followers walk), where it
+  alternated walkA and walkB: on a GBC sheet facing up or down walkB is
+  walkA mirrored, so a symmetric flier like Crobat never moved. The bob keeps
+  its 10.5-frame pace (every frame but the stand). Body-shift measurement
+  (no jitter) now covers art with more than two frames: each frame is
+  measured against the standing one (`F.measureShifts`).
+- **Flying over a door no longer pulls you down.** On Gold / Silver /
+  Crystal the game's own per-frame tile check read the door under the flying
+  player and forced a step DOWN (currents, whirlpools and the ice latch the
+  same); while airborne it now reads plain floor.
+- **The FLIGHT / MAP question opens over the party menu on every game.** On
+  Gold / Silver / Crystal it's the party menu's own submenu box (reopened
+  with FLIGHT and MAP); on the GBA games the party menu's own two-choice
+  window (rows FLIGHT and MAP, with a line above them) instead of closing
+  the party menu and asking on the field, which left the screen black
+  behind the box. B goes back to the party list.
+- **Turning straight back at a map edge.** Crossed into a new map, the
+  player is parked a cell outside it (Gen 2, Gen 3); flying back out from
+  there was refused until you'd gone further in. It now crosses straight
+  back, onto the old map's edge cell, where that cell really is.
+
+### Changed
+- **Flight is 11% slower:** 1.78 px a frame (was the bicycle's 2), a tile
+  every 9 frames; A still gives the same burst on top.
+- Tests: water landing (with a SURF mon, a mod's eligibility, the badge,
+  waterfalls) on all three generations; the door; the prompt over the party
+  menu; turning straight back at a seam; Vivid Worlds OG's walk cycle; a
+  four-frame body-shift measurement. Every 0.6.0 test still matches.
+
+## [1.0.0] - 2026-12-05
+
+### Added
+- **FLIGHT: free flying, off the grid, on all 11 games.** A new `FLIGHT`
+  option (OFF to start). With it on, choosing FLY from the party menu asks
+  **FLIGHT** or **MAP**. MAP is the game's own FLY (the town map and the
+  Pokémon sweeping you away). FLIGHT lifts you onto that Pokémon's back and
+  you fly over the overworld:
+  - **The question** opens over the party menu on Gen 1/2 (the engine's own
+    menu box) and on the field on Gen 3 (the game's own multichoice box);
+    B backs out. Underwater (diving) it is skipped and MAP runs.
+  - **Any direction.** A full 360° on a stick, true 45° diagonals on the
+    d-pad, keys and WASD, the phone touch d-pad as `TOUCHPAD` sets it, all
+    under the same `STICK 360` and `KEY DIAGONALS` options as the walk.
+    Constant speed (the bicycle's); hold A for a burst.
+  - **Taking off** runs the game's own FLY checks (the badge, outdoors);
+    on the bicycle you get off first. Surfing, you take off from the
+    Pokémon's back: the surf ends the way the game ends it on dry land
+    (Gen 1: surfing off and its music; Gen 2: PLAYER_NORMAL and the map's
+    music; Gen 3: the surf blob gone and the surf music stopped).
+    A FLY row a mod adds for a Pokémon that doesn't know the move (QoL Comp's
+    field moves) takes off too: the party-menu hook runs outside theirs.
+  - **Landing (B)** straight down onto the tile below, only where you could
+    walk. Anywhere else (water, wall, tree, roof, ledge, door or warp tile,
+    person, ice, current, whirlpool, waterfall) the ride dips a few pixels
+    and rises back, and you fly on. Judged by each tile's own properties
+    (Gen 1: its tileset's passable / water / door / warp tiles and ledge
+    pairs; Gen 2: its collision byte; Gen 3: its collision and metatile
+    behaviour), never by a list of places, so mod-added maps and tiles just
+    work. A direction pressed on the way down lifts you off again.
+    GameShark's WALL WALK cheat lets you land anywhere.
+  - **Roofs and rocks (perches).** B also lands on a whole roof tile or a
+    whole rock in the water, never on part of one. Up there you walk only
+    onto more of the same (a roof's edges hold you; a rock is one tile), no
+    ledge, edge exit or warp is taken off it, nothing on the ground reaches
+    you, the follower waits hidden, and FLY takes off again. A save there
+    records the nearest ground, so every save loads as normal, with or
+    without Free Roam. Found from tile data: Gen 1,
+    all four 8×8 tiles in the tileset's ROOF palette group (the engine's
+    PaletteFX data; no rocks in Red / Blue / Yellow's water); Gen 2, all four
+    in the ROOF palette, and COLL_BUOY ($27) cells for the four-pebble rocks
+    (Route 41, the Whirl Islands, Olivine's port); Gen 3, `lib/perch_gba.lua`,
+    the roof metatiles of every vanilla outdoor tileset of Ruby / Sapphire,
+    Emerald and FireRed / LeafGreen read from the pret disassemblies, plus
+    the single-cell rocks of Ruby, Sapphire and Emerald's General tileset
+    (FireRed / LeafGreen's rocks span four cells, so none); a tileset the
+    list does not know (a mod's) is read by its shape (its own solid cells
+    joined to a door, above the door's row and the wall row over it). The
+    walk's edge rule joins the engine's movement.collision chain only while
+    perched (Gen 3: Collision.canEnter), so walking costs nothing more.
+  - **Nothing on the ground reaches you:** no wild battles, trainer sight,
+    doors, warps, coord or step events, and no touch battles from Vivid
+    Worlds OG's, Wilds of Hoenn's or Untamed Advanced's wild Pokémon. Map
+    edges are crossed through the engine's own connection code: on Gen 1
+    its seam step (with its arrival skipped), on Gen 2 and Gen 3 with no
+    step at all (Gold's own landing placement; FireRed's CameraMove).
+  - **Fast travel kept.** In the air, FLY opens the game's own town map;
+    the game's Fly departure, any warp or map load, a blackout or a battle
+    ends the flight on the spot.
+  - **Riding.** The Pokémon flies 28 px (nearly two tiles) above its shadow
+    with you seated on its back (your lowest rows sunk into it). Mount and
+    rider bob together on the wing beat (every 10.5 frames, 5% slower than
+    10), in whole pixels from one shared altitude, with the seat measured
+    once per heading, so neither shifts against the other; the mount's own
+    two frames (party icon, GBC, HG/SS, GBA sheets) follow the same beat.
+    Art whose second frame drops the body (most walk frames, some wing
+    frames) is measured once per heading: both frames drawn into a small
+    canvas and the vertical shift that best lays one over the other taken
+    as the body's (`F.frameShift`); the rider follows it and the art's own
+    movement is the bob, so the rider never moves against the body (the
+    jitter seen on Crystal). Art whose body holds still bobs a pixel, mount
+    and rider together. PMD art animates itself and does not bob. It grows
+    out from under you on takeoff and shrinks back on landing. You are drawn
+    by your player's own draw, so Emerald Lens (and Crystal Lens) looks ride
+    along. On the GBA games you're drawn over roofs and trees, as the game's
+    Fly bird is.
+  - **Mount art in all three overworld styles.** Gen 3: Wilds of Hoenn
+    (HG/SS or PMD, in its own Sprite Style, through a private copy of its
+    own Fly Mount with its rider seats), then Untamed Advanced (its GBA
+    sheets and palette shader). Gen 1/2: Vivid Worlds OG (HG/SS or GBC, in
+    its own Sprite Style, through its own renderer), then Untamed Tohjo (its
+    GBC atlas and per-species palettes, read from its folder). Otherwise
+    the Pokémon's party icon through the game's own icon code, so icon and
+    dex mods (g9 battle sprites, National Dex) carry through.
+  - **Followers wait out the flight** (and a stay on a roof or rock):
+    hidden, their update paused, and never drawn while you're aloft -- not
+    even the frame a map seam makes them anew (the engine's follower npc
+    draw on Gen 1, the world's person draw on Gen 2, the follower actor on
+    Gen 3), so Vivid Worlds OG's follower no longer pops up for a moment as
+    you fly from a town onto a route -- and set down beside you when you land (Yellow's Pikachu, Vivid Worlds OG, Wilds
+    of Hoenn, Untamed Tohjo, Untamed Advanced; FREE and GRID alike).
+  - **No saving in the air:** while flying, SAVE on the START menu says
+    "Land first to save the game!" in the game's own message box (the
+    `ui.start_menu.items` hook, all 11 games: Gold's and the GBA games'
+    `save` row, Red / Blue / Yellow's SAVE label), and any other save
+    (`save.write`, a mod's autosave) is refused until you land. On a roof or
+    a rock a save records you on the nearest ground the game itself lets you
+    stand on (up to 24 tiles; GameShark's WALL WALK doesn't count here), so a
+    loaded game never starts on a roof or at sea, with or without Free Roam.
+  - **Touchdown re-checks the spot:** if someone walked onto it while you
+    were coming down, the ride climbs back up instead of landing on them.
+  - **Field moves:** in the air and on a perch, every field move is set aside
+    but FLY and the game's own SOFTBOILED / MILK DRINK (a mod's rows for
+    moves the Pokémon doesn't know too); surfing or diving, only the game's
+    own field-move rows, FLY and SWEET SCENT stay, so a mod's rows for moves
+    the Pokémon doesn't know (QoL Comp's) are set aside on the water. FLIGHT
+    on or off. The SELECT item waits while aloft.
+  - **For mod authors:** `exports.flight` (`airborne`, `phase`, `mount`,
+    `altitude`, `perch`, `enabled`), `exports.isFlying`, and the events
+    `mod.Free-Roam.flight_takeoff` / `mod.Free-Roam.flight_landed` (with
+    `perch`) / `mod.Free-Roam.flight_perch_left`.
+- `lib/flight.lua` (the generation-neutral flight), `lib/mount.lua` (the
+  mount's art sources) and `lib/perch_gba.lua` (the GBA games' roof and rock
+  metatiles); each arm (`lib/gen1`, `lib/gen2`, `lib/gen3`) hands
+  FLIGHT an adapter for its own engine.
+- `.luacheckrc` (LuaJIT 2.1 profile): `luacheck main.lua lib/` is clean.
+- Tests: `tests/flight_gen1.lua`, `flight_gen2.lua`, `flight_gen3.lua` (the
+  real arms and engine seams, flown on stub maps), `flight_boot.lua` (every
+  FLIGHT seam patched on each generation) and `flight_compat.lua` (booted
+  beside Wilds of Hoenn, Vivid Worlds OG, Untamed Tohjo, QoL Comp, Emerald
+  Lens and GameShark, with the mount resolved through their real exports).
+  The flight suites also land on roofs and rocks, walk to a roof's edge,
+  save on one and take off again, on all three generations.
+  `flight_shift.lua` checks the rider stays on the mount's body, with real
+  Untamed Tohjo GBC frames (Crobat, Pidgeotto, Pidgeot, Bulbasaur).
+
+### Changed
+- Every existing test gives the same result as 0.6.0: with FLIGHT off, or on
+  the ground, the walk and the follower are untouched.
+- Gold/Silver/Crystal's smooth camera also runs while flying with
+  `FREE ROAM` off.
+
+### Notes
+- Built and tested headlessly against the engine's own code and the
+  companion mods' real exports; not yet play-tested on a real game.
+
 ## [0.6.0] - 2026-11-29
 
 ### Added
