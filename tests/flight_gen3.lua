@@ -62,7 +62,10 @@ RT3.plain = function(k) return "TXT_" .. tostring(k) end
 local OwSprites = require("src.core.game3.ow_sprites")
 local riderDraws = {}
 OwSprites.ready = function() return true end
-OwSprites.draw = function(_, px, py) riderDraws[#riderDraws + 1] = { px, py, H.scissorNow() }; return true end
+OwSprites.draw = function(id, px, py, _, _, _, phase, flip)
+  riderDraws[#riderDraws + 1] = { px, py, H.scissorNow(), id = id, phase = phase, flip = flip }
+  return true
+end
 local FieldEffects = require("src.core.game3.field_effects")
 local flyActive = false
 FieldEffects.flyActive = function() return flyActive end
@@ -689,7 +692,20 @@ do
   end
   H.recordGraphics()
   wohDraws, riderDraws = {}, {}
-  OwSprites.draw(2, Player.px, Player.py, Player.px - 112, Player.py - 72, "down", 0, false)
+  -- the player's avatar as the game (and a player-sprite mod: Emerald Lens)
+  -- picks it: the surfing one while surfing, the on-foot one otherwise
+  local realGid = OwSprites.playerGraphicsId
+  local askedSurfing
+  OwSprites.playerGraphicsId = function(_, pl) askedSurfing = pl.surfing return pl.surfing and 2 or 77 end
+  OwSprites.draw(2, Player.px, Player.py, Player.px - 112, Player.py - 72, "down", 3, true)
+  OwSprites.playerGraphicsId = realGid
+  do
+    local r = riderDraws[#riderDraws]
+    check(r and r.id == 77 and r.phase == 0 and r.flip == false and askedSurfing == false,
+      "the rider on the surf ride: the on-foot avatar (Emerald Lens dresses it), standing",
+      r and (tostring(r.id) .. " " .. tostring(r.phase)))
+    check(Player.surfing == true, "the game's own surfing state untouched")
+  end
   local wd = wohDraws[#wohDraws]
   check(wd and wd.anim == "walk" and wd.swimming == true and wd.scissor == nil and wd.y <= Player.py,
     "LAPRAS: Wilds of Hoenn's own PMD swim (cut at its waterline), on its tile as its follower swims",
@@ -715,6 +731,35 @@ do
   check(not F.surfRiding() and F.state.surf.mon == nil, "ashore: no ride")
   PartyMenu._session.party = {}
   badges[FM.badgeFlag("SURF")] = nil
+end
+
+-- ---- WoobOS's modern party menu in the game's place: its yes / no, asked twice ----------------
+do
+  F.abort("test")
+  Player.surfing = false
+  local asked = {}
+  local realYN, realW = PartyMenu.showYesNo, rawget(PartyMenu, "__woobOs")
+  PartyMenu.__woobOs = { impl = { isOpen = function() return true end } }
+  PartyMenu.showYesNo = function(text, cb) asked[#asked + 1] = { text = text, cb = cb } end
+  local function reply(yes) table.remove(asked).cb(yes) end
+  local n0 = #executed
+  rows[1].onSelect(mon, game)
+  check(#asked == 1 and asked[1].text == (F.ASK_FLIGHT:gsub("\n", " ")) and not asking(),
+    "WoobOS: FLIGHT asked through the party menu's yes / no (its window), no FLIGHT / MAP labels forced")
+  reply(false)
+  check(#asked == 1 and asked[1].text == (F.ASK_MAP:gsub("\n", " ")), "WoobOS: NO, then the MAP asked")
+  reply(false)
+  check(F.phase() == "idle" and #executed == n0, "WoobOS: NO twice (B): nothing happens")
+  rows[1].onSelect(mon, game)
+  reply(false)
+  reply(true)
+  check(#executed == n0 + 1 and executed[#executed].action == "fly" and F.phase() == "idle",
+    "WoobOS: MAP: the game's own FLY")
+  rows[1].onSelect(mon, game)
+  reply(true)
+  check(F.phase() == "rise", "WoobOS: FLIGHT takes off")
+  F.abort("test")
+  PartyMenu.showYesNo, PartyMenu.__woobOs = realYN, realW
 end
 
 H.report("flight_gen3")

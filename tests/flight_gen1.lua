@@ -241,8 +241,8 @@ opts.diagonals = true
 -- ---- 6. over the lake: water and walls never stop a flyer -------------------------------
 teleport(6 * 16 + 8, 10 * 16 + 8)
 hold({ "right" })
-for _ = 1, 80 do frame() end
-check(p.cellX == math.floor((6 * 16 + 8 + 80 * F.PACE) / 16) and p.cellX > 14,
+for _ = 1, 96 do frame() end
+check(p.cellX == math.floor((6 * 16 + 8 + 96 * F.PACE) / 16) and p.cellX > 14,
   "flies straight across the lake", p.cellX)
 check(landedSteps == 0, "no step lands")
 
@@ -499,6 +499,13 @@ for i, e in ipairs(log) do
 end
 check(firstEllipse and (not firstDraw or firstEllipse < firstDraw), "the shadow first (under the mount)",
   table.concat(ops, ","))
+do
+  -- the shadow sits up the landing cell, where the player's feet come down
+  local e = firstEllipse and log[firstEllipse]
+  local feet = p.py - camY + 16
+  check(e and F.SHADOW_RISE >= 5 and math.abs(e.y - (feet - F.SHADOW_RISE)) < 1.01,
+    "the shadow raised up the cell, where the player lands", e and (e.y .. " feet " .. feet))
+end
 check(#iconDraws > 0, "the mount drawn (party icon)")
 check(riderAt ~= nil, "the rider drawn through the player's own draw")
 if riderAt then
@@ -645,6 +652,30 @@ do
   check(F.surfRiding() and F.state.surf.mon == lapras, "surfing: the ride is the game's own surfer (LAPRAS)",
     F.state.surf.mon and F.state.surf.mon.species)
   check(F.state.surf.art ~= nil, "its art resolved (the same sources as a flight)")
+  check(not F.followersAway(), "surfing on another than the follower (the lead): the follower stays")
+  -- surfing on the follower's own Pokemon (the lead, no follower mod): it is
+  -- under the player, so it doesn't follow too
+  game.save.party = { lapras, seel }
+  p.surfing = false
+  frame()
+  p.surfing = true
+  frame()
+  check(F.surfRiding() and F.state.surf.mon == lapras and F.state.surf.hidFollower == true and F.followersAway(),
+    "surfing on the follower's own Pokemon: the follower out of sight")
+  do
+    local NPC = require("src.world.NPC")
+    local n = 0
+    local fol = setmetatable({ pikachuFollower = true, cellX = 9, cellY = 10, px = 144, py = 160, facing = "down",
+      sprite = { draw = function() n = n + 1 end } }, { __index = NPC })
+    pcall(NPC.draw, fol, 0, 0)
+    check(n == 0, "the follower isn't drawn while it is the one surfed on")
+    p.surfing = false
+    frame()
+    check(not F.followersAway() and F.state.surf.hidFollower ~= true, "ashore: the follower is back")
+  end
+  game.save.party = { mon, lapras, seel }
+  p.surfing = true
+  frame()
   -- picked from the party menu: SEEL's SURF row
   p.surfing = false
   frame()
@@ -718,10 +749,12 @@ do
   PlayerCls.pose = realPose
   check(poses[1] and poses[1].surfing == true and #poses == 1, "SURF RIDE off: the game's surf sprite, as ever")
   opts.surf = nil
-  -- landing on the water from a flight: the first Pokemon in the party
+  -- landing on the water from a flight: the game's own surfer (the first
+  -- that knows SURF), never a party lead that can't (HAUNTER)
   p.surfing = false
   frame()
-  game.save.party = { seel, lapras }
+  local haunter = { species = "HAUNTER", level = 30, moves = { { id = "LICK" } }, hp = 90, stats = { hp = 90 } }
+  game.save.party = { haunter, seel, lapras }
   rows = submenu(function(_, items) return items end, game, vanilla, mon, { battle = false })
   fly(rows)
   for _ = 1, F.RISE_FRAMES do frame() end
@@ -730,7 +763,7 @@ do
   inp.pressedNow = { b = true }; frame(); inp:clearPresses()
   for _ = 1, 60 do frame() end
   check(F.phase() == "idle" and p.surfing == true, "landed on the water, surfing")
-  check(F.surfRiding() and F.state.surf.mon == seel, "from a flight: the first in the party carries (SEEL)",
+  check(F.surfRiding() and F.state.surf.mon == seel, "from a flight: the game's surfer carries (SEEL, not HAUNTER)",
     F.state.surf.mon and F.state.surf.mon.species)
   -- FLIGHT off: no flight, no water landing from one
   opts.flight = false
@@ -739,6 +772,52 @@ do
   opts.flight = true
   p.surfing = false
   frame()
+end
+
+-- ---- WoobOS's modern party menu: the question in its window, never on black ----------------
+do
+  F.abort("test")
+  p.surfing = false
+  local realTB = package.loaded["src.render.TextBox"]
+  package.loaded["src.render.TextBox"] = { new = function(_, text, onDone, o)
+    return { woobGhost = true, text = text, onDone = onDone, choice = o and o.choice }
+  end }
+  local carrier = { isOpaque = true, woobOsMenu = true }
+  local host = setmetatable({ woobOs = 2, isOpaque = true }, { __index = function(_, k) return carrier[k] end })
+  local function woobUp() stackStates = { ow, { start = true }, carrier, host } end
+  local function reply(yes) table.remove(stackStates).choice(yes) end
+  woobUp()
+  flyRows[1].onSelect(mon, game)
+  local q = stackStates[#stackStates]
+  check(q and q.woobGhost and q.text == F.ASK_FLIGHT and #stackStates == 5,
+    "WoobOS: FLIGHT asked through the game's text box (its window takes it), no menu over black")
+  reply(false)
+  check(stackStates[#stackStates].text == F.ASK_MAP, "WoobOS: NO, then the MAP asked")
+  reply(false)
+  check(F.phase() == "idle" and stackStates[#stackStates] == host, "WoobOS: NO twice: back to its party menu")
+  -- MAP: its menus closed, then the town map over the field
+  local flewTo
+  ow.flyTo = function(_, id) flewTo = id end
+  local n = #screensPushed
+  flyRows[1].onSelect(mon, game)
+  reply(false)
+  reply(true)
+  local tm = screensPushed[#screensPushed]
+  check(#screensPushed == n + 1 and tm.name == "TownMap" and #stackStates == 1 and stackStates[1] == ow,
+    "WoobOS: MAP: its menus closed, the town map opens", #stackStates)
+  stackStates[#stackStates + 1] = { fly = true }
+  tm.opts.onFly("VIRIDIAN_CITY")
+  check(flewTo == "VIRIDIAN_CITY" and #stackStates == 1 and stackStates[1] == ow,
+    "WoobOS: the town map closed, the field kept, the game's Fly departs")
+  ow.flyTo = nil
+  -- FLIGHT
+  woobUp()
+  flyRows[1].onSelect(mon, game)
+  reply(true)
+  check(F.phase() == "rise" and #stackStates == 1 and stackStates[1] == ow, "WoobOS: FLIGHT takes off, menus closed")
+  F.abort("test")
+  package.loaded["src.render.TextBox"] = realTB
+  stackStates = { ow }
 end
 
 H.report("flight_gen1")

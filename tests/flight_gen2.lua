@@ -93,7 +93,7 @@ local tileCodes = {}
 local backWest = false      -- ROUTE_30's west connection back to ROUTE_29
 for y = 8, 12 do for x = 8, 14 do lake[x .. "," .. y] = true end end
 local function newMap(id)
-  local m = { id = id }
+  local m = { id = id, widthCells = 20, heightCells = 20 }
   function m:inBounds(cx, cy) return cx >= 0 and cy >= 0 and cx < 20 and cy < 20 end
   function m:isWalkable(cx, cy) return not lake[cx .. "," .. cy] end
   -- Gold's own collision bytes: water 0x21, a warp 0x70 (walkable!), ice
@@ -348,7 +348,7 @@ local last = vwogDraws[#vwogDraws]
 check(last and (last.pose == "walkA" or last.pose == "walkB" or last.pose == "stand"), "walk-cycle pose",
   last and last.pose)
 check(last and last.facing == "right", "mount faces the heading", last and last.facing)
-check(last and last.presentation == "levitates", "a flier with a hovering sheet flies on it (not its walk)",
+check(last and last.presentation ~= "levitates", "a hovering sheet (water art, cut at the waterline) never flies",
   last and last.presentation)
 local r = fakeSprite.draws[#fakeSprite.draws]
 check(r ~= nil, "rider drawn by the player's own draw")
@@ -668,6 +668,39 @@ do
   check(paletted == 1, "with the player's own palette")
   check(p.sprite == fakeSprite and rawget(p, "walkPhase") == walkBefore, "the surf sprite put back after the draw")
   check(H.depth() == 0 and H.scissorNow() == nil, "graphics stack and scissor restored")
+  do
+    -- a player-sprite mod wrapping Player.draw after this one (Emerald Lens:
+    -- it dresses the player by the sprite id it is handed) -- the ride wraps
+    -- over it again, so it is handed the on-foot sprite and its look rides
+    w.sprites.SPRITE_CHRIS.id = "SPRITE_CHRIS"
+    local keepDef = p.spriteDef
+    p.spriteDef = { id = "SPRITE_SURF" }
+    local lensWalk, lensSurf = 0, 0
+    local walkSheet = { draw = function() lensWalk = lensWalk + 1 end }
+    local surfSheet = { draw = function() lensSurf = lensSurf + 1 end }
+    local under = PlayerG2.draw
+    PlayerG2.draw = function(self, ...)
+      local id = type(self.spriteDef) == "table" and self.spriteDef.id
+      local r = (id == "SPRITE_CHRIS" and walkSheet) or (id == "SPRITE_SURF" and surfSheet) or nil
+      if not r then return under(self, ...) end
+      local before = self.sprite
+      self.sprite = r
+      local ok, err = pcall(under, self, ...)
+      self.sprite = before
+      if not ok then error(err, 0) end
+    end
+    local lens = PlayerG2.draw
+    pcall(World.draw, setmetatable({}, { __index = World }))   -- (a frame's draw: the ride back on top)
+    check(PlayerG2.draw ~= lens, "the ride wraps over a player-sprite mod that wrapped after it")
+    vwogDraws, normalDraws = {}, 0
+    pcall(p.draw, p, 100, 50, 3)
+    check(lensWalk == 1 and lensSurf == 0 and normalDraws == 0 and #vwogDraws > 0,
+      "Emerald Lens wrapped after: its on-foot look rides the surfing Pokemon, not its surf sheet",
+      lensWalk .. "/" .. lensSurf .. "/" .. normalDraws)
+    check(p.sprite == fakeSprite and p.spriteDef.id == "SPRITE_SURF", "the game's surf sprite put back")
+    PlayerG2.draw = under
+    p.spriteDef = keepDef
+  end
   -- no water art (SLOWPOKE): its walk, lowered into the water and cut at the water line
   local slowpoke = { species = "SLOWPOKE", level = 30, moves = { { id = "SURF" } }, hp = 90, maxHp = 90 }
   game.save.party = { slowpoke }
@@ -705,6 +738,64 @@ do
   check(not F.surfRiding() and F.state.surf.mon == nil, "ashore: no ride")
   PlayerG2.setSprite = realSet
   game.save, game.badges = nil, nil
+end
+
+-- ---- WoobOS's modern party menu: the question in its window, never on black ----------------
+do
+  F.abort("test")
+  w.playerState = FieldMoves.PLAYER_NORMAL
+  game.badges = { STORM = true }
+  local realTB = package.loaded["src.render.TextBox"]
+  package.loaded["src.render.TextBox"] = { new = function(_, text, onDone, o)
+    return { woobGhost = true, text = text, onDone = onDone, choice = o and o.choice }
+  end }
+  -- (its carrier, opaque and black, and its host state on top: woobOs, keys forwarded)
+  local carrier = { isOpaque = true, woobOsMenu = true }
+  local exited = 0
+  local host = setmetatable({ woobOs = 2, isOpaque = true, exit = function() exited = exited + 1 end },
+    { __index = function(_, k) return carrier[k] end })
+  local function woobUp() stackStates = { carrier, host } end
+  local function reply(yes)
+    local top = table.remove(stackStates)
+    top.choice(yes)
+  end
+  woobUp()
+  rows[1].onSelect(mon, game)
+  local q = stackStates[#stackStates]
+  check(q and q.woobGhost and q.text == F.ASK_FLIGHT and q.choice and #stackStates == 3,
+    "WoobOS: FLIGHT asked through the game's text box (its own window takes it), nothing drawn over black")
+  reply(false)
+  q = stackStates[#stackStates]
+  check(q and q.woobGhost and q.text == F.ASK_MAP, "WoobOS: NO, then the MAP asked")
+  reply(false)
+  check(F.phase() == "idle" and stackStates[#stackStates] == host and #stackStates == 2,
+    "WoobOS: NO twice: back to its party menu")
+  -- FLIGHT: its state popped like any of the game's (its window closes on that)
+  rows[1].onSelect(mon, game)
+  reply(true)
+  check(F.phase() == "rise" and #stackStates == 0, "WoobOS: FLIGHT takes off, its menus closed")
+  F.abort("test")
+  w.playerState = FieldMoves.PLAYER_NORMAL
+  -- MAP: Gold's own FLY as its party menu runs it, after the menus close
+  local flyOpts, used
+  rawset(w, "useFieldMove", function(_, id) used = id return { ok = true, action = "fly" } end)
+  rawset(w, "openFlyMap", function(_, m, o) flyOpts = { mon = m, o = o, depth = #stackStates } return true end)
+  woobUp()
+  usedFieldMove = nil
+  rows[1].onSelect(mon, game)
+  reply(false)
+  reply(true)
+  check(used == "FLY" and flyOpts and flyOpts.mon == mon and flyOpts.depth == 0 and F.phase() == "idle",
+    "WoobOS: MAP opens Gold's fly map over the field (its menus closed first)")
+  flyOpts.o.onChosen(7)
+  check(w.queuedFieldMove and w.queuedFieldMove.flySpawn == 7 and w.queuedFieldMove.action == "fly",
+    "WoobOS: a town chosen: Gold's own fly-out queued")
+  rawset(w, "useFieldMove", nil)
+  rawset(w, "openFlyMap", nil)
+  w.queuedFieldMove = nil
+  package.loaded["src.render.TextBox"] = realTB
+  stackStates = {}
+  game.badges = nil
 end
 
 H.report("flight_gen2")

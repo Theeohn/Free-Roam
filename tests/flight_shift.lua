@@ -368,7 +368,10 @@ do
   check(Mount._presentationArt(rr, Mount.SURF_ART) == "swimming", "its swimming sheet on the water")
   have.swimming, have.levitates = false, true
   check(Mount._presentationArt(rr, Mount.SURF_ART) == "levitates", "no swim sheet: its hovering one on the water")
-  check(Mount._presentationArt(rr, Mount.FLY_ART) == "levitates", "a hovering sheet: flies on it")
+  -- (the hovering sheet is water art, cut at the waterline: never the flight's)
+  rr.presentation = "land"
+  check(Mount._presentationArt(rr, Mount.FLY_ART) == nil and rr.presentation == "land",
+    "a hovering sheet: the flight keeps the full land sheet")
   check(Mount._presentationArt({}, Mount.FLY_ART) == nil, "a renderer with no sheets to ask: nothing")
 end
 
