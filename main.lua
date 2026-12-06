@@ -87,9 +87,6 @@ mod.options:define({
   { key = "truePace",  label = "TRUE PACE",     type = "toggle", default = false },
   { key = "follower",  label = "FOLLOWER",      type = "choice", default = "free",
     choices = { { "FREE", "free" }, { "GRID", "grid" } } },
-  -- FLY from the party menu asks FLIGHT (fly over the overworld, off the
-  -- grid: lib/flight) or MAP (the game's own FLY); OFF keeps the game's FLY
-  { key = "flight",    label = "FLIGHT",        type = "toggle", default = false },
 })
 
 -- ------- logging
@@ -157,16 +154,6 @@ end
 V.core = V.require("core")
 V.generation = generation()
 
--- FLIGHT (1.0.0): generation-neutral, handed an adapter by the arm below.
--- Loaded first so each arm can wire its seams to it; a failure here leaves
--- Free Roam exactly as it was, without FLIGHT.
-local okFlight, flightOrErr = pcall(V.require, "flight")
-if okFlight then
-  V.flight = flightOrErr
-else
-  V.warn("flight load", flightOrErr)
-end
-
 -- the sub-pixel remainder the Gen 1 pixel walk drops when it writes a
 -- whole-pixel player position; the smooth-scroll wrap rides it onto the world
 -- blit so the camera scrolls between game-pixels. Zero on every other arm.
@@ -194,16 +181,6 @@ if not ok then
   V.warn("install", err)
 end
 
--- FLIGHT's hooks (the party menu's FLY row, no save mid-air, no wild roll
--- from the sky), once the arm has handed over its adapter
-if V.flight and V.flightArm then
-  local okF, errF = pcall(V.flight.install)
-  if not okF then V.warn("flight install", errF) end
-elseif V.flight then
-  V.warn("flight install", "this generation's arm did not install; FLIGHT is off")
-  V.flight = nil
-end
-
 -- the phone d-pad as an 8-way / 360 heading (TOUCHPAD option)
 local okTouch, errTouch = pcall(function() return V.require("touch").install() end)
 if not okTouch then V.warn("touch install", errTouch) end
@@ -214,7 +191,7 @@ local okScroll, errScroll = pcall(function() return V.require("smoothscroll").in
 if not okScroll then V.warn("smoothscroll install", errScroll) end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.0.0"
+mod.exports.version = "0.6.0"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()
@@ -231,34 +208,6 @@ mod.exports.follower = function()
   end
   return nil
 end
--- FLIGHT: whether the player is in the air, the phase (idle | rise | air |
--- descend), the mount's species and the art source drawing it. Events:
--- mod.Free-Roam.flight_takeoff { species, level, art } and
--- mod.Free-Roam.flight_landed { reason, x, y, species, perch }, reason one of
--- landed | perched | fly | warp | failed | world.blacked_out |
--- battle.started | save.loaded | save.new_game (perch: "roof" | "rock" when
--- set down on one), and mod.Free-Roam.flight_perch_left { reason } (walked |
--- warp | world.blacked_out | save.loaded | save.new_game).
-mod.exports.flight = {
-  enabled = function() return V.flight ~= nil and V.flight.enabled() end,
-  airborne = function() return V.flight ~= nil and V.flight.airborne() end,
-  phase = function() return V.flight and V.flight.phase() or "idle" end,
-  mount = function()
-    local S = V.flight and V.flight.state
-    if not (S and S.phase ~= "idle") then return nil end
-    return { species = S.species, art = S.art and S.art.source or nil,
-      style = S.art and S.art.style or nil }
-  end,
-  altitude = function() return V.flight and V.flight.altitude() or 0 end,
-  -- on a roof or a rock: "roof" | "rock", else nil
-  perch = function()
-    local S = V.flight and V.flight.state
-    return S and S.perch and S.perch.kind or nil
-  end,
-}
--- (the Free Fly family's name for the same question, for mods that ask it)
-mod.exports.isFlying = mod.exports.flight.airborne
-
 -- named for the suite: the pure core and the active arm's internals, so each
 -- generation's walk can be driven headlessly
 mod.exports._internal = {
@@ -268,5 +217,4 @@ mod.exports._internal = {
   subpixel = V.subpixel,
   warnings = V.warnings,
   followers = arm.followers,
-  flight = V.flight,
 }

@@ -1,7 +1,7 @@
 {
   "id": "Free-Roam",
   "name": "Free Roam",
-  "version": "1.0.0",
+  "version": "0.6.0",
   "api": 2,
   "entry": "main.lua",
   "profile": "content",
@@ -14,6 +14,6 @@
   "conflicts": [],
   "permissions": ["engine_internals"],
   "affects_link": false,
-  "description": "Walk and cycle in any direction on the normal 2D overhead map in Gen 1, 2 and 3, instead of one grid tile at a time. Keys and d-pad give eight directions, a left stick gives a full 360°, and the pace is the game's own, so the bicycle, Gen 3's running shoes and other speed mods carry through. Walls, warps, ledges, boulders, grass, encounters, trainers and scripts all still run on the game's own rules. A follower Pokemon (Yellow's Pikachu, Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo, Untamed Advanced) walks your real path off the grid too, with GBC, HG/SS or PMD art. With FLIGHT on, FLY from the party menu asks FLIGHT or MAP: FLIGHT flies you over the overworld in any direction on the Pokemon you chose, its art from Wilds of Hoenn, Untamed Advanced, Vivid Worlds OG or Untamed Tohjo (HG/SS, PMD or GBC) or its party icon, landing straight down anywhere you could walk, or on a roof or a rock in the water; you can take off while surfing. MAP is the game's own FLY. The camera and view are unchanged.",
+  "description": "Walk and cycle in any direction on the normal 2D overhead map in Gen 1, 2 and 3, instead of one grid tile at a time. Keys and d-pad give eight directions, a left stick gives a full 360°, and the pace is the game's own, so the bicycle, Gen 3's running shoes and other speed mods carry through. Walls, warps, ledges, boulders, grass, encounters, trainers and scripts all still run on the game's own rules. A follower Pokemon (Yellow's Pikachu, Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo, Untamed Advanced) walks your real path off the grid too, with GBC, HG/SS or PMD art. The camera and view are unchanged.",
   "github": "Theeohn/Free-Roam"
 }
