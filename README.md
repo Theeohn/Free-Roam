@@ -28,10 +28,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.1.0.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.1.1.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.1.0.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.1.1.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -144,6 +144,10 @@ You're asked **FLIGHT** or **MAP**:
   every game: on Red/Blue/Yellow in the engine's menu box, on
   Gold/Silver/Crystal in the party menu's own little menu (where you picked
   FLY), and on the GBA games in the party menu's own two-choice window.
+  With **WoobOS**'s modern party menu, the question is asked inside its own
+  window instead, as two yes / no questions: "Take off in free FLIGHT?"
+  (YES: FLIGHT), then "Or fly to a town on the MAP?" (YES: MAP; NO or B
+  again: back to the party).
 
 **Controls**
 
@@ -156,7 +160,7 @@ You're asked **FLIGHT** or **MAP**:
 | **A** (hold) | Fly faster |
 | START | The menu, as on foot |
 
-Speed is constant whatever way you fly: a little slower than the bicycle (a tile every 9 frames), and quicker with A held.
+Speed is constant whatever way you fly: about 15% slower than the bicycle (1.69 pixels a frame, a tile every 9½ frames), and quicker with A held.
 
 **Taking off.** The same checks as the game's own FLY, run by the game's own
 code: the badge FLY needs in that game (for example the Thunder Badge on
@@ -226,7 +230,7 @@ Where the roofs come from:
 | Game | How roofs and rocks are found |
 | --- | --- |
 | Red / Blue / Yellow | Each tile's colour data: all four of its 8×8 pieces use the roof palette. These games have no rocks in their water. |
-| Gold / Silver / Crystal | Each tile's colour data (all four pieces use the ROOF palette). Rocks are the tiles whose collision byte marks the small rocks in the water. |
+| Gold / Silver / Crystal | Read by shape, from each building's door: the run of solid wall tiles on the door's row whose columns rise to the same height is the building; its roof is the plain (one-colour) rows from the top down, stopping at the first row with a window, sign or door in it. So a roof is found whatever colour it is (the Ilex Forest gate south of Goldenrod is brown, Kanto's are grey or red), and walls, windows, fences and doors never count. Tiles with grass or water colours are never a building. Any tile drawn wholly in the ROOF palette counts too. Rocks are the tiles whose collision byte marks the small rocks in the water. |
 | Ruby / Sapphire / Emerald / FireRed / LeafGreen | These games don't mark roofs at all, so Free Roam carries a list of the roof tiles of every original town and route tileset, built from the games' disassemblies. A tileset a mod brings that isn't on the list is read by its shape instead: the solid tiles of that tileset above a door and the wall over it. Rocks are the single-tile rocks of Ruby, Sapphire and Emerald (FireRed and LeafGreen draw theirs across four tiles, so they have none). |
 
 On Gen 1 and Gen 2 this works on any map, a mod's new ones included. On the
@@ -239,11 +243,14 @@ choose FLY again: the game's own town map opens, and picking a town flies
 you there the usual way.
 
 **Riding.** Your Pokémon flies under you, nearly two tiles above its shadow, with
-you sitting on its back. The two of you bob together in time with its wings
+you sitting on its back. The shadow sits a little way up the tile you're
+over (7 pixels above its bottom edge), right where your feet come down when
+you land. The two of you bob together in time with its wings
 (a beat every 10.5 frames), so you never shift against it. If the Pokémon's
 art has **flying sprites**, it flies on them: a PMD sheet's own fly
-animation (Wilds of Hoenn), or an HG/SS or GBC hovering sheet (Vivid Worlds
-OG, Wilds of Hoenn). Otherwise it moves with the same walk animation its
+animation (Wilds of Hoenn). The HG/SS and GBC "hovering" sheets are water
+art, drawn cut off at the waterline, so a flight never uses them: the whole
+Pokémon flies on its walk art instead. Otherwise it moves with the same walk animation its
 follower mod walks it with: **Vivid Worlds OG** and **Wilds of Hoenn** (one
 foot's frame, standing, the other foot's, standing; PMD its walk
 animation), **Untamed Tohjo** (the game's own walk: the walk frame,
@@ -283,7 +290,9 @@ appears beside you when you land on the ground. It stays hidden when you fly
 from one map to the next too: the follower the next town or route makes for
 you is never drawn, not even for a frame. This covers the game's own
 followers and any follower mod that uses them (Vivid Worlds OG, Wilds of
-Hoenn), plus Untamed Tohjo's and Untamed Advanced's own.
+Hoenn), plus Untamed Tohjo's and Untamed Advanced's own. On the surf ride,
+if the Pokémon you're surfing on is the one following you, it's under you,
+so the follower is hidden until you're back on land.
 
 ## Surf ride
 
@@ -303,16 +312,19 @@ air:
 - **Which Pokémon:** the one whose SURF you picked from the party menu; or,
   surfing by walking into the water, the one the game itself surfs with (its
   own SURF check, so QoL Comp and similar mods count); and when you land on
-  the water from a flight, **the first Pokémon in your party**.
+  the water from a flight, that same Pokémon: the one that can actually
+  SURF, never a party lead that can't (unless a mod gives it SURF).
 - **Its art and animation** come from exactly the same mods as a flight
   (Wilds of Hoenn, Untamed Advanced, Vivid Worlds OG, Untamed Tohjo, else its
   party icon, so g9 battle sprites, dex mods and WoobleView all carry
   through), walking its follower mod's own walk animation, and bobbing with
   you on it.
-- **You** are drawn on foot and standing on Red/Blue/Yellow and
-  Gold/Silver/Crystal (the game's normal player sprite, with its own palette
-  and any player-sprite mod), and in the game's own seated surfing pose on
-  the GBA games.
+- **You** are drawn on foot and standing on its back on every game, as
+  your player-sprite mod dresses you: Emerald Lens's (or Crystal Lens's)
+  own look rides, not its surfing sheet, whichever order the mods load in.
+  On Red/Blue/Yellow and Gold/Silver/Crystal that's the game's normal
+  player sprite with its own palette; on the GBA games, the on-foot avatar
+  the game (or the mod) picks.
 - Hopping on or off the water, diving and fishing keep the game's own
   sprites. If the art can't be drawn, the game's own surf sprite is used.
 - Turn `SURF RIDE` off and surfing looks exactly as it does in the game.

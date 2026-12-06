@@ -3,6 +3,71 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.1.1] - 2026-12-06
+
+### Fixed
+- **Flight drew a Pokémon cut in half.** The HG/SS and GBC "hovering"
+  (`levitates`) sheets are water art, cut off at the waterline, so a flight
+  no longer uses them (`Mount.FLY_ART` is empty): the whole Pokémon flies on
+  its walk art, or on Wilds of Hoenn's PMD fly animation where it has one.
+  Surfing still uses them as water art.
+- **The wrong Pokémon carried a water landing.** Landing on the water from
+  a flight used the first Pokémon in the party, even one that can't SURF (a
+  Haunter). It is now the game's own surfer (`partyKnows` /
+  `partyMoveUser`, so a mod that grants SURF through
+  `fieldmove.eligibility` still counts), never the party lead as a
+  fallback.
+- **The follower followed while you rode it.** When the Pokémon you surf on
+  is the one following you (Vivid Worlds OG / Wilds of Hoenn's follower, or
+  the party lead), the follower is hidden for the surf ride and set down
+  beside you when you're ashore (`F.followersAway()`, used by every
+  follower gate on all three generations and by `lib/follow.lua`).
+- **Emerald Lens's look while surfing.** The rider on the surf ride is now
+  the on-foot player as the player-sprite mod dresses it, on every game:
+  - Gen 2: the ride's `Player.draw` wrapper keeps itself outermost (it
+    wraps again over a player-sprite mod that wrapped after it, checked
+    each frame, at most 4 times; the inner wrapper only passes through), so
+    Emerald Lens is handed the on-foot sprite id and draws its own look
+    instead of its surf sheet.
+  - Gen 3: the rider is drawn with the on-foot avatar id
+    (`OwSprites.playerGraphicsId` asked for the player off the water),
+    standing, so Emerald Lens's walk sheet rides instead of the game's
+    seated surfing pose.
+- **WoobOS: the FLIGHT / MAP question on a black screen.** WoobOS's modern
+  party menu stands on the game's stack as an opaque state of its own, so a
+  menu box pushed over it showed on black. With WoobOS's party menu up, the
+  question is now asked inside its own window as two yes / no questions
+  (`F.askTwice`: "Take off in free FLIGHT?", then "Or fly to a town on the
+  MAP?"; NO or B to both goes back), through the game's text box (Gen 1 /
+  Gen 2, which WoobOS takes over) or the party menu's yes / no (Gen 3).
+  MAP then closes WoobOS's menus and runs the game's own FLY (Gen 2: the
+  fly map and fly-out as Gold's party menu runs them; Gen 1: the town map
+  over the field); FLIGHT closes them and takes off.
+- **Gen 2 roofs missed.** The roof of the Ilex Forest gate south of
+  Goldenrod (brown, like its walls) and Kanto's grey and red roofs weren't
+  found, because only the ROOF palette counted. Gen 2 roofs are now read by
+  a building's shape, from each door: the run of solid wall cells on the
+  door's row whose columns rise to the same top (±1) is the building; its
+  roof is the plain, one-palette rows from the top down, stopping at the
+  first row with a window, sign or door. Cells with grass or water colours
+  are never a building, and the facade under the roof never counts; any
+  cell wholly in the ROOF palette still counts. Worked out once per map and
+  cached. Checked against Route 34, Goldenrod, Violet, Ecruteak and Celadon
+  (`tests/roofs_gen2.lua`, from pokecrystal's maps).
+
+### Changed
+- **Flight 5% slower:** 1.69 px a frame (was 1.78; a tile every 9.5
+  frames, about 15% under the bicycle).
+- **The shadow sits where you land:** 7 px up from the tile's bottom (was
+  2), under your feet as they come down.
+
+### Tests
+- `flight_gen1` / `flight_gen2` / `flight_gen3`: WoobOS's party menu (the
+  two questions, B, FLIGHT, MAP), the water-landing surfer (not a Haunter
+  lead), the follower hidden on its own surf ride, the shadow's place, Gen
+  2's ride over a player-sprite mod wrapped after it, Gen 3's on-foot rider
+  id; `roofs_gen2` (new) on pokecrystal's real maps.
+
 ## [1.1.0] - 2026-12-06
 
 ### Added
