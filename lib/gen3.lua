@@ -1276,9 +1276,23 @@ function M.install()
   end
   -- MAP: the game's own FLY, as its party menu runs it (the region map,
   -- then the fly-out)
-  Arm.mapFly = function()
+  -- MAP: the game's own FLY, as its party menu runs it (party_menu.c:3953):
+  -- the menus closed, B on the fly map back to the party (_flyReturn), then
+  -- the field move -- whose region map a map mod shows in its place (WoobOS's
+  -- 3D map wraps region_map.show, as for its own party menu's FLY)
+  Arm.mapFly = function(_, mon)
     local res = lastFly
+    local PartyMenu = optional("src.ui.game3.party_menu")
+    local back = nil
+    if res and res.action == "fly" and PartyMenu then
+      local party, slot = PartyMenu._party, PartyMenu.cursor
+      if type(party) == "table" and mon ~= nil then
+        for i, m in ipairs(party) do if rawequal(m, mon) then slot = i break end end
+      end
+      if type(party) == "table" then back = { party = party, session = PartyMenu._session, slot = slot } end
+    end
     Arm.closeMenus()
+    if PartyMenu and back then PartyMenu._flyReturn = back end
     local Field = optional("src.core.game3.field")
     if res and Field and type(Field.executeFieldMove) == "function" then Field.executeFieldMove(res) end
   end
