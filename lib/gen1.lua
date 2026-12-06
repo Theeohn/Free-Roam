@@ -755,8 +755,24 @@ function M.install()
   Arm.canTakeOff = function() return true end
   -- FLIGHT or MAP, asked over the party menu (the same menu box the
   -- engine's own mod prompts use on Red and Gold); B goes back to it
+  -- a state of WoobOS's on top (its modern menus' host, or one standing in
+  -- over it): read raw, its states forward unknown keys to its menu
+  local function woobOsTop(Game)
+    local top = Game and Game.stack and Game.stack:top()
+    return type(top) == "table" and (rawget(top, "woobOs") ~= nil or rawget(top, "woobOsAbove") ~= nil)
+  end
   Arm.prompt = function(game, labels, onChoose)
     local Game = game or gameOf()
+    -- WoobOS's modern party menu (an opaque state of its own on top: a box
+    -- pushed over it shows on black): the question in its own window,
+    -- through the game's text box it takes over, as two yes / no
+    if woobOsTop(Game) and F and F.askTwice then
+      local TextBox = require("src.render.TextBox")
+      F.askTwice(function(text, cb)
+        Game.stack:push(TextBox.new(Game, text, nil, { choice = function(yes) cb(yes == true) end }))
+      end, onChoose)
+      return
+    end
     local Menu = require("src.ui.Menu")
     local items = {}
     for i, label in ipairs(labels) do
@@ -771,9 +787,18 @@ function M.install()
   Arm.mapFly = function(game)
     local Game = game or gameOf()
     local ow = Game.overworld or owNow()
+    -- (another mod's party screen -- WoobOS's: its menus closed first, as its
+    -- own FLY leaves them, then the town map over the field)
     local partyMenu = Game.stack:top()
+    local woob = woobOsTop(Game)
+    if woob then
+      Arm.closeMenus(Game)
+      partyMenu = nil
+    end
     require("src.ui.Screens").push(Game, "TownMap", { fly = true, onFly = function(mapId)
-      if Game.stack:top() == partyMenu then Game.stack:pop() end
+      local top = Game.stack:top()
+      if partyMenu ~= nil and top == partyMenu then Game.stack:pop()
+      elseif woob and type(top) == "table" and top.fly and top ~= ow then Game.stack:pop() end
       if ow then ow:flyTo(mapId) end
     end })
   end
@@ -1098,7 +1123,7 @@ function M.install()
     local innerNpcDraw = NPC.draw
     local okFw, Follow = pcall(V.require, "follow")
     NPC.draw = function(self, ...)
-      if F.aloft() and (F.isFollowerHidden(self) or (okFw and Follow.isFollowerNpc(self))) then return end
+      if F.followersAway() and (F.isFollowerHidden(self) or (okFw and Follow.isFollowerNpc(self))) then return end
       return innerNpcDraw(self, ...)
     end
     NPC.freeRoamFlightHook = true
@@ -1111,7 +1136,7 @@ function M.install()
      and not Follower.freeRoamFlightHook then
     local waitUpdate = Follower.update
     Follower.update = function(...)
-      if F.aloft() then return end
+      if F.followersAway() then return end
       return waitUpdate(...)
     end
     Follower.freeRoamFlightHook = true

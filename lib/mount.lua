@@ -158,7 +158,10 @@ M.walkStep = walkStep
 -- renderers fall back to the land sheet when a species has no other): its
 -- own art, by what is installed, never by a list of species -- so a dex
 -- mod's new Pokemon, or another sprite pack, carries through.
-M.FLY_ART = { "levitates" }               -- hovering / flying sheets
+-- (an HG/SS or GBC "levitates" sheet is NOT flight art: it is the follower
+-- hovering over WATER, cut at the waterline -- so a flight never asks for it;
+-- only PMD art has true flight frames, its "fly" animation)
+M.FLY_ART = {}
 M.SURF_ART = { "swimming", "levitates" }   -- on water: its swim sheet, else its hovering one
 local function presentationArt(rr, wants)
   if type(rr) ~= "table" or type(rr.imagePath) ~= "function" then return nil end

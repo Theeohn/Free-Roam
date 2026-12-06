@@ -701,6 +701,150 @@ function M.install()
   -- one the game paints roofs by).
   local COLL_BUOY = 0x27
   local TileAttrs = optional("src.world.gen2.TileAttrs")
+  -- ---- roofs (lib/flight perches) --------------------------------------
+  --
+  -- A building seen from above is a facade -- its door, windows and wall,
+  -- from the ground up -- with its roof over it. So a roof is found from the
+  -- building itself, from each door (COLL_DOOR): the building is the wall
+  -- run on the door's row whose columns rise to the same top (a neighbour
+  -- of another height is another building), and its roof is the plain rows
+  -- from that top down -- every cell one palette all through, as a roof's
+  -- tiling is -- stopping at the first row with a window, sign or door in
+  -- it (tiles of mixed palettes: the facade). Trees, water, fences on the
+  -- grass (GREEN / WATER palette tiles), warps and ledges are never part of
+  -- a building. Cells all in the tileset's ROOF palette count too (most
+  -- Johto roofs, and doorless houses), but never on a facade (Goldenrod's
+  -- Pokemon Center and Department Store paint parts of theirs in it). Read
+  -- from each map's own tiles, once per map, so a mod's new maps work alike.
+  local PAL_GREEN, PAL_WATER = 3, 4    -- (1-based palette slots, as TileAttrs keeps them)
+  local COLL_DOOR = { [0x71] = true, [0x79] = true }
+  local CLIMB = 12
+  local roofCache = setmetatable({}, { __mode = "k" })
+  local function cellPalettes(map, cx, cy, out)
+    for j = 0, 1 do
+      for i = 0, 1 do
+        local t = map:tileAt(cx * 2 + i, cy * 2 + j)
+        if t == nil then return nil end
+        out[j * 2 + i + 1] = TileAttrs.paletteSlot(map.tileset, t)
+      end
+    end
+    return out
+  end
+  local function roofsOf(w, map)
+    local hit = roofCache[map]
+    if hit then return hit end
+    local roofs = {}
+    roofCache[map] = roofs
+    if not (TileAttrs and type(TileAttrs.paletteSlot) == "function" and map.tileset) then return roofs end
+    local def = type(map.def) == "table" and map.def or {}
+    local W = tonumber(map.widthCells) or ((tonumber(def.width) or 0) * 2)
+    local H = tonumber(map.heightCells) or ((tonumber(def.height) or 0) * 2)
+    local data = w.game and w.game.data
+    local roofSlot = (data and tonumber(data.roofSlot)) or 7
+    local pals = {}
+    local cache = {}
+    -- per cell: 1 building (one palette), 2 building (mixed: a window, a
+    -- sign, a door), 3 ROOF palette all four, false not a building
+    local function kind(cx, cy)
+      if cx < 0 or cy < 0 or cx >= W or cy >= H then return false end
+      local key = cy * W + cx
+      local k = cache[key]
+      if k ~= nil then return k end
+      k = false
+      local coll = map:cellCollision(cx, cy)
+      if not map:isWalkable(cx, cy) and coll ~= nil and coll ~= COLL_BUOY then
+        local refuse = false
+        if Permissions then
+          for _, name in ipairs({ "isWater", "isWarpCollision", "isWaterfall", "isLedge", "isWhirlpool" }) do
+            local f = Permissions[name]
+            if type(f) == "function" then
+              local okT, yes = pcall(f, coll)
+              if okT and yes then refuse = true break end
+            end
+          end
+        end
+        if not refuse and cellPalettes(map, cx, cy, pals) then
+          local a, same, roof, green = pals[1], true, true, false
+          for n = 1, 4 do
+            local s = pals[n]
+            if s ~= a then same = false end
+            if s ~= roofSlot then roof = false end
+            if s == PAL_GREEN or s == PAL_WATER then green = true end
+          end
+          if not green then k = roof and 3 or (same and 1 or 2) end
+        end
+      end
+      cache[key] = k
+      return k
+    end
+    local function colTop(x, y)
+      local t = nil
+      for ry = y - 1, y - CLIMB, -1 do
+        if not kind(x, ry) then break end
+        t = ry
+      end
+      return t
+    end
+    local facade = {}
+    for cy = 0, H - 1 do
+      for cx = 0, W - 1 do
+        if COLL_DOOR[map:cellCollision(cx, cy)] then
+          local topD = colTop(cx, cy)
+          if topD then
+            local function same(x)
+              if not kind(x, cy) then return false end
+              local t = colTop(x, cy)
+              return t ~= nil and math.abs(t - topD) <= 1
+            end
+            local x0, x1 = cx, cx
+            while same(x0 - 1) do x0 = x0 - 1 end
+            while same(x1 + 1) do x1 = x1 + 1 end
+            local top = topD
+            for x = x0, x1 do
+              local t = colTop(x, cy)
+              if t and t < top then top = t end
+            end
+            local bottom = nil
+            for ry = top, cy - 1 do
+              local any, plain = false, true
+              for x = x0, x1 do
+                local k = kind(x, ry)
+                if k then
+                  any = true
+                  if k == 2 then plain = false end
+                end
+              end
+              if not any or not plain then break end
+              for x = x0, x1 do
+                if kind(x, ry) then roofs[ry * W + x] = true end
+              end
+              bottom = ry
+            end
+            if not bottom then
+              -- (no plain row: the building's top row is its roof)
+              for x = x0, x1 do
+                if kind(x, top) then roofs[top * W + x] = true end
+              end
+              bottom = top
+            end
+            -- its facade: under its roof, down to the door's row
+            for ry = bottom + 1, cy do
+              for x = x0, x1 do facade[ry * W + x] = true end
+            end
+          end
+        end
+      end
+    end
+    -- the ROOF palette, off any facade
+    for cy = 0, H - 1 do
+      for cx = 0, W - 1 do
+        local key = cy * W + cx
+        if kind(cx, cy) == 3 and not facade[key] then roofs[key] = true end
+      end
+    end
+    roofs.W = W
+    return roofs
+  end
   Arm.perchKind = function(cx, cy)
     local w = worldNow()
     local map = w and w.map
@@ -709,16 +853,9 @@ function M.install()
     if coll == COLL_BUOY then return "rock" end
     if map:isWalkable(cx, cy) then return nil end
     if Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(coll) then return nil end
-    if not (TileAttrs and type(TileAttrs.paletteSlot) == "function" and map.tileset) then return nil end
-    local data = w.game and w.game.data
-    local roofSlot = (data and tonumber(data.roofSlot)) or 7
-    for j = 0, 1 do
-      for i = 0, 1 do
-        local tile = map:tileAt(cx * 2 + i, cy * 2 + j)
-        if tile == nil or TileAttrs.paletteSlot(map.tileset, tile) ~= roofSlot then return nil end
-      end
-    end
-    return "roof"
+    local roofs = roofsOf(w, map)
+    if roofs[cy * (roofs.W or 0) + cx] then return "roof" end
+    return nil
   end
   Arm.busyStep = function()
     local p = worldNow() and worldNow().player
@@ -984,11 +1121,27 @@ function M.install()
   end
   -- anywhere FLY works (surfing included: off the Pokemon's back)
   Arm.canTakeOff = function() return true end
+  -- a state of WoobOS's on top (its modern menus' host, or one standing in
+  -- over it): read raw, its states forward unknown keys to its menu
+  local function woobOsTop(game)
+    local top = game and game.stack and game.stack:top()
+    return type(top) == "table" and (rawget(top, "woobOs") ~= nil or rawget(top, "woobOsAbove") ~= nil)
+  end
   -- FLIGHT or MAP, asked over the party menu in Gold's own submenu box (the
   -- one the FLY row was picked from, reopened with the two answers); B goes
   -- back to the party list. Anything else on top: the engine's menu box.
   Arm.prompt = function(game, labels, onChoose)
     local top = game and game.stack and game.stack:top()
+    -- WoobOS's modern party menu (a state of its own on top, opaque: a box
+    -- pushed over it would show on black): the question in its own window,
+    -- through the game's text box it takes over, as two yes / no
+    if woobOsTop(game) and F and F.askTwice then
+      local TextBox = require("src.render.TextBox")
+      F.askTwice(function(text, cb)
+        game.stack:push(TextBox.new(game, text, nil, { choice = function(yes) cb(yes == true) end }))
+      end, onChoose)
+      return
+    end
     if type(top) == "table" and type(top.updateSubmenu) == "function"
        and type(top.closeSubmenu) == "function" and type(top.party) == "table" then
       local mon = top.party[top.index]
@@ -1016,7 +1169,33 @@ function M.install()
     local top = game and game.stack and game.stack:top()
     if top and type(top.useFieldMove) == "function" then
       top:useFieldMove("FLY", mon)
+      return
     end
+    -- another mod's party screen (WoobOS's): the menus closed, then the
+    -- game's own FLY as its party menu runs it (PartyMenu:useFieldMove)
+    local w = (game and game.world) or worldNow()
+    if not (w and type(w.useFieldMove) == "function" and mon and game and game.stack) then return end
+    local result = w:useFieldMove("FLY", mon)
+    if not (result and result.ok) then return end
+    local function fade()
+      if w.exitMenusFade and not w.mapSetup then pcall(w.exitMenusFade, w) end
+    end
+    game.stack:clear()
+    if result.action == "fly" and type(w.openFlyMap) == "function" then
+      w.queuedFieldMove = nil
+      local opened = w:openFlyMap(mon, {
+        onChosen = function(spawnId)
+          result.flySpawn = spawnId
+          w.queuedFieldMove = result
+          if w.exitMenusFadeForFly then w:exitMenusFadeForFly() elseif w.exitMenusFade then w:exitMenusFade() end
+          game.stack:clear()
+        end,
+        onCancel = fade,
+      })
+      if opened then return end
+      w.queuedFieldMove = result
+    end
+    fade()
   end
   Arm.refuse = function(game, text)
     local w = (game and game.world) or worldNow()
@@ -1031,7 +1210,11 @@ function M.install()
     if top and type(top.exitToField) == "function" then
       top:exitToField()
     elseif type(stack.clear) == "function" then
+      -- (another mod's menus on top -- WoobOS's: popping its state closes
+      -- its window -- then the field faded back in, as exitToField does)
       stack:clear()
+      local w = game.world
+      if w and w.exitMenusFade and not w.mapSetup then pcall(w.exitMenusFade, w) end
     end
   end
   V.flightArm = Arm
@@ -1174,11 +1357,9 @@ function M.install()
   -- Gold draws the player inside its own translate (ox, oy) and scale, in
   -- game pixels, so the shadow and the mount are drawn in that same space
   -- and the player itself through the untouched draw.
+  local keepRideOnTop = function() end
   if F and Player and type(Player.draw) == "function" and not Player.freeRoamRideHook then
-    local innerRide = Player.draw
     local G2 = function() return love.graphics end
-    local rSelf, rOx, rOy, rScale, rPx, rPy = nil, 0, 0, 1, 0, 0
-    local rArgs = { n = 0 }
     -- the surf ride: the player on foot (Gold's normal state sprite, with its
     -- own palette), standing, seated on the Pokemon's back -- the game's surf
     -- sprite is the Pokemon, drawn under them instead
@@ -1208,55 +1389,78 @@ function M.install()
       return normal.sprite, normal.spriteDef
     end
     local function standing() return 0 end
-    local function rider(dx, dy)
-      local G = G2()
-      local me = rSelf
-      G.pop()                                  -- out of the ride's space
-      me.px, me.py = rPx + dx, rPy + dy
-      local surf = F.surfRiding()
-      local keepSprite, keepDef, ownPhase, swapped = nil, nil, nil, false
-      if surf then
-        local ns, nd = normalSprite(worldNow())
-        if ns then
-          keepSprite, keepDef, swapped = me.sprite, me.spriteDef, true
-          me.sprite, me.spriteDef = ns, nd
+    -- The ride is drawn by the outermost of its wrappers: a player-sprite mod
+    -- that wraps Player.draw after this one (Emerald Lens, dressing the
+    -- player by the sprite it is given) must see the on-foot sprite the
+    -- surf ride swaps in, so the ride wraps over it again (keepRideOnTop)
+    -- and the inner wrapper only passes through while the outer one draws.
+    local rideActive = false
+    local function makeRide(innerRide)
+      local rSelf, rOx, rOy, rScale, rPx, rPy = nil, 0, 0, 1, 0, 0
+      local rArgs = { n = 0 }
+      local function rider(dx, dy)
+        local G = G2()
+        local me = rSelf
+        G.pop()                                  -- out of the ride's space
+        me.px, me.py = rPx + dx, rPy + dy
+        local surf = F.surfRiding()
+        local keepSprite, keepDef, ownPhase, swapped = nil, nil, nil, false
+        if surf then
+          local ns, nd = normalSprite(worldNow())
+          if ns then
+            keepSprite, keepDef, swapped = me.sprite, me.spriteDef, true
+            me.sprite, me.spriteDef = ns, nd
+          end
+          ownPhase = rawget(me, "walkPhase")
+          rawset(me, "walkPhase", standing)
         end
-        ownPhase = rawget(me, "walkPhase")
-        rawset(me, "walkPhase", standing)
+        local ok, a, b = pcall(innerRide, me, rOx, rOy, rScale, unpackResults(rArgs, 1, rArgs.n))
+        if surf then
+          if swapped then me.sprite, me.spriteDef = keepSprite, keepDef end
+          rawset(me, "walkPhase", ownPhase)
+        end
+        me.px, me.py = rPx, rPy
+        G.push()
+        G.translate(rOx, rOy)
+        G.scale(rScale, rScale)
+        if not ok then error(a, 0) end
+        return a, b
       end
-      local ok, a, b = pcall(innerRide, me, rOx, rOy, rScale, unpackResults(rArgs, 1, rArgs.n))
-      if surf then
-        if swapped then me.sprite, me.spriteDef = keepSprite, keepDef end
-        rawset(me, "walkPhase", ownPhase)
+      return function(self, ox, oy, scale, ...)
+        local w = worldNow()
+        if rideActive or not (F.visible() and w and self == w.player and tonumber(ox) and tonumber(oy)) then
+          return innerRide(self, ox, oy, scale, ...)
+        end
+        local G = G2()
+        C.packInto(rArgs, ...)
+        rSelf, rOx, rOy, rScale = self, ox, oy, tonumber(scale) or 1
+        rPx, rPy = self.px, self.py
+        G.push()
+        G.translate(rOx, rOy)
+        G.scale(rScale, rScale)
+        rideActive = true
+        local ok, a, b = pcall(F.drawRide, rPx, rPy, 0, 0, rider)
+        rideActive = false
+        G.pop()
+        self.px, self.py = rPx, rPy
+        rSelf = nil
+        if not ok then
+          V.warnOnce("gen2.ride_draw", a)
+          return innerRide(self, ox, oy, scale, ...)
+        end
+        return a, b
       end
-      me.px, me.py = rPx, rPy
-      G.push()
-      G.translate(rOx, rOy)
-      G.scale(rScale, rScale)
-      if not ok then error(a, 0) end
-      return a, b
     end
-    function Player:draw(ox, oy, scale, ...)
-      local w = worldNow()
-      if not (F.visible() and w and self == w.player and tonumber(ox) and tonumber(oy)) then
-        return innerRide(self, ox, oy, scale, ...)
+    local rideTop = makeRide(Player.draw)
+    Player.draw = rideTop
+    local rewraps = 0
+    keepRideOnTop = function()
+      local cur = Player.draw
+      if cur ~= rideTop and type(cur) == "function" and rewraps < 4 then
+        rewraps = rewraps + 1
+        rideTop = makeRide(cur)
+        Player.draw = rideTop
       end
-      local G = G2()
-      C.packInto(rArgs, ...)
-      rSelf, rOx, rOy, rScale = self, ox, oy, tonumber(scale) or 1
-      rPx, rPy = self.px, self.py
-      G.push()
-      G.translate(rOx, rOy)
-      G.scale(rScale, rScale)
-      local ok, a, b = pcall(F.drawRide, rPx, rPy, 0, 0, rider)
-      G.pop()
-      self.px, self.py = rPx, rPy
-      rSelf = nil
-      if not ok then
-        V.warnOnce("gen2.ride_draw", a)
-        return innerRide(self, ox, oy, scale, ...)
-      end
-      return a, b
     end
     Player.freeRoamRideHook = true
   end
@@ -1311,6 +1515,7 @@ function M.install()
     end
 
     function World:draw(...)
+      keepRideOnTop()
       local p = self.player
       local tx, ty = self._frTrueX, self._frTrueY
       if not (p and tx and (optionOn() or (F and F.airborne())) and not p.moving
@@ -1432,7 +1637,7 @@ function M.install()
   if F and not World.freeRoamFollowerDrawHook then
     local okFw, Follow = pcall(V.require, "follow")
     local function hidden(e)
-      return F.aloft() and (F.isFollowerHidden(e) or (okFw and Follow.isFollowerNpc(e)))
+      return F.followersAway() and (F.isFollowerHidden(e) or (okFw and Follow.isFollowerNpc(e)))
     end
     if type(World.drawPersonEntry) == "function" then
       local innerEntry = World.drawPersonEntry
@@ -1460,7 +1665,7 @@ function M.install()
      and not GenFollower.freeRoamFlightHook then
     local waitUpdate = GenFollower.update
     GenFollower.update = function(...)
-      if F.aloft() then return end
+      if F.followersAway() then return end
       return waitUpdate(...)
     end
     GenFollower.freeRoamFlightHook = true

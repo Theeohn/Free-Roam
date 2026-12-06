@@ -1238,6 +1238,20 @@ function M.install()
     local PartyMenu = optional("src.ui.game3.party_menu")
     local open = PartyMenu and PartyMenu.open
     if PartyMenu and type(PartyMenu.isOpen) == "function" then open = PartyMenu.isOpen() end
+    -- WoobOS's modern party menu in the game's place: its yes / no takes the
+    -- question in its own window, YES / NO only -- asked as two questions
+    local woob = PartyMenu and rawget(PartyMenu, "__woobOs")
+    local woobOpen = false
+    if type(woob) == "table" and type(woob.impl) == "table" and type(woob.impl.isOpen) == "function" then
+      local okW, isW = pcall(woob.impl.isOpen)
+      woobOpen = okW and isW == true
+    end
+    if woobOpen and type(PartyMenu.showYesNo) == "function" and F and F.askTwice then
+      F.askTwice(function(text, cb)
+        PartyMenu.showYesNo((text:gsub("\n", " ")), function(yes) cb(yes == true) end)
+      end, onChoose)
+      return
+    end
     if open and type(PartyMenu.showYesNo) == "function" and #labels == 2 then
       partyPromptHook(PartyMenu)
       local ask = { labels = labels, cancelled = false }
@@ -1305,6 +1319,22 @@ function M.install()
 
   -- the ride: drawn in the player's own sprite draw (inside the hold below,
   -- so the smooth scroll holds the whole ride still with the player)
+  -- the player's on-foot avatar id (what OwSprites.playerGraphicsId says
+  -- for the player were they not surfing): read through a stand-in, so the
+  -- game's own state is never touched
+  local OwSpritesMod = optional("src.core.game3.ow_sprites")
+  local onFoot = setmetatable({}, { __index = function(_, k)
+    if k == "surfing" or k == "flyRide" or k == "biking" then return false end
+    if k == "surfJumpFrame" then return nil end
+    return Player[k]
+  end })
+  local function surfRiderId()
+    if not (OwSpritesMod and type(OwSpritesMod.playerGraphicsId) == "function") then return nil end
+    local ok, id = pcall(OwSpritesMod.playerGraphicsId, liveGame, onFoot)
+    if ok then return id end
+    return nil
+  end
+
   local function rideWrap(owner, key, flag, playerArgs)
     if not (F and owner and type(owner[key]) == "function") or owner[flag] then return end
     local base = owner[key]
@@ -1314,7 +1344,27 @@ function M.install()
       local a = rArgs
       local ox, oy = a[playerArgs], a[playerArgs + 1]
       a[playerArgs], a[playerArgs + 1] = rPx + dx, rPy + dy
+      -- on the surf ride the player stands on the Pokemon's back as in the
+      -- air: the on-foot avatar (the one Emerald Lens and other player-sprite
+      -- mods dress), standing -- not the game's seated surfing one, which
+      -- is drawn for the game's own blob
+      local swapId, keepId, keepPhase, keepFlip = nil, nil, nil, nil
+      if owner == OwSpritesMod and F.surfRiding() then
+        swapId = surfRiderId()
+        if swapId ~= nil then
+          keepId, keepPhase, keepFlip = a[1], a[7], a[8]
+          a[1], a[7], a[8] = swapId, 0, false
+        end
+      end
+      local opts = swapId ~= nil and type(a[9]) == "table" and a[9] or nil
+      local keepFrame, keepRun = nil, nil
+      if opts then
+        keepFrame, keepRun = opts.frame, opts.running
+        opts.frame, opts.running = nil, nil       -- (the surfing pose's own frame)
+      end
       local ok, r1, r2 = pcall(base, unpack(a, 1, a.n))
+      if opts then opts.frame, opts.running = keepFrame, keepRun end
+      if swapId ~= nil then a[1], a[7], a[8] = keepId, keepPhase, keepFlip end
       a[playerArgs], a[playerArgs + 1] = ox, oy
       if not ok then error(r1, 0) end
       return r1, r2
@@ -1571,14 +1621,14 @@ function M.install()
     if type(GenFollower.update) == "function" then
       local waitUpdate = GenFollower.update
       GenFollower.update = function(...)
-        if F.aloft() then return end
+        if F.followersAway() then return end
         return waitUpdate(...)
       end
     end
     if type(GenFollower.actor) == "function" then
       local seenActor = GenFollower.actor
       GenFollower.actor = function(...)
-        if F.aloft() then return nil end
+        if F.followersAway() then return nil end
         return seenActor(...)
       end
     end

@@ -53,12 +53,13 @@ local floor, max, min, sqrt, abs = math.floor, math.max, math.min, math.sqrt, ma
 local CELL = 16
 F.CRUISE = 28             -- px the mount flies above the ground (a tile higher than 12)
 F.RISE_FRAMES = 20        -- takeoff and touchdown, frames
-F.PACE = 1.78             -- px per frame: 11% under the bicycle's 2 (9 frames a cell)
+F.PACE = 1.69             -- px per frame: 15% under the bicycle's 2 (about 9.5 frames a cell)
 F.BOOST = 1.75            -- A held
 F.BOB = 1                 -- px the ride rises on the wing beat (art whose body holds still)
 F.SHIFT_MAX = 3           -- px: a body shift between wing frames larger than this is a wing, not the body
 F.DIP_FRAMES = 18         -- B where no landing is allowed: down and back up
 F.DIP_DEPTH = 6           -- px of that dip
+F.SHADOW_RISE = 7         -- px above the tile's bottom the shadow sits: on the cell you would land on
 
 local r2 = Mount.r2
 
@@ -88,7 +89,7 @@ F.SURF_SINK_MIN = 2       -- px
 F.SURF_SINK_MAX = 12      -- px
 F.SURF_WATERLINE = 3      -- px above the tile's bottom edge the water cuts the art
 F.SURF_MENU_FRAMES = 600  -- a party-menu SURF pick counts as the surfer this long
-local dropSurf, firstPartyMon   -- (below, with the surf ride)
+local dropSurf                   -- (below, with the surf ride)
 local frameNo = 0                -- frames F.frame has seen
 
 function F.enabled() return V.option("flight", true) == true end
@@ -96,11 +97,17 @@ function F.airborne() return S.phase ~= "idle" end
 function F.perched() return S.perch ~= nil end
 -- in the air or on a perch: out of the ground's reach either way
 function F.aloft() return S.phase ~= "idle" or S.perch ~= nil end
+-- the follower is out of sight: aloft, or surfing on that very Pokemon
+-- (lib/flight's surf ride: one Haunter, not one under you and one behind)
+function F.followersAway()
+  return S.phase ~= "idle" or S.perch ~= nil or (S.surf ~= nil and S.surf.hidFollower == true)
+end
 function F.visible() return S.phase ~= "idle" or S.surf.on end
 function F.phase() return S.phase end
 
 V.airborne = F.airborne
 V.aloft = F.aloft
+V.followersAway = F.followersAway
 
 local function arm() return V.flightArm end
 
@@ -460,9 +467,14 @@ local function touchdown()
   local perch = S.target and S.target.perch or nil
   local surf = S.target and S.target.surf or false
   if surf and A and A.landOntoSurf then
-    -- the surf ride's Pokemon: the first in the party
+    -- the surf ride's Pokemon: the first in the party that can SURF (the
+    -- game's own surfer: the move, or a mod's way in) -- the one that let
+    -- the landing happen
     dropSurf()
-    if A.party then SR.pending, SR.pendingAt = firstPartyMon(A), frameNo end
+    if A.surfMon then
+      local okM, m = pcall(A.surfMon)
+      if okM and type(m) == "table" then SR.pending, SR.pendingAt = m, frameNo end
+    end
     V.try("flight.land_surf", A.landOntoSurf, cx, cy, S.facing)
   elseif A then
     V.try("flight.land", A.land, cx, cy, S.facing)
@@ -687,7 +699,7 @@ local function drawShadow(lx, ly, width)
   local G = love.graphics
   local r, g, b, a = G.getColor()
   G.setColor(0, 0, 0, 0.28)
-  G.ellipse("fill", lx + CELL / 2, ly + CELL - 2, max(4, floor(width / 2 + 0.5)), 3)
+  G.ellipse("fill", lx + CELL / 2, ly + CELL - F.SHADOW_RISE, max(4, floor(width / 2 + 0.5)), 3)
   G.setColor(r, g, b, a)
 end
 
@@ -974,11 +986,46 @@ local function knowsSurf(mon)
 end
 F.knowsSurf = knowsSurf
 
-function firstPartyMon(A)
+-- the party's lead: the first Pokemon that is no egg and can still stand
+local function leadMon(A)
+  if not A.party then return nil end
   local ok, party = pcall(A.party)
   if not ok or type(party) ~= "table" then return nil end
-  for _, m in ipairs(party) do if not isEgg(m) then return m end end
+  for _, m in ipairs(party) do
+    if not isEgg(m) and (tonumber(m.hp) or 1) > 0 then return m end
+  end
   return nil
+end
+
+-- the Pokemon walking behind the player: a follower mod's own word where it
+-- says (Vivid Worlds OG's and Wilds of Hoenn's followerAdapter.mon), else
+-- the party's lead (the engine's followers, Untamed Tohjo / Advanced)
+local FOLLOWER_MODS = { "vivid_worlds_og", "wilds_of_hoenn" }
+local function followerMon(A)
+  for _, id in ipairs(FOLLOWER_MODS) do
+    local found = Mount.find(id)
+    local fa = found and type(found.exports) == "table" and found.exports.followerAdapter
+    if type(fa) == "table" and type(rawget(fa, "mon")) == "table" then return fa.mon end
+  end
+  return leadMon(A)
+end
+
+local function sameMon(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then return false end
+  if rawequal(a, b) then return true end
+  if a.species ~= b.species then return false end
+  if a.personality ~= nil or b.personality ~= nil then return a.personality == b.personality end
+  -- Gen 1 / 2: no personality value; the trainer, level and stats say it
+  return a.level == b.level and (a.otId or a.ot) == (b.otId or b.ot) and a.exp == b.exp
+end
+F._sameMon = sameMon
+
+-- back from the water with the follower hidden under the player: it comes
+-- out beside them, as after a landing
+function F.surfFollowerBack()
+  local A = arm()
+  if A and A.placeFollowers and not F.aloft() then V.try("flight.followers_place", A.placeFollowers) end
+  if not F.aloft() then V.try("flight.followers_show", F.showFollowers) end
 end
 
 local function pickSurfMon(A)
@@ -995,11 +1042,15 @@ local function pickSurfMon(A)
     return m
   end
   if type(gameMon) == "table" then return gameMon end
-  return firstPartyMon(A)
+  -- no Pokemon the game would surf with: no ride (the game's own sprite),
+  -- never just whoever leads the party
+  return nil
 end
 
 function dropSurf()
-  SR.on, SR.mon, SR.art, SR.geo, SR.failed = false, nil, nil, nil, false
+  local hid = SR.hidFollower
+  SR.on, SR.mon, SR.art, SR.geo, SR.failed, SR.noMon, SR.hidFollower = false, nil, nil, nil, false, false, false
+  if hid then F.surfFollowerBack() end
 end
 F.dropSurf = dropSurf
 
@@ -1016,8 +1067,9 @@ local function surfFrame()
     if SR.mon ~= nil or SR.on then dropSurf() end
     return
   end
-  if SR.mon == nil then
+  if SR.mon == nil and not SR.noMon then
     SR.mon = pickSurfMon(A)
+    SR.noMon = SR.mon == nil
     SR.art, SR.failed, SR.clock, SR.geo = nil, false, 0, {}
   end
   if not SR.art and not SR.failed and SR.mon ~= nil then
@@ -1035,6 +1087,17 @@ local function surfFrame()
     SR.geo = {}
   end
   SR.on = SR.art ~= nil
+  -- the follower IS the Pokemon carrying the player: out of sight until the
+  -- surf ends (a different Pokemon keeps following, as its mod has it)
+  local hide = SR.on and sameMon(SR.mon, followerMon(A))
+  if hide and not SR.hidFollower then
+    SR.hidFollower = true
+    V.try("flight.followers_hide", F.hideFollowers)
+  elseif not hide and SR.hidFollower then
+    SR.hidFollower = false
+    F.surfFollowerBack()
+  end
+  if SR.hidFollower then F.keepHidden() end
   if SR.on then
     SR.clock = SR.clock + 1
     local ok, err = pcall(SR.art.tick, SR.art, SR.clock)
@@ -1175,7 +1238,7 @@ function F.hideNpc(npc)
   local base = npc.draw
   if type(base) ~= "function" then return end
   rawset(npc, "draw", function(self, ...)
-    if (S.phase ~= "idle" or S.perch ~= nil) and hiddenNpcs[self] then return end
+    if F.followersAway() and hiddenNpcs[self] then return end
     return base(self, ...)
   end)
   rawset(npc, "_frFlightHide", true)
@@ -1195,13 +1258,13 @@ end
 -- The arms also stop any follower npc's class draw while aloft
 -- (F.isFollowerHidden), so not even the frame it is made on shows it.
 function F.keepHidden()
-  if S.phase == "idle" and not S.perch then return end
+  if not F.followersAway() then return end
   V.try("flight.followers_hide", F.hideFollowers)
 end
 
 -- is `npc` a follower the flight is keeping out of sight right now?
 function F.isFollowerHidden(npc)
-  if S.phase == "idle" and not S.perch then return false end
+  if not F.followersAway() then return false end
   return type(npc) == "table" and hiddenNpcs[npc] == true
 end
 
@@ -1282,6 +1345,20 @@ end
 -- asks with a message: the GBA party menu)
 F.PROMPT = { "FLIGHT", "MAP" }
 F.PROMPT_TEXT = "Fly freely, or fly to a town on the MAP?"
+-- where only a yes / no can be asked (another mod's party screen: WoobOS's
+-- modern menus), the same choice as two questions: YES to the first is
+-- FLIGHT, YES to the second the MAP, NO (or B) to both goes back
+F.ASK_FLIGHT = "Take off in\nfree FLIGHT?"
+F.ASK_MAP = "Or fly to a town\non the MAP?"
+function F.askTwice(ask, onChoose)
+  ask(F.ASK_FLIGHT, function(yes)
+    if yes then return onChoose(1) end
+    ask(F.ASK_MAP, function(yes2)
+      if yes2 then return onChoose(2) end
+      onChoose(nil)
+    end)
+  end)
+end
 
 local function takeOff(game, mon)
   local A = arm()
