@@ -28,10 +28,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.1.2.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.1.3.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.1.2.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.1.3.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -216,6 +216,9 @@ the water, and walk around up there:
   and a rock counts when one tile holds the whole rock (like the cluster of
   four small rocks on Crystal's Route 41). A tile that's only partly roof or
   partly rock, such as a quarter of a big boulder, can't be landed on.
+- Only roofs: never a wall, a window, a sign, a fence, a balcony or a
+  tower's eaves. A roof is the top of a building, and you can't step from
+  one building's roof down onto another's, or onto a ledge below it.
 - Up there you can only walk onto more of the same, so a roof's edges hold
   you in and a rock is a single tile to stand on. With GameShark's WALL WALK
   on you can walk off.
@@ -232,14 +235,15 @@ Where the roofs come from:
 
 | Game | How roofs and rocks are found |
 | --- | --- |
-| Red / Blue / Yellow | Each tile's colour data: all four of its 8×8 pieces use the roof palette. These games have no rocks in their water. |
-| Gold / Silver / Crystal | Read by shape, from each building's door: the run of solid wall tiles on the door's row whose columns rise to the same height is the building; its roof is the plain (one-colour) rows from the top down, stopping at the first row with a window, sign or door in it. So a roof is found whatever colour it is (the Ilex Forest gate south of Goldenrod is brown, Kanto's are grey or red), and walls, windows, fences and doors never count. Tiles with grass or water colours are never a building. Any tile drawn wholly in the ROOF palette counts too. Rocks are the tiles whose collision byte marks the small rocks in the water. |
-| Ruby / Sapphire / Emerald / FireRed / LeafGreen | These games don't mark roofs at all, so Free Roam carries a list of the roof tiles of every original town and route tileset, built from the games' disassemblies. A tileset a mod brings that isn't on the list is read by its shape instead: the solid tiles of that tileset above a door and the wall over it. Rocks are the single-tile rocks of Ruby, Sapphire and Emerald (FireRed and LeafGreen draw theirs across four tiles, so they have none). |
+| Red / Blue / Yellow | Each tile's colour data: all four of its 8×8 pieces use the roof palette, so walls, windows and fences never count. The Pokémon League's roof on Indigo Plateau, drawn in the plateau's ground colours, is named on its own. These games have no rocks in their water. |
+| Gold / Silver / Crystal | Read from the art, as you'd see it: a building is its wall with its roof on top. The wall's tiles are learned at the doors (and at a gatehouse's side entrances, on a route with no door). Up each column, whatever sits on a wall and isn't wall is roof, a few rows deep at most. So a roof counts whatever its colour (the Ilex Forest gate south of Goldenrod is brown, Ecruteak's houses dark, Kanto's grey or red), and so do buildings without a door of their own. Walls, windows, signs, fences, rocks, a tower's face and the eaves down a tower's sides never count, and neither does the next building's wall above a roof. Tiles in grass or water colours are never a building. Any tile drawn wholly in the ROOF palette counts too. Rocks are the tiles whose collision byte marks the small rocks in the water. |
+| Ruby / Sapphire / Emerald / FireRed / LeafGreen | These games don't mark roofs at all, so Free Roam carries a list of the roof tiles of every original town and route tileset, built from the games' disassemblies, with buildings' faces taken off: rows and columns of windows, and the face of a tall building or tower, are never on it. Fortree's lone palm trees, wide enough to stand on, are on it too. A tileset a mod brings that isn't on the list (a new building, a new area, a whole new region) is read from its art instead, the same way the lists were made: the 8×8 pieces of each tile are read from the game's tile atlas, the wall's pieces are learned beside each door, and whatever stands on a wall and isn't wall, a few rows deep, is roof (eaves, single-cell posts and terrain running past a building left off). Rocks are the single-tile rocks of Ruby, Sapphire and Emerald (FireRed and LeafGreen draw theirs across four tiles, so they have none). |
 
 On Gen 1 and Gen 2 this works on any map, a mod's new ones included. On the
 GBA games it works on any map built from the original tilesets; with a mod's
-own tileset, the shape rule finds most roofs but can miss some, and you just
-dip over those.
+own tileset, its roofs are read from its art once the tile atlas has loaded
+(before that, from its shape); an odd building can still be missed, and you
+just dip over it.
 
 **Fast travel is always there.** Choose MAP at the question, or in the air
 choose FLY again: the game's own town map opens, and picking a town flies
@@ -330,6 +334,11 @@ air:
   the game (or the mod) picks.
 - Hopping on or off the water, diving and fishing keep the game's own
   sprites. If the art can't be drawn, the game's own surf sprite is used.
+- **Emerald Lens's own ridden Pokémon:** if Emerald Lens's SURF option is
+  set to one of its ridden Pokémon for the game you're playing, Emerald Lens
+  draws the surfing player and the surf ride stands aside for it. With its
+  SURF option OFF (the default: the look's own surf blob, or the game's),
+  the surf ride draws.
 - Turn `SURF RIDE` off and surfing looks exactly as it does in the game.
 
 **No saving in the air.** While you're flying, choosing SAVE from the START
@@ -380,9 +389,9 @@ on a roof or rock;
     mod adds for a Pokémon that doesn't know it (like QoL Comp's) is hidden
     on the water, except FLY and SWEET SCENT.
   - This applies whether `FLIGHT` is on or off.
-- On the GBA games, the roof list counts a building's upper front as part
-  of the building too, so on tall buildings you can sometimes land on the
-  upper windows as well as the roof.
+- On the GBA games a few odd roofs still aren't on the list (the domes of
+  Sootopolis' houses in part, the Weather Institute's dome), so you dip
+  there instead of landing.
 - On Red/Blue/Yellow and Gold/Silver/Crystal the Pokémon you ride is drawn
   where your player is drawn, so someone standing just below you can be
   drawn over its lower half. On the GBA games you're drawn over everything,

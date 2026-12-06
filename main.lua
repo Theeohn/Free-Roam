@@ -217,7 +217,7 @@ local okScroll, errScroll = pcall(function() return V.require("smoothscroll").in
 if not okScroll then V.warn("smoothscroll install", errScroll) end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.1.2"
+mod.exports.version = "1.1.3"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()

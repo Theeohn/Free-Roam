@@ -3,6 +3,81 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.1.3] - 2026-12-06
+
+### Fixed
+- **The surf sprite after flying across a map edge over water** (Crystal:
+  out of Goldenrod over the water, onto Route 34). In the air the player is
+  never surfing, on all 11 games:
+  - Gold / Silver / Crystal: the new map's setup reads the cell under the
+    landing (`Bike.mapSetupState`, `map_setup.asm`'s CheckOnWater) and put
+    the player on the water. In the air the state now holds, so there's no
+    surf sprite and no surf music, not even for a frame.
+  - All three generations: the flight undoes any surfing state that turns up
+    mid-air, from the seam or anything else (`Arm.keepDry`: Gold's
+    `playerState`, Red's `player.surfing` and surfing Pikachu,
+    `Player.surfing` / hop / dismount on the GBA games), right after a
+    crossing and every frame in the air, along with the surf music.
+- **Roofs on Gold / Silver / Crystal, read again from the art.** A building
+  is its wall with its roof on top:
+  - The wall's tiles are learned at the doors (a route's gatehouse, which has
+    no door, at its warp carpets). Up each column, what sits on a wall and
+    isn't wall is roof, a few rows deep at most.
+  - Ecruteak's dark roofs and every doorless building now count, and both
+    rows of Goldenrod's Magnet Train station roof.
+  - Never landed on: walls (the wall of the house north of the Name Rater's
+    no longer bridges two roofs), windows, signs (the Gym and Dojo signs),
+    fences, the rocks over Goldenrod's Radio Tower, the Tin Tower's face,
+    and the eaves down Sprout Tower's sides (nobody steps down from its roof
+    onto a balcony).
+  - Checked by eye over every Johto and Kanto town and route, and tested on
+    nine real maps (`tests/roofs_gen2.lua`).
+- **Roofs on the GBA games: buildings' faces off the lists.**
+  `lib/perch_gba.lua` rebuilt:
+  - Taken off: the rows and columns of windows (FireRed's Celadon), a tall
+    building's or tower's face (Silph Co.), and the cell at the foot of a
+    face.
+  - Hoenn's non-animated doors are counted now, which adds roofs the lists
+    were missing (Slateport, Rustboro's Devon building, Lilycove's museum).
+  - Rebuilt from the art the way Gen 2's are: the wall's 8x8 pieces learned
+    beside each door, roofs on top. Saffron's, Mauville's and Celadon's
+    houses, Fortree's tree houses, Sootopolis' houses, the gatehouses'
+    grey roofs, Bill's house and the Weather Institute are on now; route
+    fences and the rock over the Scorched Slab are off.
+  - Fortree's lone palm trees are landable (their crowns).
+  - Tested in `tests/perch_gba.lua`.
+- **Roofs on Red / Blue / Yellow: checked over every town and route.**
+  The roof-palette rule already covered every building's roof and no wall,
+  window or fence; the one roof it missed, the Pokémon League's on Indigo
+  Plateau (drawn in the plateau's ground colours), is now named on its own
+  (that map only: the same tile is Route 23's rock). Tested in
+  `tests/flight_gen1.lua`.
+- **A mod's own GBA tileset is read from its art.** A tileset no list knows
+  (a mod's new building, area or region) has its roofs read from the
+  native tile atlas with the same rule the lists were built with (wall
+  pieces at the doors, the wall going on up while it shares pieces, the
+  map's backdrop ignored, single-cell posts left off), falling back to the
+  shape rule until the atlas loads. Checked against the reference reading
+  on five real towns under unknown tileset names (`tests/flight_gen3.lua`).
+- **Running with TRUE PACE (GBA), and with Emerald Lens.** The run is timed
+  the way the game's ANIM_RUN times it: per cell, 10 px on the running base
+  pose then 6 px on the stepping one, the stepping foot alternating cell by
+  cell. It's read from the distance covered, so it keeps its shape at
+  TRUE PACE's slower run. A look without running frames steps its walking
+  legs on the run's stepping pose instead of freezing.
+
+### Added
+- **Emerald Lens's own ridden Pokémon.** When Emerald Lens's SURF option is
+  set to one of its ridden-Pokémon kits for the game being played (with art
+  for that game: R/B/Y, G/S/C, FR/LG or R/S/E), it draws the surfing player
+  and the surf ride stands aside. Its SURF option OFF (the default) leaves
+  the surf ride to draw (`Mount.lensSurfKit`, `F.lensSurfs`; read from the
+  loader's stored options, rechecked once a second).
+
+### Known
+- On the GBA games a few odd roofs still aren't on the lists (part of
+  Sootopolis' house domes, the Weather Institute's dome): you dip there.
+
 ## [1.1.2] - 2026-12-06
 
 ### Changed
