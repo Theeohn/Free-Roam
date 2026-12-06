@@ -426,6 +426,8 @@ function M.install()
   -- own handler once; true means the engine took it
   local function pushSpecial(world, p, dir, why, along, perp)
     if not dir then return false end
+    -- on a roof or a rock (lib/flight): its edge is a wall, nothing more
+    if V.flight and V.flight.perched() then return false end
     if why == "bounds" and callOr(world, "tryConnection", false, dir) then
       if p.moving and p.targetX then
         startAt(p, along)
@@ -614,6 +616,355 @@ function M.install()
     return C.cardinal(h[1], h[2])
   end
 
+  -- ---- FLIGHT (lib/flight): the Gen 2 adapter ------------------------------
+  --
+  -- The flight body is the free body (_frX/_frZ and the exact position the
+  -- smooth draw centres on). Map edges are crossed WITHOUT a step: the
+  -- connected map is loaded and the player parked on the very spot they were
+  -- (World:tryConnection's own placement), so no step lands anywhere -- no
+  -- warp, coord script, step count, wild roll or follower-mod touch battle.
+  local F = V.flight
+  local MapG = optional("src.world.gen2.Map")
+  local DIR_CONN = { up = "north", down = "south", left = "west", right = "east" }
+
+  -- the live world: the one last stepped, else the flight's game's own
+  local function worldNow()
+    if liveWorld then return liveWorld end
+    local S = F and F.state
+    return S and S.game and S.game.world or nil
+  end
+
+  local Arm = {}
+  Arm.center = function()
+    local w = worldNow()
+    local p = w and w.player
+    if not (p and tonumber(p.px)) then return nil end
+    if w._frTrueX and not p.moving and p.px == w._frPx and p.py == w._frPy then
+      return w._frTrueX + 8, w._frTrueY + 8
+    end
+    return p.px + 8, p.py + 8
+  end
+  Arm.cell = function()
+    local p = worldNow() and worldNow().player
+    if not p then return nil end
+    return p.cellX, p.cellY
+  end
+  Arm.facing = function()
+    local p = worldNow() and worldNow().player
+    return p and p.facing
+  end
+  Arm.mapKey = function() return worldNow() and worldNow().map and worldNow().map.id end
+  Arm.inBounds = function(cx, cy)
+    local w = worldNow()
+    return w ~= nil and w.map ~= nil and w.map:inBounds(cx, cy) == true
+  end
+  -- walkable land (not water, not a wall), not ice / a current / a
+  -- whirlpool, and nobody standing there
+  -- A tile ruled by its own collision byte alone (Permissions: walkable
+  -- land, not water, a warp, a waterfall, ice, a current or a whirlpool),
+  -- never by a list of places, so a mod's new map lands the same way.
+  -- Plus nobody standing there.
+  local LAND_REFUSE = { "isWater", "isWarpCollision", "isWaterfall" }
+  Arm.landable = function(cx, cy)
+    local w = worldNow()
+    local p = w and w.player
+    if not (p and w.map) then return false end
+    if not w.map:isWalkable(cx, cy) then return false end
+    if Permissions then
+      local okC, coll = pcall(w.map.cellCollision, w.map, cx, cy)
+      if not okC or coll == nil then return false end
+      for i = 1, #LAND_REFUSE do
+        local f = Permissions[LAND_REFUSE[i]]
+        if type(f) == "function" then
+          local okT, yes = pcall(f, coll)
+          if okT and yes then return false end
+        end
+      end
+    end
+    if forcedAt(w, cx, cy) then return false end
+    local npc = callOr(w, "npcAt", nil, cx, cy)
+    if npc and npc ~= p and not npc.passable then return false end
+    for _, e in ipairs(w.entities or {}) do
+      if e ~= p and not e.passable and e.cellX == cx and e.cellY == cy then return false end
+    end
+    return true
+  end
+  Arm.isPlayer = function(m)
+    local w = worldNow()
+    return w ~= nil and m ~= nil and m == w.player
+  end
+  -- A perch (lib/flight), read from the tile data alone: "rock" is a cell
+  -- whose collision byte is COLL_BUOY ($27) -- the four small rocks drawn in
+  -- one cell out in the water (Route 41, the Whirl Islands, Olivine's
+  -- port); "roof" is a cell that cannot be walked on whose four 8x8 tiles
+  -- all carry the ROOF palette (the tileset's per-tile palette data, the
+  -- one the game paints roofs by).
+  local COLL_BUOY = 0x27
+  local TileAttrs = optional("src.world.gen2.TileAttrs")
+  Arm.perchKind = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    if not (map and map:inBounds(cx, cy)) then return nil end
+    local coll = map:cellCollision(cx, cy)
+    if coll == COLL_BUOY then return "rock" end
+    if map:isWalkable(cx, cy) then return nil end
+    if Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(coll) then return nil end
+    if not (TileAttrs and type(TileAttrs.paletteSlot) == "function" and map.tileset) then return nil end
+    local data = w.game and w.game.data
+    local roofSlot = (data and tonumber(data.roofSlot)) or 7
+    for j = 0, 1 do
+      for i = 0, 1 do
+        local tile = map:tileAt(cx * 2 + i, cy * 2 + j)
+        if tile == nil or TileAttrs.paletteSlot(map.tileset, tile) ~= roofSlot then return nil end
+      end
+    end
+    return "roof"
+  end
+  Arm.busyStep = function()
+    local p = worldNow() and worldNow().player
+    return p ~= nil and p.moving == true
+  end
+  Arm.departing = function()
+    local w = worldNow()
+    return w ~= nil and w.flyAnim ~= nil
+  end
+
+  Arm.cross = function(dir)
+    local w = worldNow()
+    local p = w and w.player
+    if not (p and w.map and MapG and type(MapG.connectionLanding) == "function") then return false end
+    local conn = w.map:connection(DIR_CONN[dir])
+    if not (conn and conn.mapId) then return false end
+    local dest = w.maps and w.maps[conn.mapId]
+    if not dest then return false end
+    local x, y = MapG.connectionLanding(dest, conn, dir, p.cellX, p.cellY)
+    if not x then return false end
+    w:setMap(conn.mapId, x, y, dir, { seamless = true })
+    local d = (MapG.DELTA and MapG.DELTA[dir]) or { 0, 0 }
+    p.cellX, p.cellY = x - d[1], y - d[2]
+    p.px, p.py = p.cellX * 16, p.cellY * 16
+    p.facing = dir
+    p.moving, p.targetX, p.targetY, p.progress = false, nil, nil, 0
+    p.bumpFrames = nil
+    w._frX = nil
+    w._frTrueX, w._frTrueY = nil, nil
+    V.try("gen2.flight_catchup", function() require("src.core.FixedStep"):discardCatchup() end)
+    return true
+  end
+
+  Arm.write = function(x, z, f)
+    local w = worldNow()
+    local p = w and w.player
+    if not p then return end
+    w._frX, w._frZ = x, z
+    w._frMap = w.map and w.map.id
+    p.px, p.py = math.floor(x - 8 + 0.5), math.floor(z - 8 + 0.5)
+    w._frPx, w._frPy = p.px, p.py
+    w._frTrueX, w._frTrueY = x - 8, z - 8
+    if f then p.facing = f end
+    p.cellX, p.cellY = math.floor(x / 16), math.floor(z / 16)
+    p._frMoved, w._frMoved = false, false
+    p.inGrass, p.grassShake = nil, nil
+    p.bumpFrames = nil
+  end
+
+  -- takeoff: off the bicycle (the rider sits, not pedals), or off the
+  -- Pokemon being surfed on: PLAYER_NORMAL and the map's own music, the
+  -- way the game leaves either
+  Arm.prepare = function()
+    local w = worldNow()
+    if not (w and FieldMoves) then return end
+    adopt(w)
+    local biking = type(FieldMoves.isBiking) == "function" and FieldMoves.isBiking(w.playerState)
+    if (biking or surfing(w)) and type(w.applyPlayerState) == "function" then
+      w:applyPlayerState(FieldMoves.PLAYER_NORMAL)
+      local data = w.game and w.game.data
+      if data and data.audio and data.audio.runtime then
+        V.try("gen2.flight_music", function()
+          local Music = require("src.core.Music")
+          Music.playMap(data, w.map.id, nil, false, nil,
+            type(w.mapMusicSong) == "function" and w:mapMusicSong(w.map.id) or nil)
+        end)
+      end
+    end
+  end
+  Arm.restore = function() end
+  -- a save's snapshot taken mid-air: the player on (cx, cy) for it
+  Arm.saveAt = function(cx, cy, f)
+    local w = worldNow()
+    local p = w and w.player
+    if not p then return nil end
+    local kx, ky, kpx, kpy, kf = p.cellX, p.cellY, p.px, p.py, p.facing
+    p.cellX, p.cellY, p.px, p.py = cx, cy, cx * 16, cy * 16
+    if f then p.facing = f end
+    return function()
+      p.cellX, p.cellY, p.px, p.py, p.facing = kx, ky, kpx, kpy, kf
+    end
+  end
+  Arm.land = function(cx, cy, f)
+    local w = worldNow()
+    local p = w and w.player
+    if not p then return end
+    p.cellX, p.cellY = cx, cy
+    p.px, p.py = cx * 16, cy * 16
+    p.moving, p.targetX, p.targetY = false, nil, nil
+    if f then p.facing = f end
+    w._frX, w._frZ = cx * 16 + 8, cy * 16 + 8
+    w._frMap = w.map and w.map.id
+    w._frPx, w._frPy = p.px, p.py
+    w._frTrueX, w._frTrueY = nil, nil
+    if type(w.grassAt) == "function" then
+      p.inGrass = callOr(w, "grassAt", nil, cx, cy)
+      p.grassShake = nil
+    end
+    p.turnArmed = true
+  end
+
+  local GenFollowerMod = optional("src.world.gen2.Follower")
+  -- (one list for the session, refilled per call: the flight asks every frame)
+  local followerList = {}
+  local function followerNpcs(w)
+    local out = followerList
+    for i = #out, 1, -1 do out[i] = nil end
+    if type(w) ~= "table" then return out end
+    if GenFollowerMod and type(GenFollowerMod.current) == "function" then
+      local okC, npc = pcall(GenFollowerMod.current, w)
+      if okC and type(npc) == "table" then out[#out + 1] = npc end
+    end
+    local okU, Follow = pcall(V.require, "follow")
+    if okU and Follow and Follow.findUntamed then
+      local un = Follow.findUntamed(w.npcs)
+      if un then out[#out + 1] = un end
+    end
+    return out
+  end
+  Arm.followers = function() return followerNpcs(worldNow()) end
+  Arm.placeFollowers = function()
+    local w = worldNow()
+    local p = w and w.player
+    if not p then return end
+    for _, npc in ipairs(followerNpcs(w)) do
+      npc.cellX, npc.cellY = p.cellX, p.cellY
+      npc.px, npc.py = p.px, p.py
+      npc.moving, npc.targetX, npc.targetY = false, nil, nil
+      npc.goalX, npc.goalY, npc.stepDir = nil, nil, nil
+    end
+    if type(w.followerTrail) == "table" then
+      w.followerTrail.x, w.followerTrail.y = p.cellX, p.cellY
+    end
+  end
+
+  -- (Gold's START menu opens from Game2 itself, above the world)
+  Arm.openMenu = nil
+  Arm.takeoffSound = function(mon)
+    local data = worldNow() and worldNow().game and worldNow().game.data
+    if data and type(mon) == "table" and mon.species then
+      require("src.core.Sound").playCry(data, mon.species)
+    end
+  end
+
+  Arm.rowMove = function(row)
+    if type(row) ~= "table" or row.onSelect ~= nil and not row.fieldMove then return nil end
+    if row.fieldMove and row.id then return tostring(row.id):upper() end
+    if row.id == nil and row.move ~= nil then
+      return (tostring(row.move):upper():gsub("^MOVE_", ""):gsub("%s+", "_"))
+    end
+    return nil
+  end
+  -- the game's own field-move row (Gold's `fieldMove` rows), not one a mod
+  -- added for a move the Pokemon doesn't know (`move` alone)
+  Arm.rowIsVanilla = function(row) return type(row) == "table" and row.fieldMove == true end
+  Arm.onWater = function()
+    local w = worldNow()
+    return w ~= nil and surfing(w)
+  end
+  Arm.flyRow = function(row, onSelect)
+    return { id = "FREE_ROAM_FLIGHT", label = row.label or "FLY", onSelect = onSelect }
+  end
+  -- FlyFunction.TryFly: STORMBADGE, then a ROUTE or TOWN map
+  Arm.gate = function(game, mon)
+    local w = (game and game.world) or worldNow()
+    if not (w and w.map and w.player and FieldMoves) then return false, nil end
+    local ctx = w:fieldContext(mon)
+    local res = FieldMoves.flyFromMenu(ctx)
+    if not (res and res.ok) then return false, res and res.text end
+    return true
+  end
+  -- a message over the START menu, in Gold's own text box
+  Arm.landFirst = function(game, text)
+    local w = worldNow()
+    local g = (type(game) == "table" and type(game.say) == "function" and game) or (w and w.game)
+    if g and type(g.say) == "function" then
+      g:say(text)
+    elseif g and g.stack then
+      g.stack:push(require("src.render.TextBox").new(g, text))
+    end
+  end
+  -- anywhere FLY works (surfing included: off the Pokemon's back)
+  Arm.canTakeOff = function() return true end
+  -- FLIGHT or MAP, asked over the party menu (the menu box the engine's own
+  -- mod prompts use on Red and Gold); B goes back to the party menu
+  Arm.prompt = function(game, labels, onChoose)
+    local Menu = require("src.ui.Menu")
+    local items = {}
+    for i, label in ipairs(labels) do
+      local index = i
+      items[i] = { label = label, onSelect = function() onChoose(index) end }
+    end
+    local menu = Menu.new(game, items, { tx = 11, ty = 6, tw = 9, onCancel = function() onChoose(nil) end })
+    game.stack:push(menu)
+  end
+  -- MAP: the game's own FLY, run by Gold's party menu itself (its badge and
+  -- map checks, the fly map, then the queued fly-out the world plays)
+  Arm.mapFly = function(game, mon)
+    local top = game and game.stack and game.stack:top()
+    if top and type(top.useFieldMove) == "function" then
+      top:useFieldMove("FLY", mon)
+    end
+  end
+  Arm.refuse = function(game, text)
+    local w = (game and game.world) or worldNow()
+    if not (w and text) then return end
+    local line = type(w.romLine) == "function" and w:romLine(text) or text
+    w:showText(line)
+  end
+  Arm.closeMenus = function(game)
+    local stack = game and game.stack
+    if not stack then return end
+    local top = stack:top()
+    if top and type(top.exitToField) == "function" then
+      top:exitToField()
+    elseif type(stack.clear) == "function" then
+      stack:clear()
+    end
+  end
+  V.flightArm = Arm
+
+  -- nothing lands while airborne, and nobody is talked to from the sky
+  if F and not World.freeRoamFlightHook then
+    for _, name in ipairs({ "checkTrainerBattle", "checkWarpOnArrive", "tryCoordScript",
+                            "countStep", "tryWildEncounter", "interact" }) do
+      local base = World[name]
+      if type(base) == "function" then
+        World[name] = function(self, ...)
+          if F.aloft() then return false end
+          return base(self, ...)
+        end
+      end
+    end
+    World.freeRoamFlightHook = true
+    -- the SELECT item (the bicycle) waits until the player lands
+    local Game2 = package.loaded["src.core.Game2"]   -- the running game (never loaded from here)
+    if type(Game2) == "table" and type(Game2.useSelectItem) == "function" and not Game2.freeRoamFlightHook then
+      local innerSelect = Game2.useSelectItem
+      function Game2:useSelectItem(...)
+        if F.aloft() then return end
+        return innerSelect(self, ...)
+      end
+      Game2.freeRoamFlightHook = true
+    end
+  end
+
   -- ---- the seams ---------------------------------------------------------
 
   -- pollInput: the native read stays authoritative for keys; the heading is
@@ -648,6 +999,22 @@ function M.install()
     followHint.fresh = false   -- set again by tick when the free walk drives
     V.followPace = nil         -- (the same, for the free follower)
     liveWorld = self
+    if F then
+      V.try("gen2.flight_frame", F.frame)
+      if F.airborne() then
+        -- the native loop runs (scripts, people, the menu drain) with no
+        -- step; the flight moves the body once the world is idle
+        self.heldDir = nil
+        local outF = C.packInto(stepOut, innerStep(self, ...))
+        if self.player and self.map and not self.player.moving
+           and driving(self) and not busy(self) then
+          local game = self.game
+          local ok, err = pcall(F.tick, game and game.input)
+          if not ok then V.warn("gen2.flight", err); F.abort("failed") end
+        end
+        return unpackResults(outF, 1, outF.n)
+      end
+    end
     local heading = self._frHeading
     local paused = (self._frPause or 0) > 0
     if paused then self._frPause = self._frPause - 1 end
@@ -696,6 +1063,54 @@ function M.install()
   -- pixels are put back the moment the draw returns, so no logic ever sees a
   -- fraction. Only while free motion owns the position (px still the value it
   -- wrote); otherwise the draw is untouched.
+  -- FLIGHT's ride, in the player's own draw (the class method, so it is what
+  -- the smooth draw's stand-in and any player-sprite mod call down into):
+  -- Gold draws the player inside its own translate (ox, oy) and scale, in
+  -- game pixels, so the shadow and the mount are drawn in that same space
+  -- and the player itself through the untouched draw.
+  if F and Player and type(Player.draw) == "function" and not Player.freeRoamRideHook then
+    local innerRide = Player.draw
+    local G2 = function() return love.graphics end
+    local rSelf, rOx, rOy, rScale, rPx, rPy = nil, 0, 0, 1, 0, 0
+    local rArgs = { n = 0 }
+    local function rider(dx, dy)
+      local G = G2()
+      local me = rSelf
+      G.pop()                                  -- out of the ride's space
+      me.px, me.py = rPx + dx, rPy + dy
+      local ok, a, b = pcall(innerRide, me, rOx, rOy, rScale, unpackResults(rArgs, 1, rArgs.n))
+      me.px, me.py = rPx, rPy
+      G.push()
+      G.translate(rOx, rOy)
+      G.scale(rScale, rScale)
+      if not ok then error(a, 0) end
+      return a, b
+    end
+    function Player:draw(ox, oy, scale, ...)
+      local w = worldNow()
+      if not (F.visible() and w and self == w.player and tonumber(ox) and tonumber(oy)) then
+        return innerRide(self, ox, oy, scale, ...)
+      end
+      local G = G2()
+      C.packInto(rArgs, ...)
+      rSelf, rOx, rOy, rScale = self, ox, oy, tonumber(scale) or 1
+      rPx, rPy = self.px, self.py
+      G.push()
+      G.translate(rOx, rOy)
+      G.scale(rScale, rScale)
+      local ok, a, b = pcall(F.drawRide, rPx, rPy, 0, 0, rider)
+      G.pop()
+      self.px, self.py = rPx, rPy
+      rSelf = nil
+      if not ok then
+        V.warnOnce("gen2.ride_draw", a)
+        return innerRide(self, ox, oy, scale, ...)
+      end
+      return a, b
+    end
+    Player.freeRoamRideHook = true
+  end
+
   local innerDraw = World.draw
   if type(innerDraw) == "function" then
     -- One stand-in player draw for the session, pointed at this frame's
@@ -748,7 +1163,7 @@ function M.install()
     function World:draw(...)
       local p = self.player
       local tx, ty = self._frTrueX, self._frTrueY
-      if not (p and tx and optionOn() and not p.moving
+      if not (p and tx and (optionOn() or (F and F.airborne())) and not p.moving
               and p.px == self._frPx and p.py == self._frPy) then
         return innerDraw(self, ...)
       end
@@ -858,6 +1273,47 @@ function M.install()
       GenFollower.update = governed
     end
     GenFollower.freeRoamPaceHook = true
+  end
+
+  -- FLIGHT: no follower npc is drawn while aloft -- not even on the frame a
+  -- map seam makes it anew (Gold's follower, a follower mod riding that seam
+  -- such as Vivid Worlds OG, Untamed Tohjo's): skipped at the world's person
+  -- draw (shadow, sprite and grass alike) and at the npc's own draw.
+  if F and not World.freeRoamFollowerDrawHook then
+    local okFw, Follow = pcall(V.require, "follow")
+    local function hidden(e)
+      return F.aloft() and (F.isFollowerHidden(e) or (okFw and Follow.isFollowerNpc(e)))
+    end
+    if type(World.drawPersonEntry) == "function" then
+      local innerEntry = World.drawPersonEntry
+      World.drawPersonEntry = function(self, entry, ...)
+        if type(entry) == "table" and hidden(entry.entity) then return end
+        return innerEntry(self, entry, ...)
+      end
+    end
+    local NpcG = optional("src.world.gen2.Npc")
+    if NpcG and type(NpcG.draw) == "function" and not NpcG.freeRoamFlightHook then
+      local innerNpcDraw = NpcG.draw
+      NpcG.draw = function(self, ...)
+        if hidden(self) then return end
+        return innerNpcDraw(self, ...)
+      end
+      NpcG.freeRoamFlightHook = true
+    end
+    World.freeRoamFollowerDrawHook = true
+  end
+
+  -- FLIGHT: the follower waits out the flight (hidden by lib/flight, its
+  -- update paused) and is set down beside the player on touchdown.
+  -- Outermost, so the FREE and GRID followers both wait.
+  if F and GenFollower and type(GenFollower.update) == "function"
+     and not GenFollower.freeRoamFlightHook then
+    local waitUpdate = GenFollower.update
+    GenFollower.update = function(...)
+      if F.aloft() then return end
+      return waitUpdate(...)
+    end
+    GenFollower.freeRoamFlightHook = true
   end
 
   M.active = function() return optionOn() end

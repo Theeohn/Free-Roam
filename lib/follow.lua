@@ -457,6 +457,16 @@ end
 
 -- ------- Untamed Tohjo (its own map NPC) -------------------------------------
 
+-- is `n` a follower npc: the engine's own (Yellow's Pikachu, Gold's
+-- follower -- the seam Vivid Worlds OG and other follower mods ride) or
+-- Untamed Tohjo's
+function M.isFollowerNpc(n)
+  if type(n) ~= "table" then return false end
+  if rawget(n, "pikachuFollower") == true then return true end
+  local def = rawget(n, "def")
+  return type(def) == "table" and def.sprite == M.UNTAMED_SLOT
+end
+
 function M.findUntamed(npcs)
   if type(npcs) ~= "table" then return nil end
   for i = 1, #npcs do
@@ -677,6 +687,8 @@ function M.untamedAdvanced()
 
   local function owned()
     if not (M.free() and actor.active) then return false end
+    -- FLIGHT: hidden and left to its own code until the player lands
+    if V.aloft and V.aloft() then return false end
     if actor.invisible or actor.ballGfx or actor.visible == false then return false end
     if A and (actor.act == A.EXIT or actor.act == A.ENTER) then return false end
     local F = E.Follower

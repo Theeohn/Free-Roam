@@ -197,6 +197,9 @@ function M.install()
   local function pushSpecials(state, dir, why, along, perp)
     local p = state.player
     p.facing = dir
+    -- on a roof or a rock (lib/flight): its edge is a wall, nothing more (no
+    -- ledge hop, edge exit or warp off it)
+    if V.flight and V.flight.perched() then return false end
     if why == "bounds" and state:checkEdgeExit(dir) then
       -- a map connection: the engine parked the player one cell before the
       -- landing cell mid-step; ride that step at the body's sideways offset
@@ -383,14 +386,426 @@ function M.install()
     end
   end
 
-  -- the seam
+  -- ------- FLIGHT (lib/flight): the Gen 1 adapter ---------------------------
+  --
+  -- The flight body IS the free body (pos): one position, one smooth scroll,
+  -- one seam ride. Everything here answers with the engine's own data.
+  local F = V.flight
   local OverworldState = require("src.world.OverworldController")
+  local COMPASS = { up = "north", down = "south", left = "west", right = "east" }
+  local FIELD_ACTION = { fly = "FLY", cut = "CUT", surf = "SURF", strength = "STRENGTH",
+    flash = "FLASH", softboiled = "SOFTBOILED" }
+
+  local function gameOf() return require("src.core.Game") end
+
+  -- the live overworld: the one last stepped, else the game's own
+  local function owNow()
+    if liveOw then return liveOw end
+    local okG, Game = pcall(require, "src.core.Game")
+    return okG and type(Game) == "table" and Game.overworld or nil
+  end
+
+  local Arm = {}
+  Arm.center = function()
+    local p = owNow() and owNow().player
+    if not (p and tonumber(p.px)) then return nil end
+    if pos and p.px == lastPx and p.py == lastPy then return pos.x, pos.z end
+    return p.px + 8, p.py + 8
+  end
+  Arm.cell = function()
+    local p = owNow() and owNow().player
+    if not p then return nil end
+    return p.cellX, p.cellY
+  end
+  Arm.facing = function()
+    local p = owNow() and owNow().player
+    return p and p.facing
+  end
+  Arm.mapKey = function() return owNow() and owNow().map and owNow().map.id end
+  Arm.inBounds = function(cx, cy)
+    local ow = owNow()
+    return ow ~= nil and ow.map ~= nil and ow.map:inBounds(cx, cy) == true
+  end
+  -- A tile ruled by its own properties alone -- its tileset's passable,
+  -- water, door and warp tile sets and the ledge tile pairs -- never by a
+  -- list of places, so a mod's new map or tileset lands the same way.
+  -- Plus nobody standing there.
+  local function ledgeTile(ow, tile)
+    local Game = gameOf()
+    local field = Game.data and Game.data.field
+    local tileset = ow.map.def and ow.map.def.tileset
+    for _, ledge in ipairs(field and field.ledges or {}) do
+      if (ledge.tileset or "OVERWORLD") == tileset and ledge.ledgeTile == tile then return true end
+    end
+    return false
+  end
+  local function tileSays(map, name, cx, cy)
+    local f = map[name]
+    if type(f) ~= "function" then return false end
+    local ok, yes = pcall(f, map, cx, cy)
+    return ok and yes == true
+  end
+  Arm.landable = function(cx, cy)
+    local ow = owNow()
+    local p = ow and ow.player
+    local map = ow and ow.map
+    if not (p and map) then return false end
+    if not map:isWalkableCell(cx, cy) then return false end
+    if tileSays(map, "isWaterCell", cx, cy) or tileSays(map, "isDoorTileCell", cx, cy)
+       or tileSays(map, "isWarpTileCell", cx, cy) then
+      return false
+    end
+    local okT, tile = pcall(map.cellTile, map, cx, cy)
+    if okT and tile ~= nil and ledgeTile(ow, tile) then return false end
+    if Collision.occupied(ow.entities, cx, cy, p) then return false end
+    return true
+  end
+  Arm.isPlayer = function(m)
+    local ow = owNow()
+    return ow ~= nil and m ~= nil and m == ow.player
+  end
+  -- A perch (lib/flight): a whole roof cell -- all four of its 8x8 tiles in
+  -- the tileset's ROOF palette group, the colour data the game paints its
+  -- roofs by (PaletteFX.worldGroupAt, the same lookup the renderer makes)
+  -- -- that cannot be walked on. Red / Blue / Yellow have no rock tiles in
+  -- their water, so there are no rock perches here.
+  local function roofGroupOf(map)
+    local okP, PaletteFX = pcall(require, "src.render.PaletteFX")
+    if not (okP and type(PaletteFX) == "table" and type(PaletteFX.worldPack) == "function"
+       and type(PaletteFX.worldGroupAt) == "function") then
+      return nil
+    end
+    local w = PaletteFX.worldPack()
+    local tsId = map.def and map.def.tileset
+    local group = w and w.roofGroup and tsId and w.roofGroup[tsId]
+    if group == nil then return nil end
+    return PaletteFX, tsId, group
+  end
+  Arm.perchKind = function(cx, cy)
+    local ow = owNow()
+    local map = ow and ow.map
+    if not (map and map:inBounds(cx, cy)) then return nil end
+    if map:isWalkableCell(cx, cy) or tileSays(map, "isWaterCell", cx, cy) then return nil end
+    local PaletteFX, tsId, group = roofGroupOf(map)
+    if not PaletteFX then return nil end
+    local data = gameOf().data
+    local ts = data and data.tilesets and data.tilesets[tsId]
+    local sources = ts and ts.tileSources
+    for j = 0, 1 do
+      for i = 0, 1 do
+        local tile = map:tileAt(cx * 2 + i, cy * 2 + j)
+        if tile == nil or PaletteFX.worldGroupAt(tsId, map.id, tile, sources) ~= group then
+          return nil
+        end
+      end
+    end
+    return "roof"
+  end
+  Arm.busyStep = function()
+    local p = owNow() and owNow().player
+    return p ~= nil and (p.moving == true or seam ~= nil)
+  end
+  Arm.departing = function()
+    local ow = owNow()
+    return ow ~= nil and (ow.flyAnim ~= nil or ow.teleportOut ~= nil)
+  end
+
+  -- a map edge: the engine's own connection, its landing cell taken as it is
+  -- (the air does not care what is below), riding the body's sideways offset
+  Arm.cross = function(dir)
+    local ow = owNow()
+    local p = ow and ow.player
+    if not (p and ow.map and type(ow.crossConnection) == "function") then return false end
+    local conn = ow.map:connection(COMPASS[dir])
+    if not conn then return false end
+    local cx, cz = p.cellX * 16 + 8, p.cellY * 16 + 8
+    local bx, bz = (pos and pos.x) or cx, (pos and pos.z) or cz
+    local sx = (dir == "right" and 1) or (dir == "left" and -1) or 0
+    local sy = (dir == "down" and 1) or (dir == "up" and -1) or 0
+    local along = (sx ~= 0) and (bx - cx) * sx or (bz - cz) * sy
+    local perp = (sx ~= 0) and (bz - cz) or (bx - cx)
+    local MapMod = require("src.world.Map")
+    local passable = MapMod.defPassable
+    MapMod.defPassable = function() return true end
+    local ok, crossed = pcall(ow.crossConnection, ow, dir, conn)
+    MapMod.defPassable = passable
+    if not ok then error(crossed, 0) end
+    if crossed and p.moving then
+      p.stepFramesCur = 8                 -- the seam step at flying speed
+      startAt(p, along)
+      seam = { dir = dir, perp = perp, tx = p.targetX, ty = p.targetY, player = p }
+    end
+    return crossed == true
+  end
+
+  -- the body to (x, z): whole pixels to the engine, the fraction to the
+  -- smooth scroll, the cell kept honest -- and nothing landing on it
+  Arm.write = function(x, z, f)
+    local p = owNow() and owNow().player
+    if not p then return end
+    pos = pos or {}
+    pos.x, pos.z = x, z
+    p.px = math.floor(x - 8 + 0.5)
+    p.py = math.floor(z - 8 + 0.5)
+    if V.subpixel then
+      V.subpixel.x, V.subpixel.y = (x - 8) - p.px, (z - 8) - p.py
+    end
+    lastPx, lastPy = p.px, p.py
+    if f then facing = f; p.facing = f end
+    p.cellX, p.cellY = math.floor(x / 16), math.floor(z / 16)
+    p.bumpFrames = 0
+    V.layerSerial = (V.layerSerial or 0) + 1
+    layerPlayer = p
+  end
+
+  -- takeoff: off the bicycle (the rider sits, not pedals), or off the
+  -- Pokemon being surfed on -- the same steps the engine takes when a surf
+  -- ends on dry land (OverworldState:onStepComplete)
+  Arm.prepare = function()
+    local ow = owNow()
+    local p = ow and ow.player
+    if p and not pos then adopt(p) end
+    local Game = gameOf()
+    if Game.save and Game.save.onBike then
+      Game.save.onBike = false
+      V.try("gen1.flight_music", function()
+        local Music = require("src.core.Music")
+        Music.playMap(Game.data, owNow().map.id, false, false, Music.MAP_FADE)
+      end)
+    end
+    if p and p.surfing then
+      p.surfing = false
+      if type(ow.syncSurfingPikachu) == "function" then V.try("gen1.flight_surf_pika", ow.syncSurfingPikachu, ow) end
+      V.try("gen1.flight_surf_music", function()
+        require("src.core.Music").setSurfing(Game.data, false)
+      end)
+    end
+  end
+  Arm.restore = function() end
+  -- a save's snapshot taken mid-air: the player on (cx, cy) for it
+  Arm.saveAt = function(cx, cy, f)
+    local p = owNow() and owNow().player
+    if not p then return nil end
+    local kx, ky, kpx, kpy, kf = p.cellX, p.cellY, p.px, p.py, p.facing
+    p.cellX, p.cellY, p.px, p.py = cx, cy, cx * 16, cy * 16
+    if f then p.facing = f end
+    return function()
+      p.cellX, p.cellY, p.px, p.py, p.facing = kx, ky, kpx, kpy, kf
+    end
+  end
+  Arm.land = function(cx, cy, f)
+    local p = owNow() and owNow().player
+    if not p then return end
+    p.cellX, p.cellY = cx, cy
+    p.px, p.py = cx * 16, cy * 16
+    p.moving, p.targetX, p.targetY = false, nil, nil
+    if f then p.facing = f; facing = f end
+    pos = { x = cx * 16 + 8, z = cy * 16 + 8 }
+    lastPx, lastPy = p.px, p.py
+    if V.subpixel then V.subpixel.x, V.subpixel.y = 0, 0 end
+    p.turnArmed = true
+  end
+
+  -- (one list for the session, refilled per call: the flight asks every frame)
+  local followerList = {}
+  local function followerNpcs(ow)
+    local out = followerList
+    for i = #out, 1, -1 do out[i] = nil end
+    if type(ow) ~= "table" then return out end
+    local okP, PF = pcall(require, "src.world.PikachuFollower")
+    if okP and type(PF) == "table" and type(PF.current) == "function" then
+      local okC, npc = pcall(PF.current, ow)
+      if okC and type(npc) == "table" then out[#out + 1] = npc end
+    end
+    local okU, Follow = pcall(V.require, "follow")
+    if okU and Follow and Follow.findUntamed then
+      local un = Follow.findUntamed(ow.npcs)
+      if un then out[#out + 1] = un end
+    end
+    return out
+  end
+  Arm.followers = function() return followerNpcs(owNow()) end
+  -- back beside the player on touchdown: on the player's cell, still, with
+  -- nothing left to chase (it then steps out behind, as after a warp)
+  Arm.placeFollowers = function()
+    local ow = owNow()
+    local p = ow and ow.player
+    if not p then return end
+    for _, npc in ipairs(followerNpcs(ow)) do
+      npc.cellX, npc.cellY = p.cellX, p.cellY
+      npc.px, npc.py = p.px, p.py
+      npc.moving, npc.targetX, npc.targetY = false, nil, nil
+      npc.goalX, npc.goalY, npc.idle = nil, nil, nil
+    end
+    if type(ow.pikachuTrail) == "table" then
+      ow.pikachuTrail.x, ow.pikachuTrail.y = p.cellX, p.cellY
+      ow.pikachuTrail.ledgeHop = nil
+    end
+  end
+
+  Arm.openMenu = function()
+    local Game = gameOf()
+    require("src.core.Sound").play(Game.data, "Start_Menu")
+    require("src.ui.Screens").push(Game, "StartMenu")
+  end
+  Arm.takeoffSound = function(mon)
+    if type(mon) ~= "table" or not mon.species then return end
+    local Game = gameOf()
+    require("src.core.Sound").playCry(Game.data, mon.species)
+  end
+
+  -- the party submenu: which field move a row is (the game's rows carry an
+  -- action, a mod's row a move), and FLY's row taken over
+  Arm.rowMove = function(row)
+    if type(row) ~= "table" or row.onSelect ~= nil then return nil end
+    if row.action == "escape" then
+      return row.move and tostring(row.move):upper():gsub("^MOVE_", "") or nil
+    end
+    if row.action ~= nil then return FIELD_ACTION[row.action] end
+    if row.move ~= nil then return (tostring(row.move):upper():gsub("^MOVE_", "")) end
+    return nil
+  end
+  -- the game's own field-move row (its party menu's `action`), not one a
+  -- mod added for a move the Pokemon doesn't know (`move` alone)
+  Arm.rowIsVanilla = function(row) return type(row) == "table" and row.action ~= nil end
+  Arm.onWater = function()
+    local ow = owNow()
+    return ow ~= nil and ow.player ~= nil and ow.player.surfing == true
+  end
+  Arm.flyRow = function(row, onSelect)
+    return { label = row.label or require("src.core.Strings")("FLY"), onSelect = onSelect }
+  end
+  -- the game's own FLY checks (start_sub_menus.asm .fly): THUNDERBADGE, then
+  -- outdoors
+  Arm.gate = function(game, mon)
+    local Game = game or gameOf()
+    local ow = Game.overworld or owNow()
+    if not (ow and ow.map and ow.player) then return false, nil end
+    local data = Game.data
+    local romText = require("src.core.RomText")
+    local FieldDefaults = require("src.world.FieldDefaults")
+    local gates = FieldDefaults.constant(data, "hmBadges") or {}
+    local badge = gates.FLY and gates.FLY.badge
+    local inv = Game.save and Game.save.inventory or {}
+    if badge and not inv[badge] then
+      return false, romText(data, "_NewBadgeRequiredText", nil)
+    end
+    local def = data.pokemon and data.pokemon[mon and mon.species]
+    local name = (mon and mon.nickname) or (def and def.name) or "POKéMON"
+    local MapMod = require("src.world.Map")
+    local outside = MapMod.isOutside(ow.map.def, FieldDefaults.field(data, "outsideTilesets"))
+    if not outside then
+      return false, romText(data, "_CannotFlyHereText", nil, name)
+    end
+    return true
+  end
+  -- anywhere FLY works (surfing included: off the Pokemon's back)
+  Arm.canTakeOff = function() return true end
+  -- FLIGHT or MAP, asked over the party menu (the same menu box the
+  -- engine's own mod prompts use on Red and Gold); B goes back to it
+  Arm.prompt = function(game, labels, onChoose)
+    local Game = game or gameOf()
+    local Menu = require("src.ui.Menu")
+    local items = {}
+    for i, label in ipairs(labels) do
+      local index = i
+      items[i] = { label = label, onSelect = function() onChoose(index) end }
+    end
+    local menu = Menu.new(Game, items, { tx = 11, ty = 6, tw = 9, onCancel = function() onChoose(nil) end })
+    Game.stack:push(menu)
+  end
+  -- MAP: the game's own FLY, exactly as its party menu runs it (the town
+  -- map with the visited fly towns, then OverworldState:flyTo's departure)
+  Arm.mapFly = function(game)
+    local Game = game or gameOf()
+    local ow = Game.overworld or owNow()
+    local partyMenu = Game.stack:top()
+    require("src.ui.Screens").push(Game, "TownMap", { fly = true, onFly = function(mapId)
+      if Game.stack:top() == partyMenu then Game.stack:pop() end
+      if ow then ow:flyTo(mapId) end
+    end })
+  end
+  -- a message over the START menu (it stays open under it)
+  Arm.landFirst = function(game, text)
+    local Game = (type(game) == "table" and game.stack) and game or gameOf()
+    local TextBox = require("src.render.TextBox")
+    Game.stack:push(TextBox.new(Game, text))
+  end
+  Arm.refuse = function(game, text)
+    if not text then return end
+    local Game = game or gameOf()
+    local TextBox = require("src.render.TextBox")
+    Game.stack:push(TextBox.new(Game, text))
+  end
+  -- back to the field: the party menu and the start menu under it
+  Arm.closeMenus = function(game)
+    local Game = game or gameOf()
+    local stack = Game.stack
+    local ow = Game.overworld
+    for _ = 1, 16 do
+      local top = stack:top()
+      if top == nil or top == ow then break end
+      stack:pop()
+    end
+  end
+  V.flightArm = Arm
+
+  -- nothing lands while airborne: the seam step's arrival, a trainer's eyes
+  if type(OverworldState.onStepComplete) == "function" and not OverworldState.freeRoamFlightHook then
+    local innerLand = OverworldState.onStepComplete
+    function OverworldState:onStepComplete(...)
+      if F and F.airborne() then return end
+      return innerLand(self, ...)
+    end
+    local innerSight = OverworldState.checkTrainerSight
+    if type(innerSight) == "function" then
+      function OverworldState:checkTrainerSight(...)
+        if F and F.aloft() then return nil end
+        return innerSight(self, ...)
+      end
+    end
+    -- nobody is talked to from a roof or a rock either
+    local innerTalk = OverworldState.interact
+    if type(innerTalk) == "function" then
+      function OverworldState:interact(...)
+        if F and F.aloft() then return nil end
+        return innerTalk(self, ...)
+      end
+    end
+    -- the game's own Fly (the town map, chosen while airborne): the flight
+    -- ends where it is and the cart's departure takes over
+    local innerFlyTo = OverworldState.flyTo
+    if type(innerFlyTo) == "function" then
+      function OverworldState:flyTo(...)
+        if F and F.airborne() then F.abort("fly") end
+        return innerFlyTo(self, ...)
+      end
+    end
+    OverworldState.freeRoamFlightHook = true
+  end
+
+  -- the frame while airborne
+  local function flightFrame(state)
+    local Game = gameOf()
+    state.bumpCooldown = math.max(0, (state.bumpCooldown or 0) - 1)
+    F.tick(Game.input)
+  end
+
+  -- the seam
   if not OverworldState.freeRoamHook then
     local inner = OverworldState.handleInput
     function OverworldState:handleInput()
       followHint.fresh = false   -- set again by tick when the free walk drives
       V.followPace = nil         -- (the same, for the free follower)
       liveOw = self
+      if F then
+        V.try("gen1.flight_frame", F.frame)
+        if F.airborne() then
+          local ok, err = pcall(flightFrame, self)
+          if not ok then V.warn("gen1.flight", err); F.abort("failed") end
+          return
+        end
+      end
       if V.option("enabled", true) == false then
         if pos then
           local p = self.player
@@ -447,6 +862,44 @@ function M.install()
   end
 
   local okPl, PlayerCls = pcall(require, "src.world.Player")
+
+  -- FLIGHT's ride, drawn in the player's own draw: the shadow, the mount,
+  -- then the player (whatever sprite a mod gave them) seated on its back.
+  -- Wrapped INSIDE the hold below, so the whole ride is held still with the
+  -- player by the smooth scroll.
+  if F and okPl and type(PlayerCls) == "table" and type(PlayerCls.draw) == "function"
+     and not PlayerCls.freeRoamRideHook then
+    local innerRide = PlayerCls.draw
+    local rSelf, rPx, rPy = nil, 0, 0
+    local rArgs = { n = 0 }
+    local function rider(dx, dy)
+      local me = rSelf
+      me.px, me.py = rPx + dx, rPy + dy
+      local ok, a, b = pcall(innerRide, me, unpack(rArgs, 1, rArgs.n))
+      me.px, me.py = rPx, rPy
+      if not ok then error(a, 0) end
+      return a, b
+    end
+    function PlayerCls:draw(...)
+      local owR = owNow()
+      if not (F.visible() and owR and self == owR.player) then
+        return innerRide(self, ...)
+      end
+      C.packInto(rArgs, ...)
+      rSelf, rPx, rPy = self, self.px, self.py
+      local camX, camY = tonumber(rArgs[1]) or 0, tonumber(rArgs[2]) or 0
+      local ok, a, b = pcall(F.drawRide, rPx, rPy, camX, camY, rider)
+      self.px, self.py = rPx, rPy
+      rSelf = nil
+      if not ok then
+        V.warnOnce("gen1.ride_draw", a)
+        return innerRide(self, ...)
+      end
+      return a, b
+    end
+    PlayerCls.freeRoamRideHook = true
+  end
+
   if okPl and type(PlayerCls) == "table" and type(PlayerCls.update) == "function"
      and not PlayerCls.freeRoamUpdateHook then
     local innerUpdate = PlayerCls.update
@@ -569,6 +1022,33 @@ function M.install()
       Follower.update = grid
     end
     Follower.freeRoamPaceHook = true
+  end
+
+  -- FLIGHT: no follower npc is drawn while aloft -- not even on the frame a
+  -- map seam makes it anew (Yellow's Pikachu, a follower mod riding that seam,
+  -- Untamed Tohjo's). The class draw, which the Pikachu's own draw calls too.
+  local okNpc, NPC = pcall(require, "src.world.NPC")
+  if F and okNpc and type(NPC) == "table" and type(NPC.draw) == "function" and not NPC.freeRoamFlightHook then
+    local innerNpcDraw = NPC.draw
+    local okFw, Follow = pcall(V.require, "follow")
+    NPC.draw = function(self, ...)
+      if F.aloft() and (F.isFollowerHidden(self) or (okFw and Follow.isFollowerNpc(self))) then return end
+      return innerNpcDraw(self, ...)
+    end
+    NPC.freeRoamFlightHook = true
+  end
+
+  -- FLIGHT: the follower waits out the flight (hidden by lib/flight, its
+  -- update paused) and is set down beside the player on touchdown. Outermost,
+  -- so the FREE and GRID followers both wait.
+  if F and okFol and type(Follower) == "table" and type(Follower.update) == "function"
+     and not Follower.freeRoamFlightHook then
+    local waitUpdate = Follower.update
+    Follower.update = function(...)
+      if F.aloft() then return end
+      return waitUpdate(...)
+    end
+    Follower.freeRoamFlightHook = true
   end
 
   -- live state the entry point exports read, plus the pure pieces the suite

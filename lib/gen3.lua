@@ -417,6 +417,8 @@ function M.install()
     local dz = (dir == "down" and 1) or (dir == "up" and -1) or 0
     local why = blockedCell(game, Player.cellX + dx, Player.cellY + dz)
     if not why then return false end
+    -- on a roof or a rock (lib/flight): its edge is a wall, nothing more
+    if V.flight and V.flight.perched() then return false end
     local ledge = false
     if why ~= "forced" and why ~= "dismount" and type(Collision.ledgeLanding) == "function" then
       local ok, lx = pcall(Collision.ledgeLanding, game, Player.cellX, Player.cellY, dir)
@@ -638,6 +640,542 @@ function M.install()
     return result
   end
 
+  -- ---- FLIGHT (lib/flight): the Gen 3 adapter --------------------------------
+  --
+  -- The flight body is the foot body (body / write). Map edges are crossed
+  -- with Collision.scriptConnection -- the engine's own CameraMove: the
+  -- connected map loads and the player stays on the spot, with no step, so
+  -- nothing lands (no trainer sight, coord event, warp or wild encounter).
+  local F = V.flight
+  local liveGame = nil
+  local Objects = optional("src.core.game3.objects")
+  local FieldEffects3 = optional("src.core.game3.field_effects")
+  local lifted = nil          -- the player's draw priority before takeoff
+  local lastFly = nil         -- the game's own FLY verdict (MAP runs it)
+
+  local function audio() return optional("src.core.game3.audio") end
+
+  local Arm = {}
+  Arm.center = function() return V.playerCenter() end
+  Arm.cell = function() return Player.cellX, Player.cellY end
+  Arm.facing = function() return Player.facing end
+  Arm.mapKey = function() return currentMap() end
+  Arm.inBounds = function(cx, cy)
+    return Collision ~= nil and type(Collision.inBounds) == "function"
+      and Collision.inBounds(cx, cy) == true
+  end
+  -- walkable land (not water, not a wall, ledge or roof), no forced tile,
+  -- nobody standing there
+  -- A tile ruled by its own collision and metatile behaviour alone, never by
+  -- a list of places, so a mod's new map lands the same way: walkable (no
+  -- wall, roof or ledge), not water or a waterfall, not a warp or a door,
+  -- not ice or a cracked floor, not a tile that moves the player itself.
+  -- Plus nobody standing there.
+  -- (doors and cave mouths are the warps outdoors; the engine's wider warp
+  -- set also counts walkable ocean bridges, so it is not used here)
+  local BEHAVIOUR_REFUSE = { "isWarpDoor", "isNonAnimDoor", "isWaterfall",
+    "isIce", "isThinIce", "isCrackedIce", "isCrackedFloor", "isCrackedFloorHole", "isSpinTile",
+    "isSecretBaseJumpMat" }
+  Arm.landable = function(cx, cy)
+    if not (Collision and type(Collision.isWalkable) == "function") then return false end
+    if not Collision.isWalkable(cx, cy) then return false end
+    if type(Collision.isWater) == "function" and Collision.isWater(cx, cy) then return false end
+    if specialCell(cx, cy) == "forced" then return false end
+    if type(Collision.behavior) == "function" then
+      local okB, beh = pcall(Collision.behavior, cx, cy)
+      if okB and beh ~= nil then
+        for i = 1, #BEHAVIOUR_REFUSE do
+          local f = Collision[BEHAVIOUR_REFUSE[i]]
+          if type(f) == "function" then
+            local okT, yes = pcall(f, beh)
+            if okT and yes then return false end
+          end
+        end
+      end
+    end
+    if Objects and type(Objects.at) == "function" then
+      local okO, obj = pcall(Objects.at, cx, cy)
+      if okO and obj then return false end
+    end
+    return true
+  end
+  Arm.isPlayer = function() return false end   -- (Gen 3 has no movement.collision chain)
+
+  -- ---- perches (lib/flight): whole roof cells and whole rock cells -----------
+  --
+  -- The GBA games mark no tile as a roof, so lib/perch_gba names the roof
+  -- metatiles of every vanilla outdoor tileset (read from the disassemblies),
+  -- and the single-cell rocks of the General tileset. A tileset it does not
+  -- know (a mod's own) is read by its shape instead: the cells of that
+  -- tileset that cannot be walked on, joined to a door below them, above the
+  -- door's own row and the wall row over it.
+  local PerchData = nil
+  local perchSets = {}
+  local function perchFamily()
+    local GV = optional("src.core.GameVersion")
+    local id = GV and type(GV.get) == "function" and GV.get() or nil
+    if id == "firered" or id == "leafgreen" then return "frlg", 640 end
+    if id == "emerald" then return "emerald", 512 end
+    if id == "ruby" or id == "sapphire" then return "rs", 512 end
+    return nil
+  end
+  local function setOf(list)
+    local set = perchSets[list]
+    if set then return set end
+    set = {}
+    for _, id in ipairs(list) do set[id] = true end
+    perchSets[list] = set
+    return set
+  end
+  local function normTileset(name)
+    return (tostring(name or ""):gsub("^gTileset_", ""):gsub("_", ""):lower())
+  end
+  -- the primary and secondary tileset names of a map's tileset pair (the
+  -- engine's own registry, as lib/doors and void_fill read it)
+  local pairCache = {}
+  local function pairNames(pair)
+    if type(pair) ~= "string" then return nil end
+    local hit = pairCache[pair]
+    if hit then return hit[1], hit[2] end
+    local pri, sec
+    local Versions = package.loaded["src.import.gba.versions"]
+    if type(Versions) == "table" then
+      local okT, spec = pcall(function() return Versions.TILESET_PAIRS and Versions.TILESET_PAIRS[pair] end)
+      if okT and type(spec) == "table" then pri, sec = spec.primary, spec.secondary end
+    end
+    if not pri then pri, sec = pair:match("^(.-)__(.+)$") end
+    if not pri then return nil end
+    pairCache[pair] = { normTileset(pri), normTileset(sec) }
+    return pairCache[pair][1], pairCache[pair][2]
+  end
+  -- the shape rule, for a tileset the lists do not know: per map, cached
+  local shapeCache = { def = nil, rev = nil, cells = nil }
+  local function shapeRoofs(mapDef, layout, unknownHalf)
+    local rev = layout._revision
+    if shapeCache.def == mapDef and shapeCache.rev == rev then return shapeCache.cells end
+    local cells = {}
+    shapeCache.def, shapeCache.rev, shapeCache.cells = mapDef, rev, cells
+    local w, h = Collision._widthCells or 0, Collision._heightCells or 0
+    if type(Collision.isWarpDoor) ~= "function" then return cells end
+    local function open(cx, cy)
+      return Collision.isWalkable(cx, cy) or Collision.isWater(cx, cy)
+    end
+    for dy = 0, h - 1 do
+      for dx = 0, w - 1 do
+        local okB, beh = pcall(Collision.behavior, dx, dy)
+        if okB and beh ~= nil and Collision.isWarpDoor(beh) then
+          local seen, stack = {}, { { dx - 1, dy }, { dx + 1, dy }, { dx, dy - 1 } }
+          while #stack > 0 do
+            local c = table.remove(stack)
+            local x, y = c[1], c[2]
+            local key = y * 1024 + x
+            if not seen[key] and x >= 0 and y >= 0 and x < w and y <= dy
+               and math.abs(x - dx) <= 14 and dy - y <= 12 then
+              seen[key] = true
+              local okM, mid = pcall(layout.midAt, layout, x, y)
+              if okM and mid and unknownHalf(mid) and not open(x, y) then
+                if y <= dy - 2 then cells[key] = true end
+                stack[#stack + 1] = { x + 1, y }
+                stack[#stack + 1] = { x - 1, y }
+                stack[#stack + 1] = { x, y + 1 }
+                stack[#stack + 1] = { x, y - 1 }
+              end
+            end
+          end
+        end
+      end
+    end
+    return cells
+  end
+  Arm.perchKind = function(cx, cy)
+    if not (Collision and type(Collision.isWalkable) == "function" and type(Collision.isWater) == "function") then
+      return nil
+    end
+    if not Collision.inBounds(cx, cy) or Collision.isWalkable(cx, cy) then return nil end
+    local mapDef = Collision._mapDef
+    local layout = mapDef and mapDef.midLayout
+    if not (layout and type(layout.midAt) == "function") then return nil end
+    local fam, npri = perchFamily()
+    if not fam then return nil end
+    if PerchData == nil then
+      local okD, data = pcall(V.require, "perch_gba")
+      PerchData = okD and type(data) == "table" and data or false
+    end
+    if not PerchData then return nil end
+    local mid = layout:midAt(cx, cy)
+    local pri, sec = pairNames(mapDef.pair or layout.pair)
+    if not (mid and pri) then return nil end
+    local name = mid < npri and pri or sec
+    -- a whole rock in one cell (part-cell rocks are not perches)
+    if name == "general" and setOf(PerchData.rocks[fam])[mid] then return "rock" end
+    if Collision.isWater(cx, cy) then return nil end
+    local lists = PerchData[fam]
+    local list = lists[name]
+    if list then return setOf(list)[mid] and "roof" or nil end
+    -- a tileset the lists don't know: the shape rule, on that tileset only
+    local function unknownHalf(m)
+      local n = m < npri and pri or sec
+      return lists[n] == nil
+    end
+    return shapeRoofs(mapDef, layout, unknownHalf)[cy * 1024 + cx] and "roof" or nil
+  end
+
+  -- perched, the player steps only onto cells of the same kind: the
+  -- engine's own grid step and the free walk both ask Collision.canEnter
+  -- (wrapped once; any other wrap, GameShark's included, keeps its say)
+  if F and Collision and type(Collision.canEnter) == "function" and not Collision.freeRoamPerchHook then
+    local innerEnter = Collision.canEnter
+    Collision.canEnter = function(game, tx, ty, opts)
+      if F.perched() and type(opts) == "table" and tonumber(opts.fromX) and tonumber(opts.fromY) then
+        local fx, fy = tonumber(opts.fromX), tonumber(opts.fromY)
+        local fromPlayer = fx == Player.cellX and fy == Player.cellY
+        local kind = F.state.perch and F.state.perch.kind
+        if fromPlayer or (kind and F.perchKind(fx, fy) == kind) then
+          if F.perchAllows(tx, ty) == true then return true, nil end
+          return false, "perch"
+        end
+      end
+      return innerEnter(game, tx, ty, opts)
+    end
+    Collision.freeRoamPerchHook = true
+  end
+
+  Arm.busyStep = function() return Player.moving == true end
+  Arm.departing = function()
+    return FieldEffects3 ~= nil and type(FieldEffects3.flyActive) == "function"
+      and FieldEffects3.flyActive() == true
+  end
+
+  Arm.cross = function(dir)
+    if not (Collision and type(Collision.scriptConnection) == "function") then return false end
+    local lx = Collision.scriptConnection(liveGame, Player.cellX, Player.cellY, dir)
+    if not lx then return false end
+    Player.moving = false
+    Player.targetX, Player.targetY = Player.cellX, Player.cellY
+    dropBody(false)
+    return true
+  end
+
+  Arm.write = function(x, z, f)
+    local b = body
+    if not b then
+      b = { clock = 0, cooldown = 0 }
+      body = b
+    end
+    b.map = currentMap()
+    b.x, b.z = x, z
+    b.moving, b.pending = false, nil
+    write(b)
+    if f then Player.facing = f end
+    local cx, cy = math.floor(x / CELL), math.floor(z / CELL)
+    Player.cellX, Player.cellY = cx, cy
+    Player.targetX, Player.targetY = cx, cy
+    markDriven()
+  end
+
+  -- takeoff: off the bicycle, or off the Pokemon being surfed on (the surf
+  -- blob gone and the map's own music back, as a dismount leaves them); the
+  -- rider drawn over roofs and trees, the way the game's own Fly bird draws
+  -- (and Wilds of Hoenn's Fly Mount)
+  Arm.prepare = function()
+    if Player.surfing and not Player.underwater then
+      Player.surfing, Player.surfHopping, Player.dismounting = false, false, false
+      V.try("gen3.flight_surf_music", function()
+        local A = audio()
+        if A and type(A.stopSurfMusic) == "function" then A.stopSurfMusic() end
+      end)
+    end
+    if Player.biking then
+      Player.biking = false
+      V.try("gen3.flight_music", function()
+        local A = audio()
+        if A and type(A.bikeMusic) == "function" then A.bikeMusic(false) end
+      end)
+    end
+    if not lifted then
+      lifted = { oam = Player.oamPriority, fixed = Player.fixedPriority, sub = Player.subpriority }
+    end
+    Player.oamPriority, Player.fixedPriority, Player.subpriority = 1, true, 1
+  end
+  Arm.restore = function()
+    if lifted then
+      if Player.oamPriority == 1 then Player.oamPriority = lifted.oam end
+      if Player.fixedPriority == true then Player.fixedPriority = lifted.fixed end
+      if Player.subpriority == 1 then Player.subpriority = lifted.sub end
+      lifted = nil
+    end
+  end
+  -- a save's snapshot taken mid-air: the player (and the session's saved
+  -- spot) on (cx, cy) for it
+  Arm.saveAt = function(cx, cy, f)
+    local k = { Player.cellX, Player.cellY, Player.px, Player.py, Player.targetX, Player.targetY,
+      Player.facing, Player.elevation, Player.currentElevation, Player.previousElevation }
+    local RT = package.loaded["src.core.game3.runtime"]
+    local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
+    local ks = session and { session.x, session.y, session.facing } or nil
+    Player.cellX, Player.cellY, Player.px, Player.py = cx, cy, cx * CELL, cy * CELL
+    Player.targetX, Player.targetY = cx, cy
+    if f then Player.facing = f end
+    if type(Player.updateElevation) == "function" then
+      V.try("gen3.flight_save_elevation", Player.updateElevation, cx, cy)
+    end
+    if session then session.x, session.y, session.facing = cx, cy, Player.facing end
+    if type(Player.syncSavePosition) == "function" then
+      V.try("gen3.flight_save_position", Player.syncSavePosition, liveGame)
+    end
+    return function()
+      Player.cellX, Player.cellY, Player.px, Player.py = k[1], k[2], k[3], k[4]
+      Player.targetX, Player.targetY, Player.facing = k[5], k[6], k[7]
+      Player.elevation, Player.currentElevation, Player.previousElevation = k[8], k[9], k[10]
+      if session and ks then session.x, session.y, session.facing = ks[1], ks[2], ks[3] end
+    end
+  end
+  Arm.land = function(cx, cy, f)
+    Player.cellX, Player.cellY = cx, cy
+    Player.targetX, Player.targetY = cx, cy
+    Player.px, Player.py = cx * CELL, cy * CELL
+    Player.moving, Player.progress = false, 0
+    if f then Player.facing = f end
+    if type(Player.updateElevation) == "function" then
+      V.try("gen3.flight_elevation", Player.updateElevation, cx, cy)
+    end
+    if type(Player.syncSavePosition) == "function" then
+      V.try("gen3.flight_save_position", Player.syncSavePosition, liveGame)
+    end
+    body = { map = currentMap(), x = cx * CELL + 8, z = cy * CELL + 8, clock = 0, cooldown = 0 }
+    write(body)
+    setSubpixel(0, 0)
+    Player.turnArmed = true
+  end
+
+  local function untamedActor()
+    local found = V.mod and type(V.mod.find) == "function" and V.mod.find("untamed_advanced")
+    local E = type(found) == "table" and found.exports and found.exports.engine
+    local a = type(E) == "table" and E.FOLLOWER or nil
+    return type(a) == "table" and a or nil
+  end
+  -- the engine follower is hidden through its actor (below); Untamed
+  -- Advanced's own actor through its draw
+  local followerList = {}   -- (refilled per call: the flight asks every frame)
+  Arm.followers = function()
+    followerList[1] = untamedActor()
+    return followerList
+  end
+  Arm.placeFollowers = function()
+    local GF = package.loaded["src.world.game3.Follower"]
+    if type(GF) == "table" and type(GF.reset) == "function" then
+      V.try("gen3.flight_follower_reset", GF.reset)
+    end
+    local a = untamedActor()
+    if a and a.active then
+      a.cellX, a.cellY = Player.cellX, Player.cellY
+      a.targetX, a.targetY = Player.cellX, Player.cellY
+      a.px, a.py = Player.px, Player.py
+      a.moving = false
+    end
+  end
+
+  -- (START is the HUD's own, above the field)
+  Arm.openMenu = nil
+  Arm.takeoffSound = function(mon)
+    local A = audio()
+    if not (A and type(A.playCry) == "function" and type(mon) == "table") then return end
+    local P = optional("src.core.game3.pokemon")
+    local species = P and type(P.speciesOf) == "function" and P.speciesOf(mon) or tonumber(mon.species)
+    if species then A.playCry(species) end
+  end
+
+  -- the party submenu (src/ui/game3/party_menu.lua submenu_actions): a field
+  -- move row is the game's own label, or a mod's { move = ... }
+  local NON_FIELD = { SUMMARY = true, SWITCH = true, CANCEL = true, ITEM = true, GIVE = true,
+    TAKE = true, MAIL = true, TAKE_MAIL = true, READ = true, CANCEL2 = true, SHIFT = true,
+    ["SEND OUT"] = true, ENTER = true, ["NO ENTRY"] = true, STORE = true }
+  local function normalise(m) return (tostring(m):upper():gsub("^MOVE_", ""):gsub("%s+", "_")) end
+  Arm.rowMove = function(row)
+    if type(row) ~= "table" or row.onSelect ~= nil then return nil end
+    if row.move ~= nil then return normalise(row.move) end
+    if type(row.action) == "string" and not NON_FIELD[row.action] then return normalise(row.action) end
+    return nil
+  end
+  -- the game's own field-move row (its party menu's `action`), not one a
+  -- mod added for a move the Pokemon doesn't know (`move`)
+  Arm.rowIsVanilla = function(row)
+    return type(row) == "table" and row.move == nil and type(row.action) == "string"
+  end
+  Arm.onWater = function() return Player.surfing == true or Player.underwater == true end
+  Arm.flyRow = function(row, onSelect)
+    local label = type(row.label) == "string" and row.label or "FLY"
+    return { label = label, onSelect = onSelect }
+  end
+
+  local function mapFlag(def, key) return def ~= nil and (tonumber(def[key]) or 0) ~= 0 end
+  -- the game's own FLY check (field_moves.lua flyFromMenu, with the context
+  -- the party menu builds for it): the badge, then outdoors
+  Arm.gate = function(game, mon)
+    local FM = optional("src.core.game3.field_moves")
+    local PartyMenu = optional("src.ui.game3.party_menu")
+    local Space = optional("src.core.game3.scripting.space")
+    if not (FM and type(FM.flyFromMenu) == "function") then return false, nil end
+    local mapDef = MapMod and type(MapMod.currentDef) == "function" and MapMod.currentDef() or nil
+    local session = PartyMenu and PartyMenu._session
+    if not session then
+      local RT = package.loaded["src.core.game3.runtime"]
+      session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
+    end
+    local ctx = {
+      party = (PartyMenu and PartyMenu._party) or (session and session.party),
+      mon = mon, store = Space and Space.store, session = session,
+      facing = Player.facing, isSurfing = false,
+      mapType = mapDef and mapDef.mapType,
+      isCave = mapFlag(mapDef, "cave"),
+      canEscapeRope = mapFlag(mapDef, "allowEscaping"),
+    }
+    local res = FM.flyFromMenu(ctx)
+    lastFly = res
+    if not (res and res.ok) then
+      return false, { text = res and res.text, badge = res and res.badge }
+    end
+    if res.action ~= "fly" then
+      -- Ruby / Sapphire's braille FLY: the game's own field move runs
+      return false, nil, function()
+        if PartyMenu and type(PartyMenu.close) == "function" then PartyMenu.close() end
+        local SM = optional("src.ui.game3.start_menu")
+        if SM and SM.isOpen and SM.isOpen() then SM.close(true) end
+        local Field = optional("src.core.game3.field")
+        if Field and type(Field.executeFieldMove) == "function" then Field.executeFieldMove(res) end
+      end
+    end
+    return true
+  end
+  Arm.refuse = function(_, info)
+    local PartyMenu = optional("src.ui.game3.party_menu")
+    if not PartyMenu then return end
+    local text = type(info) == "table" and info.text or nil
+    if not text then
+      local RomText = optional("src.core.game3.rom_text")
+      text = RomText and type(RomText.plain) == "function" and RomText.plain("gText_CantUseHere") or nil
+    end
+    if not text then return end
+    local show = (type(info) == "table" and info.badge) and PartyMenu.showMessage or PartyMenu.showStdMessage
+    if type(show) == "function" then
+      show(text, function() PartyMenu.mode = "list" end)
+    end
+  end
+  -- the field's own message box, the START menu closed first (as it is for
+  -- any message from it)
+  Arm.landFirst = function(_, text)
+    local SM = optional("src.ui.game3.start_menu")
+    if SM and SM.isOpen and SM.isOpen() then SM.close(true) end
+    local Message = optional("src.ui.game3.message")
+    if Message and type(Message.show) == "function" then Message.show(text) end
+  end
+  Arm.closeMenus = function()
+    local PartyMenu = optional("src.ui.game3.party_menu")
+    if PartyMenu and type(PartyMenu.close) == "function" then
+      local open = PartyMenu.open
+      if type(PartyMenu.isOpen) == "function" then open = PartyMenu.isOpen() end
+      if open then PartyMenu.close() end
+    end
+    local SM = optional("src.ui.game3.start_menu")
+    if SM and SM.isOpen and SM.isOpen() then SM.close(true) end
+  end
+  -- diving, there is nowhere to take off from: FLY is the town map only
+  -- (surfing, the player takes off from the Pokemon's back)
+  Arm.canTakeOff = function()
+    return not (Player.underwater or Player.surfHopping or Player.dismounting)
+  end
+  -- FLIGHT or MAP: the GBA games' own multichoice box, asked on the field
+  -- (the party menu holds the input while it is open, so it closes first,
+  -- as it does before any field move); B leaves you on the field
+  Arm.prompt = function(_, labels, onChoose)
+    local Choice = optional("src.ui.game3.choice")
+    if not (Choice and type(Choice.multi) == "function") then error("no multichoice box", 0) end
+    Arm.closeMenus()
+    Choice.multi(labels, 0, function(index)
+      if index == 127 then onChoose(nil) else onChoose(index + 1) end
+    end)
+  end
+  -- MAP: the game's own FLY, as its party menu runs it (the region map,
+  -- then the fly-out)
+  Arm.mapFly = function()
+    local res = lastFly
+    Arm.closeMenus()
+    local Field = optional("src.core.game3.field")
+    if res and Field and type(Field.executeFieldMove) == "function" then Field.executeFieldMove(res) end
+  end
+  V.flightArm = Arm
+
+  -- nothing lands while airborne, nobody is talked to from the sky, and no
+  -- trainer's eyes reach up
+  if F then
+    local TrainerSight = optional("src.core.game3.trainer_sight")
+    if TrainerSight and type(TrainerSight.check) == "function" and not TrainerSight.freeRoamFlightHook then
+      local innerSight = TrainerSight.check
+      TrainerSight.check = function(...)
+        if F.aloft() then return false end
+        return innerSight(...)
+      end
+      TrainerSight.freeRoamFlightHook = true
+    end
+    local Field = optional("src.core.game3.field")
+    if Field and type(Field.interact) == "function" and not Field.freeRoamFlightHook then
+      local innerTalk = Field.interact
+      Field.interact = function(...)
+        if F.aloft() then return nil end
+        return innerTalk(...)
+      end
+      Field.freeRoamFlightHook = true
+    end
+    -- the SELECT item (the bicycle) waits until the player lands
+    local Game3 = package.loaded["src.core.Game3"]   -- the running game (never loaded from here)
+    if type(Game3) == "table" and type(Game3._handleRegisteredItem) == "function" and not Game3.freeRoamFlightHook then
+      local innerSelect = Game3._handleRegisteredItem
+      Game3._handleRegisteredItem = function(self, ...)
+        if F.aloft() then return end
+        return innerSelect(self, ...)
+      end
+      Game3.freeRoamFlightHook = true
+    end
+  end
+
+  -- the ride: drawn in the player's own sprite draw (inside the hold below,
+  -- so the smooth scroll holds the whole ride still with the player)
+  local function rideWrap(owner, key, flag, playerArgs)
+    if not (F and owner and type(owner[key]) == "function") or owner[flag] then return end
+    local base = owner[key]
+    local rArgs = { n = 0 }
+    local rPx, rPy = 0, 0
+    local function rider(dx, dy)
+      local a = rArgs
+      local ox, oy = a[playerArgs], a[playerArgs + 1]
+      a[playerArgs], a[playerArgs + 1] = rPx + dx, rPy + dy
+      local ok, r1, r2 = pcall(base, unpack(a, 1, a.n))
+      a[playerArgs], a[playerArgs + 1] = ox, oy
+      if not ok then error(r1, 0) end
+      return r1, r2
+    end
+    owner[key] = function(...)
+      if not F.visible() then return base(...) end
+      local px, py = select(playerArgs, ...)
+      if not (tonumber(px) and tonumber(py)) then return base(...) end
+      local xo, yo = Player.spriteXOffset or 0, Player.spriteYOffset or 0
+      if not ((px == Player.px or px == Player.px + xo) and (py == Player.py or py == Player.py + yo)) then
+        return base(...)
+      end
+      C.packInto(rArgs, ...)
+      rPx, rPy = px, py
+      local camX = tonumber(rArgs[playerArgs + 2]) or 0
+      local camY = tonumber(rArgs[playerArgs + 3]) or 0
+      local ok, r1, r2 = pcall(F.drawRide, px, py, camX, camY, rider)
+      if not ok then
+        V.warnOnce("gen3.ride_draw", r1)
+        return base(...)
+      end
+      return r1, r2
+    end
+    owner[flag] = true
+  end
+
   -- ---- the seams -----------------------------------------------------------
 
   local untamedTick = nil     -- finds and follows Untamed Advanced's actor
@@ -646,6 +1184,24 @@ function M.install()
     V.followPace = nil         -- (the same, for the free follower)
     if untamedTick then V.try("follow.untamed_advanced_find", untamedTick) end
     pendingHeading = nil
+    liveGame = game
+    if F then
+      V.try("gen3.flight_frame", F.frame)
+      if F.airborne() then
+        -- every native gate runs with the d-pad blanked; once native reaches
+        -- the pad read (no menu, script, warp or message) the frame is ours
+        if not input or type(input.isDown) ~= "function" then
+          return innerUpdate(game, input)
+        end
+        local polled = false
+        local result = innerUpdate(game, blankDirs(input, function() polled = true end))
+        if polled and not Player.moving then
+          local ok, err = pcall(F.tick, input)
+          if not ok then V.warn("gen3.flight", err); F.abort("failed") end
+        end
+        return result
+      end
+    end
     if not enabled() or not input or type(input.isDown) ~= "function" then
       if body and not enabled() then dropBody(true) end
       return innerUpdate(game, input)
@@ -733,6 +1289,10 @@ function M.install()
   end
 
   local OwSprites = optional("src.core.game3.ow_sprites")
+  local SpriteRenderer = optional("src.render.SpriteRenderer")
+  -- FLIGHT's ride first, so the holds below take the whole ride with them
+  rideWrap(OwSprites, "draw", "freeRoamRideHook", 2)
+  rideWrap(SpriteRenderer, "draw", "freeRoamRideHook", 2)
   if OwSprites and type(OwSprites.draw) == "function" and not OwSprites.freeRoamDrawHook then
     local innerOw = OwSprites.draw
     -- the held draw: one function and argument table for the session,
@@ -753,7 +1313,6 @@ function M.install()
   -- GBA overworld sprites are not ready: the player must be held still on
   -- either path, or the whole frame (player included) slides by the
   -- sub-pixel and the world appears to jitter around a wobbling player
-  local SpriteRenderer = optional("src.render.SpriteRenderer")
   if SpriteRenderer and type(SpriteRenderer.draw) == "function"
      and not SpriteRenderer.freeRoamDrawHook then
     local innerSr = SpriteRenderer.draw
@@ -838,6 +1397,27 @@ function M.install()
     else
       V.warn("follow untamed advanced", tick)
     end
+  end
+
+  -- FLIGHT: the follower waits out the flight (its update paused, its actor
+  -- out of the field's draw) and is made again beside the player on
+  -- touchdown. Outermost, so the FREE and GRID followers both wait.
+  if F and GenFollower and not GenFollower.freeRoamFlightHook then
+    if type(GenFollower.update) == "function" then
+      local waitUpdate = GenFollower.update
+      GenFollower.update = function(...)
+        if F.aloft() then return end
+        return waitUpdate(...)
+      end
+    end
+    if type(GenFollower.actor) == "function" then
+      local seenActor = GenFollower.actor
+      GenFollower.actor = function(...)
+        if F.aloft() then return nil end
+        return seenActor(...)
+      end
+    end
+    GenFollower.freeRoamFlightHook = true
   end
 
   M.active = function() return enabled() end

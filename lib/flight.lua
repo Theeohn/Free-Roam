@@ -1,0 +1,1164 @@
+-- FREE ROAM / flight: FLIGHT, free flying off the grid (1.0.0).
+--
+-- With the FLIGHT option on, choosing FLY from the party menu asks FLIGHT or
+-- MAP. MAP is the game's own FLY (the town map). FLIGHT: the player climbs
+-- onto the Pokemon it was chosen for and flies over the overworld in any
+-- direction -- a full 360 on a stick, true
+-- 45-degree diagonals on the d-pad, keys and WASD, under the same STICK 360 /
+-- KEY DIAGONALS / TOUCHPAD options the walk uses. Choosing FLY again while
+-- airborne opens the game's own town map, so fast travel is never lost.
+--
+--   B            land: straight down, where the ground below can be walked
+--                on, or onto a roof or a rock in the water (a perch);
+--                anywhere else the ride dips and rises again
+--   A (held)     a burst of speed
+--   START        the menu, as on foot (saving waits until you land)
+--
+-- What can be landed on is what can be walked on, judged by the tile's own
+-- properties (its collision / behaviour data, never a list of places), so a
+-- mod's new map works with no extra support: no water, wall, tree, ledge,
+-- door, warp tile or person, no ice, current or whirlpool. With GameShark's
+-- WALL WALK cheat on, anywhere on the map.
+--
+-- Perches: a whole roof cell, or a whole cell of rock standing in the water,
+-- can be landed on too (each arm's perchKind says which cells are; never a
+-- part-cell). On a perch the player walks only onto cells of the same kind,
+-- so a roof's edges hold them; FLY takes off again. Nothing on the ground
+-- reaches a perched player (as in the air), the follower waits hidden, and
+-- a save made there records the nearest ground instead, so the save is
+-- always one the game itself (or the game with this mod removed) can load.
+--
+-- Nothing else about the world moves: the grid is still the game. While
+-- airborne no step lands (no grass, warp, door, script, trainer or wild
+-- battle -- the engine's, or a follower mod's touch battles), map edges are
+-- crossed through the engine's own connection code, the camera and the view
+-- are the engine's, and the moment anything else takes the player (the
+-- game's own Fly, a warp, a blackout) the flight simply ends.
+--
+-- This module is generation-neutral. Each arm (lib/gen1, lib/gen2, lib/gen3)
+-- hands it an adapter -- V.flightArm -- for the things only that engine
+-- knows: the live player, its map's bounds and cells, crossing an edge,
+-- closing its menus and drawing. Every entry point is pcall-guarded; a
+-- failure ends the flight on the spot and leaves the walk untouched.
+
+local V = ...
+local C = V.core
+local Mount = V.require("mount")
+
+local F = {}
+F.Mount = Mount
+
+local floor, max, min, sqrt, abs = math.floor, math.max, math.min, math.sqrt, math.abs
+
+local CELL = 16
+F.CRUISE = 28             -- px the mount flies above the ground (a tile higher than 12)
+F.RISE_FRAMES = 20        -- takeoff and touchdown, frames
+F.PACE = 2                -- px per frame: the bicycle's 8 frames a cell
+F.BOOST = 1.75            -- A held
+F.BOB = 1                 -- px the ride rises on the wing beat (art whose body holds still)
+F.SHIFT_MAX = 3           -- px: a body shift between wing frames larger than this is a wing, not the body
+F.DIP_FRAMES = 18         -- B where no landing is allowed: down and back up
+F.DIP_DEPTH = 6           -- px of that dip
+
+local r2 = Mount.r2
+
+-- ------- state --------------------------------------------------------------
+
+local S = {
+  phase = "idle",   -- idle | rise | air | descend
+  perch = nil,      -- on a roof / rock: { kind = "roof" | "rock", mapKey }
+  t = 0,            -- 0 on the ground .. 1 at cruise
+  clock = 0,
+  mon = nil, species = nil, art = nil, artIndex = nil,
+  x = nil, z = nil, -- the body: the player's centre, world px of this map
+  facing = "down",
+  target = nil,     -- { x, z, cx, cy } the spot a descent glides to
+  mapKey = nil,
+  game = nil,
+}
+F.state = S
+
+function F.enabled() return V.option("flight", false) == true end
+function F.airborne() return S.phase ~= "idle" end
+function F.perched() return S.perch ~= nil end
+-- in the air or on a perch: out of the ground's reach either way
+function F.aloft() return S.phase ~= "idle" or S.perch ~= nil end
+function F.visible() return S.phase ~= "idle" end
+function F.phase() return S.phase end
+
+V.airborne = F.airborne
+V.aloft = F.aloft
+
+local function arm() return V.flightArm end
+
+local function emit(name, payload)
+  local mod = V.mod
+  local ev = mod and mod.events
+  if type(ev) == "table" and type(ev.emit) == "function" then
+    pcall(ev.emit, ev, "mod." .. tostring(mod.id or "Free-Roam") .. "." .. name, payload)
+  end
+end
+
+-- ------- the altitude, the bob and the mount's grow -------------------------
+
+local function ease(t)
+  t = max(0, min(1, t))
+  return t * t * (3 - 2 * t)
+end
+
+-- The art's own body shift between its two wing frames, for the heading
+-- being flown: px its body sits LOWER on the second frame (most overworld
+-- art draws its second walk frame a pixel or two down), measured from the
+-- art itself (drawRide), or nil when not measured.
+local function bodyShift()
+  local geo = S.geo and S.geo[S.facing]
+  return geo and geo.shift or nil
+end
+
+-- the ride's own bob this frame: the second wing frame lifts the whole ride a
+-- pixel -- unless the art already moves its body on that frame, in which case
+-- that movement IS the bob (the rider rides it, see F.riderShift)
+function F.bob()
+  local art = S.art
+  if S.phase ~= "air" or not art or art.beat ~= 1 then return 0 end
+  local d = bodyShift()
+  if d and d ~= 0 then return 0 end
+  return F.BOB
+end
+
+-- px the rider is moved down this frame to stay on the mount's body: the
+-- art's own body shift, on its second wing frame (climbing and landing too:
+-- the wings beat all the way)
+function F.riderShift()
+  local art = S.art
+  if S.phase == "idle" or not art or art.beat ~= 1 then return 0 end
+  return bodyShift() or 0
+end
+
+-- px above the ground the mount's feet are drawn, this frame: whole pixels,
+-- the same number the rider rides on (lib/flight drawRide), so the two
+-- always move together. The bob is the wing beat itself (F.bob; art that
+-- animates itself, PMD, does not bob), and the ride dips when B is pressed
+-- where no landing is allowed.
+function F.altitude()
+  if S.phase == "idle" then return 0 end
+  local a = floor(F.CRUISE * ease(S.t) + 0.5)
+  if S.phase == "air" then
+    a = a + F.bob()
+    if S.dip and S.dip > 0 then
+      local k = (F.DIP_FRAMES - S.dip) / F.DIP_FRAMES
+      a = a - floor(F.DIP_DEPTH * math.sin(math.pi * k) + 0.5)
+    end
+  end
+  return a
+end
+
+-- the mount's size during takeoff and touchdown (it grows out from under the
+-- rider and shrinks back), two-decimal
+function F.growth()
+  if S.phase == "idle" then return 0 end
+  return r2(0.35 + 0.65 * ease(min(1, S.t * 1.6)))
+end
+
+-- ------- the landing rules --------------------------------------------------
+
+-- GameShark's WALL WALK cheat: on, anything on the map can be landed on
+function F.wallWalk()
+  local found = Mount.find("GameShark")
+  local list = found and found.exports.list
+  if type(list) ~= "function" then return false end
+  local ok, rows = pcall(list, S.game)
+  if not ok or type(rows) ~= "table" then return false end
+  for _, row in ipairs(rows) do
+    if type(row) == "table" and row.effect == "walk" then return row.enabled == true end
+  end
+  return false
+end
+
+function F.landable(cx, cy)
+  local A = arm()
+  if not A then return false end
+  local okB, inside = pcall(A.inBounds, cx, cy)
+  if not (okB and inside) then return false end
+  if F.wallWalk() then return true end
+  local ok, yes = pcall(A.landable, cx, cy)
+  return ok and yes == true
+end
+
+-- A perch at (cx, cy): "roof" (a whole roof cell) or "rock" (a whole rock
+-- cell in the water), else nil. The arm reads its tile data (lib/gen*).
+function F.perchKind(cx, cy)
+  local A = arm()
+  if not (A and A.perchKind) then return nil end
+  local okB, inside = pcall(A.inBounds, cx, cy)
+  if not (okB and inside) then return nil end
+  local ok, kind = pcall(A.perchKind, cx, cy)
+  if not ok then
+    V.warnOnce("flight.perch_kind", kind)
+    return nil
+  end
+  if kind == "roof" or kind == "rock" then return kind end
+  return nil
+end
+
+-- Perched: may the player step onto (cx, cy)? Only onto a cell of the same
+-- kind (a roof's edges hold them; a rock is a cell to stand on), or anywhere
+-- with GameShark's WALL WALK on. nil when not perched.
+function F.perchAllows(cx, cy)
+  local P = S.perch
+  if not P then return nil end
+  if F.wallWalk() then return true end
+  return F.perchKind(cx, cy) == P.kind
+end
+
+-- The nearest cell to (x, z) that can be landed on, at most `radius` cells
+-- away, nearest first (ties: the one the body leans toward). Pure apart from
+-- the `can` verdict. Returns cx, cy or nil.
+function F.nearestLanding(x, z, radius, can)
+  local cx0, cy0 = floor(x / CELL), floor(z / CELL)
+  if can(cx0, cy0) then return cx0, cy0 end
+  for r = 1, radius do
+    local best, bestD = nil, math.huge
+    for dy = -r, r do
+      for dx = -r, r do
+        if max(abs(dx), abs(dy)) == r then
+          local cx, cy = cx0 + dx, cy0 + dy
+          local ex, ez = cx * CELL + 8 - x, cy * CELL + 8 - z
+          local d = ex * ex + ez * ez
+          if d < bestD and can(cx, cy) then best, bestD = { cx, cy }, d end
+        end
+      end
+    end
+    if best then return best[1], best[2] end
+  end
+  return nil
+end
+
+-- ------- saving mid-air -------------------------------------------------------
+
+F.SAVE_RADIUS = 24        -- cells searched for ground to record a save on
+
+-- real ground: a cell the game itself lets a player stand on (GameShark's
+-- WALL WALK doesn't count here -- a save must load as normal without it)
+local function realGround(cx, cy)
+  local A = arm()
+  local okB, inside = pcall(A.inBounds, cx, cy)
+  if not (okB and inside) then return false end
+  local ok, yes = pcall(A.landable, cx, cy)
+  return ok and yes == true
+end
+
+-- Put the player on the ground nearest the body for the save's snapshot
+-- (lib/gen* saveAt; put back by restoreAfterSave). False when there is none.
+function F.groundForSave()
+  local A = arm()
+  if not (A and A.saveAt) or not F.aloft() then return false end
+  F.restoreAfterSave()
+  local x, z, facing = S.x, S.z, S.facing
+  if S.phase == "idle" then
+    -- perched: from where the player stands, facing the way they face
+    local okC, px, pz = pcall(A.center)
+    if not (okC and px) then return false end
+    x, z = px, pz
+    local okF, f = pcall(A.facing)
+    if okF and f then facing = f end
+  end
+  local cx, cy = F.nearestLanding(x, z, F.SAVE_RADIUS, realGround)
+  if not cx then return false end
+  local ok, restore = pcall(A.saveAt, cx, cy, facing)
+  if not ok or type(restore) ~= "function" then
+    if not ok then V.warnOnce("flight.save_at", restore) end
+    return false
+  end
+  S.saveRestore = restore
+  return true
+end
+
+function F.restoreAfterSave()
+  local restore = S.saveRestore
+  if not restore then return end
+  S.saveRestore = nil
+  V.try("flight.save_restore", restore)
+end
+
+-- ------- perches: the walk's edges ------------------------------------------------
+
+-- On a perch the player steps only onto cells of the same kind. The engine's
+-- own grid step and the free walk both ask the movement.collision chain (Gen
+-- 1 and Gen 2; Gen 3's arm wraps its Collision.canEnter instead); this link
+-- joins it only while the player is perched, so the walk costs nothing more
+-- the rest of the time.
+local function notPlayer() return false end
+local function perchLink(nxt, allowed, ctx, ...)
+  local r = nxt(allowed, ctx, ...)
+  if S.perch and type(ctx) == "table" then
+    local A = arm()
+    local okP, mine = pcall(A and A.isPlayer or notPlayer, ctx.mover)
+    if okP and mine and tonumber(ctx.toX) and tonumber(ctx.toY) then
+      local ok = F.perchAllows(ctx.toX, ctx.toY) == true
+      if not ok then ctx.reason = "perch" end
+      return ok
+    end
+  end
+  return r
+end
+local unhookPerch = nil     -- the chain's remover while the link is in
+local function hookPerch()
+  if unhookPerch ~= nil then return end
+  local mod = V.mod
+  local hooks = mod and mod.hooks
+  if not (hooks and type(hooks.wrap) == "function") then return end
+  local ok, remover = pcall(hooks.wrap, hooks, "movement.collision", perchLink, 100)
+  if not ok then V.warnOnce("flight.perch_hook", remover) end
+  unhookPerch = (ok and type(remover) == "function") and remover or false
+end
+local function unhookPerchLink()
+  local remover = unhookPerch
+  unhookPerch = nil
+  if type(remover) == "function" then V.try("flight.perch_unhook", remover) end
+end
+F._perchLink = perchLink
+
+-- ------- takeoff --------------------------------------------------------------
+
+local function resolveArt()
+  local art, i = Mount.resolve(V.generation or 1, S.game, S.mon, nil)
+  S.art, S.artIndex = art, i
+  S.geo = {}
+end
+
+-- the flight begins (menus closed by the caller): the body is where the
+-- player stands now
+function F.begin(game, mon)
+  local A = arm()
+  if not A then return false end
+  S.game, S.mon = game, mon
+  S.species = type(mon) == "table" and mon.species or nil
+  local px, pz = A.center()
+  if not px then return false end
+  S.x, S.z = px, pz
+  if S.perch then
+    S.perch = nil   -- (taking off from a roof or a rock)
+    unhookPerchLink()
+  end
+  S.phase, S.t, S.clock = "rise", 0, 0
+  S.target = nil
+  S.facing = A.facing() or "down"
+  S.mapKey = A.mapKey()
+  resolveArt()
+  -- (a follower mod's touch battles wait from the very first frame)
+  V.try("flight.veto", F.vetoTouchBattles, true)
+  V.try("flight.prepare", A.prepare)
+  V.try("flight.followers_hide", F.hideFollowers)
+  V.try("flight.sound_takeoff", A.takeoffSound, S.mon)
+  emit("flight_takeoff", { species = S.species, level = type(mon) == "table" and mon.level or nil,
+    art = S.art and S.art.source or nil })
+  return true
+end
+
+-- ------- ending ----------------------------------------------------------------
+
+local function finish(reason, landed, perch)
+  local A = arm()
+  local wasAir = S.phase ~= "idle"
+  S.phase, S.t, S.target = "idle", 0, nil
+  if perch then
+    -- on a roof or a rock: the follower keeps waiting (out of sight), and
+    -- the arm's draw for the air (Gen 3: over roofs) stays until it ends
+    S.perch = { kind = perch, mapKey = A and A.mapKey() or S.mapKey }
+    hookPerch()
+  else
+    if A then V.try("flight.restore", A.restore, landed) end
+    if A and landed then V.try("flight.followers_place", A.placeFollowers) end
+    V.try("flight.followers_show", F.showFollowers)
+  end
+  if wasAir then
+    local cx, cy
+    if A then
+      local okC, a, b = pcall(A.cell)
+      if okC then cx, cy = a, b end
+    end
+    emit("flight_landed", { reason = reason, x = cx, y = cy, species = S.species, perch = perch })
+  end
+  S.mon, S.art, S.artIndex = nil, nil, nil
+end
+
+
+-- Off the perch: walked off it (WALL WALK), carried off it (the game's own
+-- Fly, a warp, a script), or a game loaded. The follower comes back; it is
+-- set down beside the player only where they now stand on the same map.
+function F.endPerch(reason)
+  if not S.perch then return end
+  local A = arm()
+  local sameMap = A ~= nil and A.mapKey() == S.perch.mapKey
+  S.perch = nil
+  unhookPerchLink()
+  if A then V.try("flight.restore", A.restore, true) end
+  if A and sameMap and reason == "walked" then V.try("flight.followers_place", A.placeFollowers) end
+  V.try("flight.followers_show", F.showFollowers)
+  emit("flight_perch_left", { reason = reason })
+end
+
+-- the flight ends where it is, at once (the game's own Fly, a warp, a
+-- blackout, a failure, the option switched off)
+function F.abort(reason)
+  if S.phase == "idle" then return end
+  finish(reason or "ended", false)
+end
+
+-- touchdown on the cell the body stands in (a perch: on its roof or rock)
+local function touchdown()
+  local A = arm()
+  local cx, cy = floor(S.x / CELL), floor(S.z / CELL)
+  local perch = S.target and S.target.perch or nil
+  if A then V.try("flight.land", A.land, cx, cy, S.facing) end
+  if perch then finish("perched", true, perch) else finish("landed", true) end
+end
+
+-- ------- movement ---------------------------------------------------------------
+
+local headingOpts = {}
+local function heading(input)
+  headingOpts.analog = V.option("analog", true) ~= false
+  headingOpts.diagonals = V.option("diagonals", true) ~= false
+  headingOpts.facing = S.facing
+  return C.heading(input, headingOpts)
+end
+
+local function isDown(input, key)
+  return input and type(input.isDown) == "function" and input:isDown(key) == true
+end
+local function pressed(input, key)
+  return input and type(input.wasPressed) == "function" and input:wasPressed(key) == true
+end
+
+-- one axis of motion: stays on the map, or crosses its edge through the
+-- engine. Returns "crossed" when the engine moved the player to a new map.
+local function axis(A, horizontal, v)
+  if v == 0 then return nil end
+  local x, z = S.x, S.z
+  local nx, nz = x, z
+  if horizontal then nx = x + v else nz = z + v end
+  local cx, cy = floor(nx / CELL), floor(nz / CELL)
+  local inside = A.inBounds(cx, cy)
+  if inside then
+    S.x, S.z = nx, nz
+    return nil
+  end
+  local ccx0, ccy0 = floor(x / CELL), floor(z / CELL)
+  if not A.inBounds(ccx0, ccy0) then
+    -- parked just past an edge by a crossing (Gen 2 / Gen 3 park the player
+    -- one cell outside the new map): free within that cell, and on into the
+    -- map, but never back out through another edge of the NEW map
+    if cx == ccx0 and cy == ccy0 then S.x, S.z = nx, nz end
+    return nil
+  end
+  local dir
+  if horizontal then dir = v > 0 and "right" or "left" else dir = v > 0 and "down" or "up" end
+  -- the offset within the current cell rides across the seam
+  local ox = x - (floor(x / CELL) * CELL + 8)
+  local oz = z - (floor(z / CELL) * CELL + 8)
+  local okX, crossed = pcall(A.cross, dir)
+  if okX and crossed then
+    local bx, bz = A.center()
+    if bx then
+      local ccx, ccy = floor(bx / CELL), floor(bz / CELL)
+      S.x, S.z = ccx * CELL + 8 + ox, ccy * CELL + 8 + oz
+    end
+    S.mapKey = A.mapKey()
+    V.seamSerial = (V.seamSerial or 0) + 1
+    -- the follower the new map makes is hidden before the next draw
+    V.try("flight.followers_hide", F.hideFollowers)
+    return "crossed"
+  end
+  if not okX then V.warnOnce("flight.cross", crossed) end
+  -- no connection that way: the map's edge holds the body
+  if horizontal then
+    local ccx = floor(x / CELL)
+    S.x = v > 0 and ((ccx + 1) * CELL - C.EPS) or (ccx * CELL + C.EPS)
+  else
+    local ccy = floor(z / CELL)
+    S.z = v > 0 and ((ccy + 1) * CELL - C.EPS) or (ccy * CELL + C.EPS)
+  end
+  return nil
+end
+
+local function moveBody(A, hx, hz, pace)
+  if axis(A, true, hx * pace) == "crossed" then return end
+  axis(A, false, hz * pace)
+end
+
+-- B: straight down onto the cell below, if a player could stand there or
+-- it is a perch (a whole roof or rock cell); otherwise the ride dips and
+-- comes back up, and the flight goes on
+local function startDescent()
+  local cx, cy = floor(S.x / CELL), floor(S.z / CELL)
+  local perch = nil
+  if not F.landable(cx, cy) then
+    perch = F.perchKind(cx, cy)
+    if not perch then
+      if not (S.dip and S.dip > 0) then S.dip = F.DIP_FRAMES end
+      return false
+    end
+  end
+  S.target = { x = cx * CELL + 8, z = cy * CELL + 8, cx = cx, cy = cy, perch = perch }
+  S.phase, S.dip = "descend", nil
+  return true
+end
+
+-- one airborne frame, with the world idle (the arm calls this only then)
+function F.tick(input)
+  local A = arm()
+  if not A or S.phase == "idle" then return end
+  S.clock = S.clock + 1
+  if S.art then V.try("flight.art_tick", S.art.tick, S.art, S.clock) end
+
+  -- something else took the player: the game's own Fly, a warp
+  if A.departing() then F.abort("fly"); return end
+  if A.mapKey() ~= S.mapKey then F.abort("warp"); return end
+  -- an engine seam step still running (Gen 1): the engine owns the player
+  if A.busyStep() then S.wasBusy = true; return end
+
+  -- adopt the position something else wrote: where a seam step landed, or
+  -- a script's nudge
+  local bx, bz = A.center()
+  if bx and (S.wasBusy or abs(bx - S.x) > CELL * 3 or abs(bz - S.z) > CELL * 3) then
+    S.x, S.z = bx, bz
+  end
+  S.wasBusy = false
+
+  if pressed(input, "start") and A.openMenu then
+    V.try("flight.menu", A.openMenu)
+    return
+  end
+
+  if S.dip and S.dip > 0 then S.dip = S.dip - 1 end
+  if S.phase == "rise" then
+    S.t = min(1, S.t + 1 / F.RISE_FRAMES)
+    if S.t >= 1 then S.phase = "air" end
+  elseif S.phase == "air" then
+    if pressed(input, "b") then
+      startDescent()
+    else
+      local hx, hz = heading(input)
+      if hx and (hx ~= 0 or hz ~= 0) then
+        S.facing = C.quantise(hx, hz, S.facing, C.TIE)
+        local pace = F.PACE * (isDown(input, "a") and F.BOOST or 1)
+        moveBody(A, hx, hz, r2(pace))
+      end
+    end
+  end
+
+  if S.phase == "descend" then
+    local tg = S.target
+    local dx, dz = tg.x - S.x, tg.z - S.z
+    local d = sqrt(dx * dx + dz * dz)
+    local pace = F.PACE
+    if d > pace then
+      S.x, S.z = S.x + dx / d * pace, S.z + dz / d * pace
+      S.facing = C.quantise(dx, dz, S.facing, C.TIE)
+    else
+      S.x, S.z = tg.x, tg.z
+      S.t = max(0, S.t - 1 / F.RISE_FRAMES)
+    end
+    -- a change of heart: a direction pressed before touchdown lifts off again
+    local hx = heading(input)
+    if hx and S.t > 0.5 and d <= pace then
+      S.phase, S.t, S.target = "air", 1, nil
+    end
+  end
+
+  -- a crossing this frame handed the player to an engine seam step
+  if A.busyStep() then S.wasBusy = true; return end
+  A.write(S.x, S.z, S.facing)
+  if S.phase == "descend" and S.t <= 0 then
+    -- the spot may have changed on the way down (someone walked onto it):
+    -- checked again at touchdown, and if it can't be landed on any more the
+    -- ride climbs back up instead
+    local tg = S.target
+    local still = F.landable(tg.cx, tg.cy) or (tg.perch ~= nil and F.perchKind(tg.cx, tg.cy) == tg.perch)
+    if still then
+      touchdown()
+    else
+      S.phase, S.target = "rise", nil
+    end
+  end
+end
+
+-- ------- the ride: shadow, mount, rider ---------------------------------------
+
+-- The art failed mid-draw: the next source carries on for the rest of the flight.
+local function artFailed(err)
+  V.warnOnce("flight.art." .. tostring(S.art and S.art.source), err)
+  local art, i = Mount.resolve(V.generation or 1, S.game, S.mon, S.artIndex)
+  S.art, S.artIndex = art, i
+  S.geo = {}
+end
+
+local function drawShadow(lx, ly, width)
+  local G = love.graphics
+  local r, g, b, a = G.getColor()
+  G.setColor(0, 0, 0, 0.28)
+  G.ellipse("fill", lx + CELL / 2, ly + CELL - 2, max(4, floor(width / 2 + 0.5)), 3)
+  G.setColor(r, g, b, a)
+end
+
+-- everything below local row `clipY` is cut from what `fn` draws
+local function withClip(clipY, fn, ...)
+  local G = love.graphics
+  if not (G.transformPoint and G.getScissor and G.intersectScissor) then return fn(...) end
+  local _, sy = G.transformPoint(0, clipY)
+  local sx0, sy0, sw, sh = G.getScissor()
+  G.intersectScissor(0, 0, 32768, max(0, floor(sy + 0.5)))
+  local ok, a, b = pcall(fn, ...)
+  if sx0 then G.setScissor(sx0, sy0, sw, sh) else G.setScissor() end
+  if not ok then error(a, 0) end
+  return a, b
+end
+
+-- ------- the art's own body shift between its wing frames ----------------------
+--
+-- Some overworld art draws its second walk / wing frame with the whole body
+-- a pixel or two lower (a hop in its walk). Lifting the ride on that frame
+-- while the body inside the art drops would move the rider against the
+-- mount -- a jitter. So the art is measured once per heading: both wing
+-- frames are drawn into a small canvas, and the vertical shift that best
+-- lays the first frame over the second (the most opaque pixels in common:
+-- the body is most of the art, so flapping wings barely count) is the
+-- body's shift. The rider follows that shift exactly, and the ride adds its
+-- own pixel of bob only for art whose body holds still. Art that can't be
+-- measured (no canvas) keeps the plain bob, mount and rider together.
+
+-- opaque pixels of an ImageData-like `data` (getDimensions, getPixel) as a
+-- set of row strings, and the opaque box: rows[y] = { [x] = true }
+local function opaqueRows(data)
+  local w, h = data:getDimensions()
+  local rows, y0, y1 = {}, nil, nil
+  -- the raw RGBA8 bytes when the data hands them over (one string read, not
+  -- a call per pixel); getPixel otherwise
+  local bytes = nil
+  if type(data.getString) == "function" and (type(data.getFormat) ~= "function" or data:getFormat() == "rgba8") then
+    local okS, str = pcall(data.getString, data)
+    if okS and type(str) == "string" and #str >= w * h * 4 then bytes = str end
+  end
+  local byte = string.byte
+  for y = 0, h - 1 do
+    local row = nil
+    for x = 0, w - 1 do
+      local a
+      if bytes then
+        a = byte(bytes, (y * w + x) * 4 + 4)
+      else
+        a = select(4, data:getPixel(x, y))
+      end
+      if a > 0 then
+        row = row or {}
+        row[x] = true
+      end
+    end
+    if row then
+      rows[y] = row
+      y0 = y0 or y
+      y1 = y
+    end
+  end
+  return rows, y0, y1
+end
+
+-- the body's shift from frame `a` to frame `b` (ImageData-like, same size):
+-- the vertical offset in -SHIFT_MAX..SHIFT_MAX laying the most of a's
+-- opaque pixels on b's (positive: b's body is lower). Ties, and any gain of
+-- under 4% over no shift at all, count as no shift. nil when either is empty.
+function F.frameShift(a, b)
+  local ra, a0, a1 = opaqueRows(a)
+  local rb = opaqueRows(b)
+  if not a0 or not next(rb) then return nil end
+  local scores = {}
+  for dy = -F.SHIFT_MAX, F.SHIFT_MAX do
+    local n = 0
+    for y = a0, a1 do
+      local rowA, rowB = ra[y], rb[y + dy]
+      if rowA and rowB then
+        for x in pairs(rowA) do if rowB[x] then n = n + 1 end end
+      end
+    end
+    scores[dy] = n
+  end
+  local best, bestN = 0, scores[0]
+  for d = 1, F.SHIFT_MAX do
+    for _, dy in ipairs({ d, -d }) do
+      if scores[dy] > bestN then best, bestN = dy, scores[dy] end
+    end
+  end
+  if bestN <= scores[0] * 1.04 then return 0 end
+  return best
+end
+
+local shiftCanvas = nil
+local SHIFT_W, SHIFT_H = 128, 128
+
+-- both wing frames of `art` facing `facing`, drawn off screen; the body's
+-- drop on the second frame in whole px, or nil when it can't be measured
+function F.measureShift(art, facing)
+  local G = love and love.graphics
+  if not (art and art.beat ~= nil and G and G.newCanvas and G.setCanvas and G.push and G.pop
+          and G.origin and G.clear) then
+    return nil
+  end
+  if not shiftCanvas then
+    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H)
+    if not okC or not c then return nil end
+    shiftCanvas = c
+  end
+  local frames = {}
+  local okAll = true
+  for b = 0, 1 do
+    V.try("flight.shift_tick", art.tick, art, b == 0 and 0 or math.ceil(Mount.FLAP_TICKS))
+    G.push("all")
+    local okD = pcall(function()
+      G.setCanvas(shiftCanvas)
+      G.origin()
+      -- a clean slate: whatever the draw around it had on (a scissor, a
+      -- stencil test, a shader, a blend) is put back by the pop below
+      if G.setScissor then G.setScissor() end
+      if G.setStencilTest then G.setStencilTest() end
+      if G.setShader then G.setShader() end
+      if G.setBlendMode then G.setBlendMode("alpha") end
+      G.clear(0, 0, 0, 0)
+      G.setColor(1, 1, 1, 1)
+      -- the art's tile, low and centred: room above for tall art
+      art:draw(SHIFT_W / 2 - CELL / 2, SHIFT_H - CELL * 2, 0, 0, facing)
+    end)
+    G.setCanvas()
+    G.pop()
+    if not okD then okAll = false break end
+    local okI, data = pcall(shiftCanvas.newImageData, shiftCanvas)
+    if not okI or not data then okAll = false break end
+    frames[b] = data
+  end
+  V.try("flight.shift_tick", art.tick, art, S.clock)
+  local d = nil
+  if okAll and frames[0] and frames[1] then
+    local okS, shift = pcall(F.frameShift, frames[0], frames[1])
+    if okS then d = shift end
+  end
+  for b = 0, 1 do
+    local data = frames[b]
+    if data and type(data.release) == "function" then pcall(data.release, data) end
+  end
+  return d
+end
+
+-- the mount, grown by `s` about its feet (fx, fy), A px above its tile
+local function drawMount(G, art, px, py, camX, camY, fx, fy, A, s, facing)
+  G.translate(fx, fy)
+  G.scale(s, s)
+  G.translate(-fx, -fy)
+  local r, g, b, a = G.getColor()
+  G.setColor(1, 1, 1, 1)
+  art:draw(px, py - A, camX, camY, facing)
+  G.setColor(r, g, b, a)
+end
+
+-- The ride, drawn where the player is drawn. `px, py` is the player's ground
+-- tile (its whole-pixel top-left, world px); `camX, camY` what the sprite
+-- draw subtracts to reach the current coordinates; `drawRider(dx, dy)` draws
+-- the player's own sprite (the engine's, or any player mod's) moved by
+-- (dx, dy). Returns what drawRider returned.
+function F.drawRide(px, py, camX, camY, drawRider)
+  local G = love and love.graphics
+  if not G or S.phase == "idle" then return drawRider(0, 0) end
+  local lx, ly = floor(px - camX), floor(py - camY)
+  local A = F.altitude()
+  local s = F.growth()
+  local facing = S.facing
+  local art = S.art
+  local h, seatX, seatY = CELL, nil, nil
+  if art then
+    -- measured once per heading: a seat that never moves against the mount
+    S.geo = S.geo or {}
+    local geo = S.geo[facing]
+    if not geo then
+      geo = { h = CELL }
+      local okH, hh = pcall(art.height, art, facing)
+      if okH and tonumber(hh) then geo.h = hh end
+      local okS, sx, sy = pcall(art.seat, art, facing)
+      if okS and tonumber(sx) and tonumber(sy) then geo.seatX, geo.seatY = sx, sy end
+      local okM, d = pcall(F.measureShift, art, facing)
+      if okM then geo.shift = d else V.warnOnce("flight.shift", d) end
+      S.geo[facing] = geo
+    end
+    h, seatX, seatY = geo.h, geo.seatX, geo.seatY
+  end
+  drawShadow(lx, ly, min(28, max(10, h * 0.8)) * max(0.5, s))
+  if art then
+    -- the mount on its tile A px up, grown about its feet
+    G.push()
+    local ok, err = pcall(drawMount, G, art, px, py, camX, camY, lx + CELL / 2, ly + CELL - A, A, s, facing)
+    G.pop()
+    if not ok then artFailed(err) end
+  end
+  -- the rider: seated on its back, its lowest rows sunk into it
+  local shiftX, seatH = Mount.seatOf(h, seatX, seatY, s)
+  local sink = floor(Mount.SINK * s + 0.5)
+  -- A whole, plus a whole seat offset: every pixel the mount moves, the
+  -- rider moves too -- and with the body inside the art when its second
+  -- wing frame sits lower (F.riderShift)
+  local lift = max(0, A + floor(seatH + 0.5) - sink - F.riderShift())
+  local clipY = ly + CELL - lift - sink
+  if sink <= 0 then return drawRider(shiftX, -lift) end
+  return withClip(clipY, drawRider, shiftX, -lift)
+end
+
+-- ------- followers: out of sight while airborne --------------------------------
+
+local hiddenNpcs = setmetatable({}, { __mode = "k" })
+
+-- an npc's draw, skipped while airborne (wrapped once per instance)
+function F.hideNpc(npc)
+  if type(npc) ~= "table" or rawget(npc, "_frFlightHide") then return end
+  local base = npc.draw
+  if type(base) ~= "function" then return end
+  rawset(npc, "draw", function(self, ...)
+    if (S.phase ~= "idle" or S.perch ~= nil) and hiddenNpcs[self] then return end
+    return base(self, ...)
+  end)
+  rawset(npc, "_frFlightHide", true)
+end
+
+function F.hideFollowers()
+  local A = arm()
+  if not (A and A.followers) then return end
+  for _, npc in ipairs(A.followers() or {}) do
+    hiddenNpcs[npc] = true
+    F.hideNpc(npc)
+  end
+end
+
+-- the same, every frame: a follower the engine (or a follower mod) makes
+-- anew -- at a map seam, a fade-in -- is hidden before it is ever drawn.
+-- The arms also stop any follower npc's class draw while aloft
+-- (F.isFollowerHidden), so not even the frame it is made on shows it.
+function F.keepHidden()
+  if S.phase == "idle" and not S.perch then return end
+  V.try("flight.followers_hide", F.hideFollowers)
+end
+
+-- is `npc` a follower the flight is keeping out of sight right now?
+function F.isFollowerHidden(npc)
+  if S.phase == "idle" and not S.perch then return false end
+  return type(npc) == "table" and hiddenNpcs[npc] == true
+end
+
+function F.showFollowers()
+  for npc in pairs(hiddenNpcs) do hiddenNpcs[npc] = nil end
+end
+
+-- ------- the party menu ----------------------------------------------------------
+
+-- FLY's row (the game's own, or one a mod added without the move) taken over
+-- while FLIGHT is on and the player is not in the air. Field moves are set
+-- aside where they make no sense:
+--   in the air, or on a roof or a rock: every field move but FLY (in the
+--     air, the game's own town map) and the game's own SOFTBOILED / MILK
+--     DRINK -- no SURF, CUT or STRENGTH from the sky, and none a mod added
+--   surfing or diving: only the game's own field-move rows (what the
+--     Pokemon really knows, which the game itself judges), FLY, and SWEET
+--     SCENT (wild Pokemon live in the water too) however it was added; any
+--     other row a mod adds for a move the Pokemon doesn't know (QoL Comp's)
+--     is set aside
+-- This runs whether or not FLIGHT is on (the water rule is the walk's own).
+local HEAL = { SOFTBOILED = true, MILK_DRINK = true }
+local ON_WATER = { SWEET_SCENT = true }   -- kept on the water from any source
+
+local function onWater(A)
+  if not A.onWater then return false end
+  local ok, yes = pcall(A.onWater)
+  return ok and yes == true
+end
+
+local function vanillaRow(A, row)
+  if not A.rowIsVanilla then return false end
+  local ok, yes = pcall(A.rowIsVanilla, row)
+  return ok and yes == true
+end
+
+function F.submenu(game, list, mon, ctx)
+  local A = arm()
+  if type(list) ~= "table" or not A or (ctx and ctx.battle) then return list end
+  local aloft = F.aloft()
+  local flight = F.enabled() or aloft
+  local water = not aloft and onWater(A)
+  if not (flight or water) then return list end
+  local out = {}
+  for _, row in ipairs(list) do
+    local move = type(row) == "table" and A.rowMove(row) or nil
+    if move == nil then
+      out[#out + 1] = row
+    elseif move == "FLY" then
+      if flight and not F.airborne() then
+        out[#out + 1] = A.flyRow(row, function(m, g) return F.select(g or game, m or mon) end)
+      else
+        -- (in the air, FLY stays the game's own: the town map, fast travel)
+        out[#out + 1] = row
+      end
+    elseif aloft then
+      if HEAL[move] and vanillaRow(A, row) then out[#out + 1] = row end
+    elseif water then
+      if vanillaRow(A, row) or ON_WATER[move] then out[#out + 1] = row end
+    else
+      out[#out + 1] = row
+    end
+  end
+  return out
+end
+
+-- the two answers to FLY's prompt
+F.PROMPT = { "FLIGHT", "MAP" }
+
+local function takeOff(game, mon)
+  local A = arm()
+  V.try("flight.close_menus", A.closeMenus, game)
+  local okB, err = pcall(F.begin, game, mon)
+  if not okB then
+    V.warn("flight.begin", err)
+    F.abort("failed")
+  end
+end
+
+local function townMap(game, mon)
+  local A = arm()
+  V.try("flight.map", A.mapFly, game, mon)
+end
+
+-- FLY chosen on the ground: the game's own checks, then the question --
+-- FLIGHT (fly freely) or MAP (the game's own FLY: the town map, and the
+-- Pokemon sweeping the player away). Where the player can't take off
+-- (diving) the game's own FLY runs straight away. Surfing, they take off
+-- from the back of the Pokemon they surf on.
+function F.select(game, mon)
+  local A = arm()
+  if not A then return end
+  local ok, allowed, text, special = pcall(A.gate, game, mon)
+  if not ok then
+    V.warn("flight.gate", allowed)
+    return
+  end
+  if special then
+    -- the game's own FLY has something to do here (Ruby / Sapphire's
+    -- braille puzzle): it runs instead
+    V.try("flight.special", special)
+    return
+  end
+  if not allowed then
+    V.try("flight.refuse", A.refuse, game, text)
+    return
+  end
+  local okC, can = pcall(A.canTakeOff)
+  if okC and can == false then
+    townMap(game, mon)
+    return
+  end
+  local okP, err = pcall(A.prompt, game, F.PROMPT, function(choice)
+    if choice == 1 then
+      takeOff(game, mon)
+    elseif choice == 2 then
+      townMap(game, mon)
+    end
+    -- (B: back where the question was asked)
+  end)
+  if not okP then
+    -- no prompt could open: the free flight, as FLIGHT asks
+    V.warn("flight.prompt", err)
+    takeOff(game, mon)
+  end
+end
+
+-- ------- no saving in the air ------------------------------------------------------
+
+-- is `row` the START menu's SAVE row? (Gold's and the GBA games' rows say
+-- `id = "save"`; Red / Blue / Yellow's is its label, as the game writes it)
+local function saveLabel()
+  local ok, Strings = pcall(require, "src.core.Strings")
+  if ok and (type(Strings) == "function" or (type(Strings) == "table" and getmetatable(Strings))) then
+    local okS, label = pcall(Strings, "SAVE")
+    if okS and type(label) == "string" then return label end
+  end
+  return "SAVE"
+end
+function F.isSaveRow(row)
+  if type(row) ~= "table" then return false end
+  local id = row.id
+  if type(id) == "string" and id:lower() == "save" then return true end
+  if id ~= nil then return false end
+  local label = row.label
+  return type(label) == "string" and (label == "SAVE" or label == saveLabel())
+end
+
+F.LAND_FIRST = "Land first to\nsave the game!"
+
+-- a copy of the START menu's rows whose SAVE only says to land first (the
+-- arm shows it the way its game shows a message)
+function F.landFirstSave(list, game)
+  local A = arm()
+  local out = {}
+  for i, row in ipairs(list) do
+    if F.isSaveRow(row) then
+      local copy = {}
+      for k, v in pairs(row) do copy[k] = v end
+      copy.value = nil
+      copy.onSelect = function(g)
+        local gm = (type(g) == "table" and g) or game
+        if A and A.landFirst then V.try("flight.land_first", A.landFirst, gm, F.LAND_FIRST) end
+      end
+      out[i] = copy
+    else
+      out[i] = row
+    end
+  end
+  return out
+end
+
+-- ------- install ---------------------------------------------------------------
+
+function F.install()
+  local mod = V.mod
+  -- above QoL Comp and every other row-adding mod (they run inside this
+  -- wrap), so FLY rows they add without the move are seen too
+  mod.hooks:wrap("ui.party.submenu", function(nxt, game, items, mon, ctx)
+    local list = nxt(game, items, mon, ctx)
+    local ok, out = pcall(F.submenu, game, list, mon, ctx)
+    if ok and type(out) == "table" then return out end
+    if not ok then V.warnOnce("flight.submenu", out) end
+    return list
+  end, 100)
+
+  -- No saving in the air: the START menu's SAVE says "Land first to save
+  -- the game!" while flying (every generation's menu runs this hook as it
+  -- opens), and any other save (a mod's autosave) is refused until the
+  -- player lands. On a
+  -- roof or a rock a save records the player standing on the nearest real
+  -- ground instead, so a loaded game never starts on a roof or at sea --
+  -- with or without Free Roam installed.
+  mod.hooks:wrap("ui.start_menu.items", function(nxt, game, items, ...)
+    local list = nxt(game, items, ...)
+    if not F.airborne() or type(list) ~= "table" then return list end
+    local ok, out = pcall(F.landFirstSave, list, game)
+    if ok and type(out) == "table" then return out end
+    if not ok then V.warnOnce("flight.start_menu", out) end
+    return list
+  end, 100)
+  mod.hooks:wrap("save.write", function(nxt, ...)
+    if F.airborne() then return false end
+    if not F.perched() then return nxt(...) end
+    if not F.groundForSave() then return false end
+    local ok, r = pcall(nxt, ...)
+    -- refused further down (or failed): put the player back at once
+    if not ok or r == false then F.restoreAfterSave() end
+    if not ok then error(r, 0) end
+    return r
+  end, 100)
+
+  -- no wild battle from the sky (or a roof)
+  mod.hooks:wrap("encounter.roll", function(nxt, ...)
+    if F.aloft() then return nil end
+    return nxt(...)
+  end, 100)
+
+  -- (on a perch, the movement.collision link: see hookPerch)
+
+  -- the flight ends with anything that takes the player away
+  local events = mod.events
+  if type(events) == "table" and type(events.on) == "function" then
+    -- (a perch ends with them too, but for a battle: that one is fought
+    -- standing where the player is)
+    for _, name in ipairs({ "world.blacked_out", "battle.started", "save.loaded", "save.new_game" }) do
+      pcall(events.on, events, name, function()
+        F.abort(name)
+        if name ~= "battle.started" then F.endPerch(name) end
+      end)
+    end
+    -- the save has its snapshot: back into the air
+    pcall(events.on, events, "save.writing", function() F.restoreAfterSave() end)
+  end
+end
+
+-- Follower mods' touch battles wait until the player lands: Vivid Worlds OG
+-- and Wilds of Hoenn (battleTrigger), Untamed Advanced (Owe.trigger). Checked
+-- each frame until each is found (mods finish loading after this one).
+local vetoed = {}
+local function veto(obj, name)
+  local base = type(obj) == "table" and obj[name]
+  if type(base) ~= "function" or rawget(obj, "_frFlight_" .. name) then return end
+  obj[name] = function(...)
+    if S.phase ~= "idle" or S.perch ~= nil then return nil end
+    return base(...)
+  end
+  rawset(obj, "_frFlight_" .. name, true)
+end
+
+local lookAgain = 0
+function F.vetoTouchBattles(now)
+  if now then lookAgain = 0 end
+  lookAgain = lookAgain - 1
+  if lookAgain > 0 then return end
+  lookAgain = 120
+  for _, id in ipairs({ "vivid_worlds_og", "wilds_of_hoenn" }) do
+    if not vetoed[id] then
+      local found = Mount.find(id)
+      local bt = found and found.exports.battleTrigger
+      if type(bt) == "table" then
+        for _, m in ipairs({ "checkContact", "onPlayerStepped", "onChaserContact", "onPlayerBumped" }) do
+          veto(bt, m)
+        end
+        vetoed[id] = true
+      end
+    end
+  end
+  if not vetoed.untamed_advanced then
+    local found = Mount.find("untamed_advanced")
+    local E = found and found.exports.engine
+    if type(E) == "table" and type(E.Owe) == "table" then
+      veto(E.Owe, "trigger")
+      vetoed.untamed_advanced = true
+    end
+  end
+end
+
+-- every frame from the arms' seams, airborne or not
+-- perched: still on a perch cell of the same map? (anything that moved the
+-- player off it -- a warp, the game's own Fly, a script, WALL WALK -- ends it)
+local function perchFrame()
+  local A = arm()
+  if not A then return end
+  local okM, key = pcall(A.mapKey)
+  if okM and key ~= nil and key ~= S.perch.mapKey then F.endPerch("warp") return end
+  local okD, dep = pcall(A.departing)
+  if okD and dep then return end
+  local okB, busy = pcall(A.busyStep)
+  if okB and busy then return end
+  local okC, cx, cy = pcall(A.cell)
+  if okC and cx and not F.perchKind(cx, cy) then F.endPerch("walked") return end
+  F.keepHidden()
+end
+
+function F.frame()
+  V.try("flight.veto", F.vetoTouchBattles)
+  F.restoreAfterSave()
+  if S.perch and S.phase == "idle" then V.try("flight.perch", perchFrame) end
+  -- (switching FLIGHT off mid-air never drops the player: it only stops the
+  -- next takeoff)
+  if S.phase == "idle" then return end
+  -- the game's own Fly departing, or a warp / map load we did not make: the
+  -- flight ends on the spot, every frame (menus and scripts included)
+  local A = arm()
+  if A then
+    local okD, dep = pcall(A.departing)
+    if okD and dep then F.abort("fly") return end
+    local okM, key = pcall(A.mapKey)
+    if okM and key ~= nil and S.mapKey ~= nil and key ~= S.mapKey then F.abort("warp") return end
+  end
+  F.keepHidden()
+end
+
+return F
