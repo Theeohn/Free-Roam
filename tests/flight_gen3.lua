@@ -754,7 +754,11 @@ do
   reply(false)
   reply(true)
   check(#executed == n0 + 1 and executed[#executed].action == "fly" and F.phase() == "idle",
-    "WoobOS: MAP: the game's own FLY")
+    "WoobOS: MAP: the game's own FLY (its region map: WoobOS's 3D map takes it)")
+  local fr = PartyMenu._flyReturn
+  check(type(fr) == "table" and type(fr.party) == "table" and fr.party[fr.slot] == mon,
+    "MAP: B on the fly map goes back to the party menu, on the Pokemon (as the game's own FLY)")
+  PartyMenu._flyReturn = nil
   rows[1].onSelect(mon, game)
   reply(true)
   check(F.phase() == "rise", "WoobOS: FLIGHT takes off")
