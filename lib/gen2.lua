@@ -703,22 +703,16 @@ function M.install()
   local TileAttrs = optional("src.world.gen2.TileAttrs")
   -- ---- roofs (lib/flight perches) --------------------------------------
   --
-  -- A building seen from above is a facade -- its door, windows and wall,
-  -- from the ground up -- with its roof over it. So a roof is found from the
-  -- building itself, from each door (COLL_DOOR): the building is the wall
-  -- run on the door's row whose columns rise to the same top (a neighbour
-  -- of another height is another building), and its roof is the plain rows
-  -- from that top down -- every cell one palette all through, as a roof's
-  -- tiling is -- stopping at the first row with a window, sign or door in
-  -- it (tiles of mixed palettes: the facade). Trees, water, fences on the
-  -- grass (GREEN / WATER palette tiles), warps and ledges are never part of
-  -- a building. Cells all in the tileset's ROOF palette count too (most
-  -- Johto roofs, and doorless houses), but never on a facade (Goldenrod's
-  -- Pokemon Center and Department Store paint parts of theirs in it). Read
-  -- from each map's own tiles, once per map, so a mod's new maps work alike.
+  -- A building seen from above is its wall -- door, windows, signs -- with
+  -- its roof over it (roofsOf below). Trees, water, fences on the grass
+  -- (GREEN / WATER palette tiles), warps and ledges are never part of a
+  -- building. Read from each map's own tiles, once per map, so a mod's new
+  -- maps work alike.
   local PAL_GREEN, PAL_WATER = 3, 4    -- (1-based palette slots, as TileAttrs keeps them)
-  local COLL_DOOR = { [0x71] = true, [0x79] = true }
-  local CLIMB = 12
+  -- (doors, and the warp carpets in a gatehouse's sides: a route's gate has no door)
+  local COLL_DOORS = { [0x71] = true, [0x75] = true, [0x79] = true, [0x7d] = true }
+  local COLL_ENTRY = { [0x70] = true, [0x71] = true, [0x75] = true, [0x76] = true, [0x78] = true,
+                       [0x79] = true, [0x7d] = true, [0x7e] = true }
   local roofCache = setmetatable({}, { __mode = "k" })
   local function cellPalettes(map, cx, cy, out)
     for j = 0, 1 do
@@ -730,6 +724,18 @@ function M.install()
     end
     return out
   end
+  -- Roofs, read from the art: a building is its wall with its roof over it.
+  -- The wall's tiles are learned at the doors (the cells either side of
+  -- each door on its row, and on along that row while they share a tile);
+  -- then up every column, a cell over a wall that isn't wall is roof, and
+  -- the roof goes on up while it keeps sharing a tile with the cell under
+  -- it. So a roof of any colour counts (the Ilex Forest gate's is brown,
+  -- Kanto's grey or red), a building without a door too (its walls are
+  -- the same tiles), and walls, windows, signs, fences, rocks and the next
+  -- building's wall above never do: a fence or rock has no wall under it,
+  -- and a cell of more than one palette (a window, a sign, an edge) breaks
+  -- a roof. Any non-wall cell wholly in the ROOF palette counts as well.
+  -- Worked out once per map and cached.
   local function roofsOf(w, map)
     local hit = roofCache[map]
     if hit then return hit end
@@ -739,20 +745,25 @@ function M.install()
     local def = type(map.def) == "table" and map.def or {}
     local W = tonumber(map.widthCells) or ((tonumber(def.width) or 0) * 2)
     local H = tonumber(map.heightCells) or ((tonumber(def.height) or 0) * 2)
+    roofs.W = W
     local data = w.game and w.game.data
     local roofSlot = (data and tonumber(data.roofSlot)) or 7
     local pals = {}
+    -- per cell: false (not part of a building: walkable, water, a warp or
+    -- door, a ledge, a buoy, grass or water colours) or { tiles, mixed, roofPal }
     local cache = {}
-    -- per cell: 1 building (one palette), 2 building (mixed: a window, a
-    -- sign, a door), 3 ROOF palette all four, false not a building
-    local function kind(cx, cy)
+    local function doorAt(cx, cy)
+      if cx < 0 or cy < 0 or cx >= W or cy >= H then return false end
+      return COLL_ENTRY[map:cellCollision(cx, cy)] == true
+    end
+    local function bld(cx, cy)
       if cx < 0 or cy < 0 or cx >= W or cy >= H then return false end
       local key = cy * W + cx
       local k = cache[key]
       if k ~= nil then return k end
       k = false
       local coll = map:cellCollision(cx, cy)
-      if not map:isWalkable(cx, cy) and coll ~= nil and coll ~= COLL_BUOY then
+      if not map:isWalkable(cx, cy) and coll ~= nil and coll ~= COLL_BUOY and not COLL_ENTRY[coll] then
         local refuse = false
         if Permissions then
           for _, name in ipairs({ "isWater", "isWarpCollision", "isWaterfall", "isLedge", "isWhirlpool" }) do
@@ -766,83 +777,194 @@ function M.install()
         if not refuse and cellPalettes(map, cx, cy, pals) then
           local a, same, roof, green = pals[1], true, true, false
           for n = 1, 4 do
-            local s = pals[n]
-            if s ~= a then same = false end
-            if s ~= roofSlot then roof = false end
-            if s == PAL_GREEN or s == PAL_WATER then green = true end
+            local sl = pals[n]
+            if sl ~= a then same = false end
+            if sl ~= roofSlot then roof = false end
+            if sl == PAL_GREEN or sl == PAL_WATER then green = true end
           end
-          if not green then k = roof and 3 or (same and 1 or 2) end
+          if not green then
+            local t = {}
+            for j = 0, 1 do
+              for i = 0, 1 do t[j * 2 + i + 1] = map:tileAt(cx * 2 + i, cy * 2 + j) end
+            end
+            k = { t = t, mixed = not same, roofPal = roof }
+          end
         end
       end
       cache[key] = k
       return k
     end
-    local function colTop(x, y)
-      local t = nil
-      for ry = y - 1, y - CLIMB, -1 do
-        if not kind(x, ry) then break end
-        t = ry
+    local function shares(c, set)
+      for n = 1, 4 do
+        local t = c.t[n]
+        if t ~= nil and set[t] then return true end
       end
-      return t
+      return false
     end
-    local facade = {}
+    local function setOf(c)
+      local set = {}
+      for n = 1, 4 do
+        local t = c.t[n]
+        if t ~= nil then set[t] = true end
+      end
+      return set
+    end
+    local function addAll(c, set)
+      for n = 1, 4 do
+        local t = c.t[n]
+        if t ~= nil then set[t] = true end
+      end
+    end
+    -- the wall tiles, from the doors (a map with none -- a route with a
+    -- gatehouse -- from its warp carpets)
+    local wallT = {}
+    local learnAt = COLL_DOORS
+    do
+      local any = false
+      for cy = 0, H - 1 do
+        for cx = 0, W - 1 do
+          if COLL_DOORS[map:cellCollision(cx, cy)] then any = true break end
+        end
+        if any then break end
+      end
+      if not any then learnAt = COLL_ENTRY end
+    end
     for cy = 0, H - 1 do
       for cx = 0, W - 1 do
-        if COLL_DOOR[map:cellCollision(cx, cy)] then
-          local topD = colTop(cx, cy)
-          if topD then
-            local function same(x)
-              if not kind(x, cy) then return false end
-              local t = colTop(x, cy)
-              return t ~= nil and math.abs(t - topD) <= 1
-            end
-            local x0, x1 = cx, cx
-            while same(x0 - 1) do x0 = x0 - 1 end
-            while same(x1 + 1) do x1 = x1 + 1 end
-            local top = topD
-            for x = x0, x1 do
-              local t = colTop(x, cy)
-              if t and t < top then top = t end
-            end
-            local bottom = nil
-            for ry = top, cy - 1 do
-              local any, plain = false, true
-              for x = x0, x1 do
-                local k = kind(x, ry)
-                if k then
-                  any = true
-                  if k == 2 then plain = false end
-                end
+        if learnAt[map:cellCollision(cx, cy)] then
+          local set, any = {}, false
+          for st = -1, 1, 2 do
+            local c = bld(cx + st, cy)
+            if c then addAll(c, set); any = true end
+          end
+          if any then
+            for st = -1, 1, 2 do
+              local x = cx + st
+              local c = bld(x, cy)
+              while c and shares(c, set) do
+                addAll(c, set)
+                x = x + st
+                c = bld(x, cy)
               end
-              if not any or not plain then break end
-              for x = x0, x1 do
-                if kind(x, ry) then roofs[ry * W + x] = true end
-              end
-              bottom = ry
             end
-            if not bottom then
-              -- (no plain row: the building's top row is its roof)
-              for x = x0, x1 do
-                if kind(x, top) then roofs[top * W + x] = true end
-              end
-              bottom = top
+            for t in pairs(set) do wallT[t] = true end
+          end
+        end
+      end
+    end
+    local function hasW(x, y)
+      local c = bld(x, y)
+      return c and shares(c, wallT) or false
+    end
+    local function mixed(x, y)
+      local c = bld(x, y)
+      return c and c.mixed or false
+    end
+    -- "w": wall (a wall tile, a door, or a sign / window set into a wall:
+    -- a run of 4 at most with wall at both ends and the facade under it);
+    -- "m": more than one palette (a window, a sign, an edge); nil: neither
+    local function side(x, y, st)
+      for k = 1, 4 do
+        local xx = x + st * k
+        if hasW(xx, y) then return k end
+        if not mixed(xx, y) then
+          if not bld(xx, y) then return nil end
+        end
+      end
+      return nil
+    end
+    local function wallKind(x, y)
+      if doorAt(x, y) or hasW(x, y) then return "w" end
+      if not bld(x, y) then return nil end
+      -- (set into a wall: the facade goes on under it too)
+      local l, r = side(x, y, -1), side(x, y, 1)
+      if l and r and l + r - 1 <= 4 and (doorAt(x, y + 1) or hasW(x, y + 1)) then return "w" end
+      if mixed(x, y) then return "m" end
+      return nil
+    end
+    -- a roof is a few rows deep: a run up a column longer than 4 is a
+    -- tower's or a pillar's face
+    local run = {}
+    local function flush()
+      if #run <= 4 then
+        for i = 1, #run do roofs[run[i]] = true end
+      end
+      for i = #run, 1, -1 do run[i] = nil end
+    end
+    for x = 0, W - 1 do
+      local state, prev = nil, nil
+      for y = H - 1, 0, -1 do
+        if state ~= "roof" and #run > 0 then flush() end
+        if doorAt(x, y) then
+          state = "wall"
+        else
+          local c = bld(x, y)
+          if not c then
+            state = nil
+          else
+            local k = wallKind(x, y)
+            if k == "w" then
+              state = "wall"
+            elseif k == "m" then
+              -- (a window or an edge: part of a building only over a wall)
+              if state ~= "wall" and state ~= "roof" then state = nil else state = "wall" end
+            elseif state == "wall" or (state == "roof" and prev and shares(c, prev)) then
+              run[#run + 1] = y * W + x
+              state = "roof"
+              prev = {}
+              addAll(c, prev)
+            else
+              state = nil
             end
-            -- its facade: under its roof, down to the door's row
-            for ry = bottom + 1, cy do
-              for x = x0, x1 do facade[ry * W + x] = true end
+          end
+        end
+      end
+      flush()
+    end
+    -- a ledge of eave beside the building's own wall (a tower's tier, a
+    -- balcony): a run along its row of 2 at most with a wall beside it is
+    -- no roof, so nobody steps down off a roof onto it
+    local ledges = {}
+    for key in pairs(roofs) do
+      if key ~= "W" then
+        local x, y = key % W, math.floor(key / W)
+        if not roofs[y * W + x - 1] or x == 0 then
+          local x1 = x
+          while x1 + 1 < W and roofs[y * W + x1 + 1] do x1 = x1 + 1 end
+          if x1 - x + 1 <= 2 and (wallKind(x - 1, y) == "w" or wallKind(x1 + 1, y) == "w") then
+            for xx = x, x1 do ledges[#ledges + 1] = y * W + xx end
+          end
+        end
+      end
+    end
+    for i = 1, #ledges do roofs[ledges[i]] = nil end
+    -- terrain running on past a building (rocks or a cliff over its wall):
+    -- a roof cell sharing a tile with a plain, non-roof cell beside it isn't one
+    local changed = true
+    while changed do
+      changed = false
+      for key in pairs(roofs) do
+        if key ~= "W" then
+          local x, y = key % W, math.floor(key / W)
+          local c = bld(x, y)
+          for _, xx in ipairs({ x - 1, x + 1 }) do
+            local n = bld(xx, y)
+            if n and not roofs[y * W + xx] and wallKind(xx, y) == nil and shares(c, setOf(n)) then
+              roofs[key] = nil
+              changed = true
+              break
             end
           end
         end
       end
     end
-    -- the ROOF palette, off any facade
+    -- the ROOF palette, off any wall
     for cy = 0, H - 1 do
       for cx = 0, W - 1 do
-        local key = cy * W + cx
-        if kind(cx, cy) == 3 and not facade[key] then roofs[key] = true end
+        local c = bld(cx, cy)
+        if c and c.roofPal and wallKind(cx, cy) == nil then roofs[cy * W + cx] = true end
       end
     end
-    roofs.W = W
     return roofs
   end
   Arm.perchKind = function(cx, cy)
@@ -908,21 +1030,46 @@ function M.install()
   -- takeoff: off the bicycle (the rider sits, not pedals), or off the
   -- Pokemon being surfed on: PLAYER_NORMAL and the map's own music, the
   -- way the game leaves either
+  -- on foot (PLAYER_NORMAL, the normal sprite and palette) with the map's
+  -- own music, as a dismount leaves them
+  local function onFoot(w)
+    w:applyPlayerState(FieldMoves.PLAYER_NORMAL)
+    local data = w.game and w.game.data
+    if data and data.audio and data.audio.runtime and w.map then
+      V.try("gen2.flight_music", function()
+        local Music = require("src.core.Music")
+        Music.playMap(data, w.map.id, nil, false, nil,
+          type(w.mapMusicSong) == "function" and w:mapMusicSong(w.map.id) or nil)
+      end)
+    end
+  end
+  -- in the air: never surfing (a seam landing over water, or anything else)
+  -- Emerald Lens's family for this game (its SURF row: Mount.lensSurfKit)
+  Arm.lensFamily = function() return "gb2" end
+  Arm.keepDry = function()
+    local w = worldNow()
+    if w and FieldMoves and surfing(w) and type(w.applyPlayerState) == "function" then onFoot(w) end
+  end
+  -- the map setup's CheckOnWater (Bike.mapSetupState) reads the cell under
+  -- a seam landing: in the air that water is far below, so the state holds
+  -- (no surf sprite, no surf music, not for a frame)
+  do
+    if type(Bike) == "table" and type(Bike.mapSetupState) == "function" and not Bike.freeRoamFlightHook then
+      local innerSetup = Bike.mapSetupState
+      Bike.mapSetupState = function(state, environment, alwaysOnBike, onWater, ...)
+        if F and F.airborne and F.airborne() then return state end
+        return innerSetup(state, environment, alwaysOnBike, onWater, ...)
+      end
+      Bike.freeRoamFlightHook = true
+    end
+  end
   Arm.prepare = function()
     local w = worldNow()
     if not (w and FieldMoves) then return end
     adopt(w)
     local biking = type(FieldMoves.isBiking) == "function" and FieldMoves.isBiking(w.playerState)
     if (biking or surfing(w)) and type(w.applyPlayerState) == "function" then
-      w:applyPlayerState(FieldMoves.PLAYER_NORMAL)
-      local data = w.game and w.game.data
-      if data and data.audio and data.audio.runtime then
-        V.try("gen2.flight_music", function()
-          local Music = require("src.core.Music")
-          Music.playMap(data, w.map.id, nil, false, nil,
-            type(w.mapMusicSong) == "function" and w:mapMusicSong(w.map.id) or nil)
-        end)
-      end
+      onFoot(w)
     end
   end
   Arm.restore = function() end

@@ -93,6 +93,42 @@ function M.otherOption(id, key, default)
   return default
 end
 
+-- a mod the loader actually runs (enabled, loaded), by id
+function M.modLoaded(id)
+  local L = loader()
+  for _, rec in ipairs(L and type(L.loaded) == "table" and L.loaded or {}) do
+    local man = type(rec) == "table" and rec.manifest or nil
+    if type(man) == "table" and man.id == id then return true end
+  end
+  return false
+end
+
+-- Emerald Lens's SURF row for this game's family ("gb1" Red / Blue /
+-- Yellow, "gb2" Gold / Silver / Crystal, "frlg", "rse"): the ridden
+-- Pokemon kit picked there, or nil when it's OFF (the look's blob or the
+-- game's surf sprite) or Emerald Lens isn't running. A kit counts only
+-- where Emerald Lens itself would use it: its folder has art for that
+-- family (assets/surfmons/<kit>/<art>/surfBlob.png), as its own list reads.
+local LENS = "emerald_lens"
+local LENS_SUFFIX = { gb1 = "Gb1", gb2 = "Gb2", frlg = "Frlg", rse = "Rse" }
+local LENS_ART = { gb1 = { "frlg", "rse" }, gb2 = { "rse", "frlg" }, frlg = { "frlg" }, rse = { "rse" } }
+function M.lensSurfKit(family)
+  local suffix = LENS_SUFFIX[family]
+  if not suffix or not M.modLoaded(LENS) then return nil end
+  local kit = M.otherOption(LENS, "surf" .. suffix, nil)
+  if type(kit) ~= "string" or kit == "" or kit == "__off" or kit == "_" or kit:find("[/\\]") or kit:find("%.%.") then
+    return nil
+  end
+  local base = M.otherPath(LENS)
+  local fs = love and love.filesystem
+  if not (base and fs and type(fs.getInfo) == "function") then return kit end
+  for _, art in ipairs(LENS_ART[family]) do
+    local ok, info = pcall(fs.getInfo, base .. "/assets/surfmons/" .. kit .. "/" .. art .. "/surfBlob.png")
+    if ok and info then return kit end
+  end
+  return nil
+end
+
 -- another mod's folder, as love.filesystem sees it
 function M.otherPath(id)
   local L = loader()

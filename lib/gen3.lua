@@ -748,15 +748,263 @@ function M.install()
     pairCache[pair] = { normTileset(pri), normTileset(sec) }
     return pairCache[pair][1], pairCache[pair][2]
   end
-  -- the shape rule, for a tileset the lists do not know: per map, cached
+  -- A tileset the lists do not know (a mod's own: new buildings, a new
+  -- area, a whole region) is read from its art, as Gold / Silver / Crystal's
+  -- maps are: a building is its wall with its roof on top.
+  --  * Each metatile's art is cut into its 8x8 pieces (the native atlas'
+  --    pixels, under and over layers: what the game draws), and a piece is
+  --    known by its pixels, as the GBA tile it was drawn from.
+  --  * The ground's own pieces (any cell that can be walked on) say nothing.
+  --  * The wall's pieces are learned at the doors: the cells beside each
+  --    door, and on along its row while they share a piece with the wall so
+  --    far (a tree or fence beside a house shares none).
+  --  * A cell at least half wall pieces is wall, and so is a sign or window
+  --    set into a wall (a run of 4 at most, wall at both ends, the face under
+  --    it); up each column, what stands on a wall and isn't wall is roof, 4
+  --    rows deep at most (deeper is a tower's face).
+  --  * Never a ledge of eave beside the building's own wall (2 cells at
+  --    most), nor a cell the same metatile as plain ground-level terrain
+  --    beside it (rocks, a cliff).
+  -- Without the atlas (it isn't loaded), the plain shape rule: the cells of
+  -- that tileset that can't be walked on, joined to a door, above the door's
+  -- row and the wall row over it.
+  local piecesCache = setmetatable({}, { __mode = "k" })
+  local function piecesOf(ts, mid)
+    local per = piecesCache[ts]
+    if not per then
+      per = {}
+      piecesCache[ts] = per
+    end
+    local hit = per[mid]
+    if hit ~= nil then return hit end
+    hit = false
+    local pos = ts.midToSlot and ts.midToSlot[mid]
+    local blob = ts.idxBlob
+    if type(pos) == "number" and type(blob) == "string" and #blob >= 12 then
+      local list = {}
+      local function cut(b, tag, skipBlank)
+        if type(b) ~= "string" or #b < 12 then return end
+        local count = b:byte(7) + b:byte(8) * 256
+        local base = 13 + count * 2 + pos * 256
+        if base + 255 > #b then return end
+        for q = 0, 3 do
+          local qx, qy = (q % 2) * 8, math.floor(q / 2) * 8
+          local rows, blank = {}, true
+          for r = 0, 7 do
+            local at = base + (qy + r) * 16 + qx
+            local row = b:sub(at, at + 7)
+            if blank and row:find("[^%z]") then blank = false end
+            rows[r + 1] = row
+          end
+          if not (skipBlank and blank) then list[#list + 1] = tag .. table.concat(rows) end
+        end
+      end
+      cut(blob, "u", false)
+      cut(ts.overBlob, "o", true)
+      hit = list
+    end
+    per[mid] = hit
+    return hit
+  end
+  local function nativeTileset(pair)
+    local NT = package.loaded["src.core.game3.tileset_native"]
+    if not (type(NT) == "table" and type(NT.get) == "function" and type(pair) == "string") then return nil end
+    local ok, ts = pcall(NT.get, pair)
+    if ok and type(ts) == "table" and ts.midToSlot and type(ts.idxBlob) == "string" then return ts end
+    return nil
+  end
+  local function artRoofs(w, h, layout, ts)
+    local cells = {}
+    local function isDoor(x, y)
+      if x < 0 or y < 0 or x >= w or y >= h then return false end
+      local okB, beh = pcall(Collision.behavior, x, y)
+      return okB and beh ~= nil and Collision.isWarpDoor(beh) == true
+    end
+    local function midOf(x, y)
+      if x < 0 or y < 0 or x >= w or y >= h then return nil end
+      local okM, mid = pcall(layout.midAt, layout, x, y)
+      return okM and mid or nil
+    end
+    local bldCache = {}
+    local function bld(x, y)
+      if x < 0 or y < 0 or x >= w or y >= h then return false end
+      local key = y * 1024 + x
+      local v = bldCache[key]
+      if v == nil then
+        v = not Collision.isWalkable(x, y) and not Collision.isWater(x, y) and not isDoor(x, y)
+        bldCache[key] = v
+      end
+      return v
+    end
+    -- the ground's own pieces
+    -- (and the backdrop: a piece in more than a quarter of the map's cells,
+    -- such as Sootopolis' white rock under everything)
+    local ground, freq = {}, {}
+    for y = 0, h - 1 do
+      for x = 0, w - 1 do
+        local p = piecesOf(ts, midOf(x, y) or -1)
+        if p then
+          local walk = Collision.isWalkable(x, y)
+          local seen = {}
+          for _, k in ipairs(p) do
+            if walk then ground[k] = true end
+            if not seen[k] then seen[k] = true; freq[k] = (freq[k] or 0) + 1 end
+          end
+        end
+      end
+    end
+    for k, n in pairs(freq) do if n * 4 > w * h then ground[k] = true end end
+    local ownCache = {}
+    local function own(x, y)
+      local key = y * 1024 + x
+      local o = ownCache[key]
+      if o == nil then
+        o = {}
+        local p = piecesOf(ts, midOf(x, y) or -1)
+        if p then for _, k in ipairs(p) do if not ground[k] then o[k] = true end end end
+        ownCache[key] = o
+      end
+      return o
+    end
+    local function shares(a, set)
+      for k in pairs(a) do if set[k] then return true end end
+      return false
+    end
+    -- the wall's pieces, at the doors
+    local wallP = {}
+    for y = 0, h - 1 do
+      for x = 0, w - 1 do
+        if isDoor(x, y) then
+          local set, any = {}, false
+          for st = -1, 1, 2 do
+            if bld(x + st, y) then
+              for k in pairs(own(x + st, y)) do set[k] = true; any = true end
+            end
+          end
+          if any then
+            for st = -1, 1, 2 do
+              local xx, n = x + 2 * st, 0
+              while bld(xx, y) and n < 10 and shares(own(xx, y), set) do
+                for k in pairs(own(xx, y)) do set[k] = true end
+                xx, n = xx + st, n + 1
+              end
+            end
+            for k in pairs(set) do wallP[k] = true end
+          end
+        end
+      end
+    end
+    local function hasW(x, y)
+      if not bld(x, y) then return false end
+      local n, m = 0, 0
+      for k in pairs(own(x, y)) do
+        n = n + 1
+        if wallP[k] then m = m + 1 end
+      end
+      return n > 0 and m * 2 >= n
+    end
+    local function side(x, y, st)
+      for k = 1, 4 do
+        local xx = x + st * k
+        if hasW(xx, y) then return k end
+        if not bld(xx, y) then return nil end
+      end
+      return nil
+    end
+    local function wallKind(x, y)
+      if isDoor(x, y) or hasW(x, y) then return "w" end
+      if not bld(x, y) then return nil end
+      local l, r = side(x, y, -1), side(x, y, 1)
+      if l and r and l + r - 1 <= 4 and (isDoor(x, y + 1) or hasW(x, y + 1)) then return "w" end
+      return nil
+    end
+    local run = {}
+    local function flush()
+      if #run <= 4 then for i = 1, #run do cells[run[i]] = true end end
+      for i = #run, 1, -1 do run[i] = nil end
+    end
+    for x = 0, w - 1 do
+      local state, below = nil, nil
+      for y = h - 1, 0, -1 do
+        if state ~= "roof" and #run > 0 then flush() end
+        local mine = bld(x, y) and own(x, y) or nil
+        if isDoor(x, y) then
+          state, below = "wall", nil
+        elseif not mine or next(mine) == nil then
+          -- (a blocked cell of nothing but the ground's own art -- a rock
+          -- face, an unseen wall -- is no part of a building)
+          state, below = nil, nil
+        elseif wallKind(x, y) == "w" or (state == "wall" and below and shares(mine, below)) then
+          -- the wall goes on up while a cell shares a piece with the wall
+          -- under it
+          state, below = "wall", mine
+        elseif state == "wall" or state == "roof" then
+          run[#run + 1] = y * 1024 + x
+          state, below = "roof", nil
+        else
+          state, below = nil, nil
+        end
+      end
+      flush()
+    end
+    -- eaves beside the building's own wall
+    local drop = {}
+    for key in pairs(cells) do
+      local x, y = key % 1024, math.floor(key / 1024)
+      if not cells[key - 1] or x == 0 then
+        local x1 = x
+        while cells[y * 1024 + x1 + 1] do x1 = x1 + 1 end
+        if x1 - x + 1 <= 2 and (wallKind(x - 1, y) == "w" or wallKind(x1 + 1, y) == "w") then
+          for xx = x, x1 do drop[#drop + 1] = y * 1024 + xx end
+        end
+      end
+    end
+    for i = 1, #drop do cells[drop[i]] = nil end
+    -- a single cell across is no roof (a cliff's top, a post)
+    local lone = {}
+    for key in pairs(cells) do
+      if not cells[key - 1] and not cells[key + 1] then lone[#lone + 1] = key end
+    end
+    for i = 1, #lone do cells[lone[i]] = nil end
+    -- terrain running on past a building
+    local changed = true
+    while changed do
+      changed = false
+      for key in pairs(cells) do
+        local x, y = key % 1024, math.floor(key / 1024)
+        local m = midOf(x, y)
+        for _, xx in ipairs({ x - 1, x + 1 }) do
+          if not cells[y * 1024 + xx] and bld(xx, y) and wallKind(xx, y) == nil and midOf(xx, y) == m then
+            cells[key] = nil
+            changed = true
+            break
+          end
+        end
+      end
+    end
+    return cells
+  end
   local shapeCache = { def = nil, rev = nil, cells = nil }
   local function shapeRoofs(mapDef, layout, unknownHalf)
     local rev = layout._revision
-    if shapeCache.def == mapDef and shapeCache.rev == rev then return shapeCache.cells end
+    local ts = nativeTileset(mapDef.pair or layout.pair)
+    if shapeCache.def == mapDef and shapeCache.rev == rev and shapeCache.cells
+       and (shapeCache.art or not ts) then
+      return shapeCache.cells
+    end
     local cells = {}
-    shapeCache.def, shapeCache.rev, shapeCache.cells = mapDef, rev, cells
+    shapeCache.def, shapeCache.rev, shapeCache.cells, shapeCache.art = mapDef, rev, cells, false
     local w, h = Collision._widthCells or 0, Collision._heightCells or 0
     if type(Collision.isWarpDoor) ~= "function" then return cells end
+    -- the art, where the atlas is loaded (read again once it is)
+    if ts then
+      local okA, got = pcall(artRoofs, w, h, layout, ts)
+      if okA and type(got) == "table" then
+        shapeCache.cells, shapeCache.art = got, true
+        return got
+      end
+      V.warnOnce("gen3.art_roofs", got)
+    end
     local function open(cx, cy)
       return Collision.isWalkable(cx, cy) or Collision.isWater(cx, cy)
     end
@@ -896,6 +1144,27 @@ function M.install()
       lifted = { oam = Player.oamPriority, fixed = Player.fixedPriority, sub = Player.subpriority }
     end
     Player.oamPriority, Player.fixedPriority, Player.subpriority = 1, true, 1
+  end
+  -- in the air: never surfing (whatever set it -- a seam's map load, a mod),
+  -- the blob and surf music gone with it
+  -- Emerald Lens's family for this game ("frlg" or "rse": its SURF row)
+  Arm.lensFamily = function()
+    local Profile = optional("src.core.game3.profile")
+    local RT = package.loaded["src.core.game3.runtime"]
+    local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
+    if Profile and type(Profile.family) == "function" then
+      local ok, fam = pcall(Profile.family, session)
+      if ok and (fam == "frlg" or fam == "rse") then return fam end
+    end
+    return nil
+  end
+  Arm.keepDry = function()
+    if not (Player.surfing or Player.surfHopping or Player.dismounting) or Player.underwater then return end
+    Player.surfing, Player.surfHopping, Player.dismounting = false, false, false
+    V.try("gen3.flight_surf_music", function()
+      local A = audio()
+      if A and type(A.stopSurfMusic) == "function" then A.stopSurfMusic() end
+    end)
   end
   Arm.restore = function()
     if lifted then
@@ -1482,16 +1751,34 @@ function M.install()
     if b and b.moving then return math.floor(b.clock / 8) end
     return nil
   end
+  -- Running, as the game's ANIM_RUN times it (5 frames, then 3, at 2 px a
+  -- frame): each cell 10 px on the running base pose, then 6 px on the
+  -- stepping one, the stepping foot alternating cell by cell. Read from the
+  -- distance, so it keeps its shape at any pace (TRUE PACE's slower run).
+  local function runStep()
+    local b = body
+    if not (b and b.moving and b.run) then return nil end
+    local d = b.clock % 32
+    local cell = d < 16 and 0 or 1
+    local within = d - cell * 16
+    return within >= 10 and 1 or 0, cell == 0
+  end
 
   if type(walkPhase0) == "function" then
     Player.walkPhase = function(...)
+      -- (running: a sheet without running frames -- a player-sprite mod's
+      -- look -- steps its walking legs on the run's stepping pose)
+      local rp = runStep()
+      if rp ~= nil then return rp end
       local n = travelled()
-      if n and not body.run then return n % 2 end
+      if n then return n % 2 end
       return walkPhase0(...)
     end
   end
   if type(drawFlip0) == "function" then
     Player.drawFlip = function(...)
+      local rp, flip = runStep()
+      if rp ~= nil then return flip end
       local n = travelled()
       if n then return n % 4 == 0 or n % 4 == 3 end
       return drawFlip0(...)
@@ -1499,8 +1786,8 @@ function M.install()
   end
   if type(runPose0) == "function" then
     Player.runPose = function(...)
-      local n = travelled()
-      if n and body.run then return n % 2 end
+      local rp = runStep()
+      if rp ~= nil then return rp end
       return runPose0(...)
     end
   end

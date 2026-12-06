@@ -555,6 +555,8 @@ local function axis(A, horizontal, v)
     end
     S.mapKey = A.mapKey()
     V.seamSerial = (V.seamSerial or 0) + 1
+    -- (the new map's setup may have put the player on the water below)
+    if A.keepDry then V.try("flight.keep_dry", A.keepDry) end
     -- the follower the new map makes is hidden before the next draw
     V.try("flight.followers_hide", F.hideFollowers)
     return "crossed"
@@ -609,6 +611,9 @@ function F.tick(input)
   -- something else took the player: the game's own Fly, a warp
   if A.departing() then F.abort("fly"); return end
   if A.mapKey() ~= S.mapKey then F.abort("warp"); return end
+  -- in the air the player never surfs: a map's setup reading the water
+  -- under a seam landing (Gold's CheckOnWater), or anything else, undone
+  if A.keepDry then V.try("flight.keep_dry", A.keepDry) end
   -- an engine seam step still running (Gen 1): the engine owns the player
   if A.busyStep() then S.wasBusy = true; return end
 
@@ -1055,11 +1060,32 @@ end
 F.dropSurf = dropSurf
 
 -- each frame: is the player surfing (and the ride on)? who carries them?
+-- Emerald Lens's own ridden Pokemon (its SURF row set to a kit for this
+-- game) draws the surfing player: the surf ride stands aside for it. With
+-- its SURF row OFF (the look's blob or the game's), the surf ride draws.
+-- Read again once a second (the option can change from its menu).
+local lensKit = { at = -1000, on = false }
+function F.lensSurfs()
+  if frameNo - lensKit.at < 60 and lensKit.at >= 0 then return lensKit.on end
+  lensKit.at = frameNo
+  lensKit.on = false
+  local A = arm()
+  if A and A.lensFamily and Mount.lensSurfKit then
+    local okF, fam = pcall(A.lensFamily)
+    if okF and fam then
+      local okK, kit = pcall(Mount.lensSurfKit, fam)
+      lensKit.on = okK and kit ~= nil
+    end
+  end
+  return lensKit.on
+end
+function F._lensRecheck() lensKit.at = -1000 end
+
 local function surfFrame()
   frameNo = frameNo + 1
   local A = arm()
   local riding = false
-  if A and A.surfRiding and F.surfOn() and S.phase == "idle" and S.perch == nil then
+  if A and A.surfRiding and F.surfOn() and S.phase == "idle" and S.perch == nil and not F.lensSurfs() then
     local ok, r = pcall(A.surfRiding)
     riding = ok and r == true
   end

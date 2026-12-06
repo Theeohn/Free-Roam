@@ -481,11 +481,29 @@ function M.install()
     if group == nil then return nil end
     return PaletteFX, tsId, group
   end
+  -- The Pokemon League's roof on Indigo Plateau is drawn in the plateau's
+  -- ground colours (no tile of it is in the ROOF group), so it is named
+  -- here: the striped top and its lower edge (tile ids of PLATEAU; tile
+  -- $03 alone is Route 23's rock, so this is the one map it holds on).
+  local MAP_ROOF_TILES = {
+    INDIGO_PLATEAU = { [0x03] = true, [0x0d] = true, [0x20] = true, [0x21] = true },
+  }
+  local function namedRoof(map, cx, cy)
+    local set = MAP_ROOF_TILES[map.id]
+    if not set or (map.def and map.def.tileset ~= "PLATEAU") then return false end
+    for j = 0, 1 do
+      for i = 0, 1 do
+        if not set[map:tileAt(cx * 2 + i, cy * 2 + j) or -1] then return false end
+      end
+    end
+    return true
+  end
   Arm.perchKind = function(cx, cy)
     local ow = owNow()
     local map = ow and ow.map
     if not (map and map:inBounds(cx, cy)) then return nil end
     if map:isWalkableCell(cx, cy) or tileSays(map, "isWaterCell", cx, cy) then return nil end
+    if namedRoof(map, cx, cy) then return "roof" end
     local PaletteFX, tsId, group = roofGroupOf(map)
     if not PaletteFX then return nil end
     local data = gameOf().data
@@ -583,6 +601,19 @@ function M.install()
     end
   end
   Arm.restore = function() end
+  -- in the air: never surfing (whatever set it -- a seam's map load, a mod)
+  -- Emerald Lens's family for this game (its SURF row: Mount.lensSurfKit)
+  Arm.lensFamily = function() return "gb1" end
+  Arm.keepDry = function()
+    local ow = owNow()
+    local p = ow and ow.player
+    if not (p and p.surfing) then return end
+    p.surfing = false
+    if type(ow.syncSurfingPikachu) == "function" then V.try("gen1.flight_surf_pika", ow.syncSurfingPikachu, ow) end
+    V.try("gen1.flight_surf_music", function()
+      require("src.core.Music").setSurfing(gameOf().data, false)
+    end)
+  end
   -- a save's snapshot taken mid-air: the player on (cx, cy) for it
   Arm.saveAt = function(cx, cy, f)
     local p = owNow() and owNow().player
