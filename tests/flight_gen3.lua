@@ -329,6 +329,9 @@ for _ = 1, 30 do frame() end
 check(#conns == 1 and MapMod.current == "ROUTE_2", "crossed east into ROUTE_2 by the engine's CameraMove", #conns)
 check(F.airborne() and Player.cellX >= 0, "flying on in ROUTE_2", Player.cellX)
 check(not Player.moving, "no step: nothing lands at the seam")
+Player.surfing = true     -- (a map load over water, a mod: anything marking the player surfing mid-air)
+frame()
+check(Player.surfing == false and F.airborne(), "in the air the player is never surfing (undone the next frame)")
 -- stop at the seam and turn down: never through ROUTE_2's own south edge
 MapMod.current = "ROUTE_1"
 F.state.mapKey = "ROUTE_1"               -- (a test's map swap, not a warp)
@@ -764,6 +767,86 @@ do
   check(F.phase() == "rise", "WoobOS: FLIGHT takes off")
   F.abort("test")
   PartyMenu.showYesNo, PartyMenu.__woobOs = realYN, realW
+end
+
+-- ---- a mod's own tileset: roofs read from its art (tests/roofs_gba_data.lua) ----------------
+-- Real towns' cells, under tileset names no list knows (as a mod's new
+-- region would be): the art rule reads each metatile's 8x8 pieces from the
+-- native atlas, and finds the roofs a reading of the art finds, no more,
+-- no less.
+do
+  F.abort("test")
+  local DATA = dofile(dir .. "/tests/roofs_gba_data.lua")
+  local GV = require("src.core.GameVersion")
+  local realGet = GV.get
+  local saved = { Collision.isWalkable, Collision.isWater, Collision.behavior, Collision.isWarpDoor,
+    Collision.inBounds, Collision._widthCells, Collision._heightCells, Collision._mapDef }
+  local realNT = package.loaded["src.core.game3.tileset_native"]
+  for _, name in ipairs({ "SaffronCity", "MauvilleCity", "FortreeCity", "PetalburgCity" }) do
+    local d = DATA[name]
+    GV.get = function() return d.key == "F" and "firered" or "emerald" end
+    local W, Hh = d.W, d.H
+    local mid, flag = {}, {}
+    for i = 0, W * Hh - 1 do
+      local rec = d.cells:sub(i * 5 + 1, i * 5 + 5)
+      mid[i], flag[i] = tonumber(rec:sub(1, 4), 16), tonumber(rec:sub(5, 5), 16)
+    end
+    -- the atlas: one 16x16 slot a metatile, each 8x8 piece drawn from its tile id
+    local order, slotOf = {}, {}
+    for m in pairs(d.mids) do order[#order + 1] = m end
+    table.sort(order)
+    for i, m in ipairs(order) do slotOf[m] = i - 1 end
+    local function blobFor(layer)
+      local parts = { string.rep("\0", 6), string.char(#order % 256, math.floor(#order / 256)),
+        string.rep("\0", 4), string.rep("\0", #order * 2) }
+      for _, m in ipairs(order) do
+        local ts = d.mids[m]
+        local px = {}
+        for i = 1, 256 do px[i] = 0 end
+        for q = 0, 3 do
+          local t = tonumber(ts:sub((layer * 4 + q) * 3 + 1, (layer * 4 + q) * 3 + 3), 16)
+          if not (layer == 1 and t == 0) then
+            local qx, qy = (q % 2) * 8, math.floor(q / 2) * 8
+            px[qy * 16 + qx + 1] = t % 255 + 1
+            px[qy * 16 + qx + 2] = math.floor(t / 255) + 1
+          end
+        end
+        local chars = {}
+        for i = 1, 256 do chars[i] = string.char(px[i]) end
+        parts[#parts + 1] = table.concat(chars)
+      end
+      return table.concat(parts)
+    end
+    local atlas = { midToSlot = slotOf, idxBlob = blobFor(0), overBlob = blobFor(1) }
+    package.loaded["src.core.game3.tileset_native"] = { get = function() return atlas end }
+    local function idx(cx, cy) return cy * W + cx end
+    Collision.inBounds = function(cx, cy) return cx >= 0 and cy >= 0 and cx < W and cy < Hh end
+    Collision.isWalkable = function(cx, cy) return flag[idx(cx, cy)] % 2 == 1 end
+    Collision.isWater = function(cx, cy) return math.floor(flag[idx(cx, cy)] / 2) % 2 == 1 end
+    Collision.behavior = function(cx, cy) return math.floor(flag[idx(cx, cy)] / 4) % 2 == 1 and 0x69 or 0 end
+    Collision.isWarpDoor = function(b) return b == 0x69 end
+    Collision._widthCells, Collision._heightCells = W, Hh
+    local layout = { _revision = name, midAt = function(_, x, y) return mid[idx(x, y)] end }
+    Collision._mapDef = { pair = "ModRegionPri__ModRegion" .. name, midLayout = layout }
+    local want = {}
+    for _, k in ipairs(d.roofs) do want[k] = true end
+    local extra, missing = {}, {}
+    for cy = 0, Hh - 1 do
+      for cx = 0, W - 1 do
+        local r = V.flightArm.perchKind(cx, cy) == "roof"
+        if r and not want[idx(cx, cy)] then extra[#extra + 1] = cx .. "," .. cy end
+        if not r and want[idx(cx, cy)] then missing[#missing + 1] = cx .. "," .. cy end
+      end
+    end
+    check(#extra == 0 and #missing == 0 and #d.roofs > 20,
+      name .. " under a mod's tileset names: the roofs its art shows, no more, no less",
+      "extra " .. table.concat(extra, " ") .. " missing " .. table.concat(missing, " "))
+  end
+  Collision.isWalkable, Collision.isWater, Collision.behavior, Collision.isWarpDoor,
+    Collision.inBounds, Collision._widthCells, Collision._heightCells, Collision._mapDef = table.unpack and
+    table.unpack(saved, 1, 8) or unpack(saved, 1, 8)
+  package.loaded["src.core.game3.tileset_native"] = realNT
+  GV.get = realGet
 end
 
 H.report("flight_gen3")

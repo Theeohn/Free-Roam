@@ -1,7 +1,7 @@
 -- Roofs on Gold / Silver / Crystal, on real maps: the real Free Roam arm's
 -- roof reading (lib/gen2 Arm.perchKind) run on pokecrystal's own Route 34,
 -- Goldenrod, Violet, Ecruteak and Celadon (tests/roofs_gen2_data.lua: each
--- cell's collision byte and tile palettes, from the pret disassembly).
+-- cell's collision byte, tile palettes and tiles, from the pret disassembly).
 --   luajit roofs_gen2.lua <mod dir>    (run from the engine repo root)
 package.path = "./?.lua;./?/init.lua;" .. (arg[1] or "mods/Free-Roam") .. "/tests/?.lua;" .. package.path
 love = love or require("tests.love_stub")
@@ -28,11 +28,16 @@ local function mapOf(name)
   local d = DATA[name]
   local W, H2 = d.W, d.H
   local coll, walk = {}, {}
+  local tiles = {}
   for i = 0, W * H2 - 1 do
-    local rec = d.cells:sub(i * 7 + 1, i * 7 + 7)
+    local rec = d.cells:sub(i * 15 + 1, i * 15 + 15)
     coll[i] = tonumber(rec:sub(1, 2), 16)
     walk[i] = rec:sub(3, 3) == "1"
-    for q = 0, 3 do slots[(i * 4 + q) + 100000 * #name] = tonumber(rec:sub(4 + q, 4 + q)) end
+    for q = 0, 3 do
+      local t = tonumber(rec:sub(8 + q * 2, 9 + q * 2), 16)
+      tiles[i * 4 + q] = t
+      slots[t] = tonumber(rec:sub(4 + q, 4 + q))   -- (a tile's palette is the tileset's: one per tile)
+    end
   end
   local m = { id = name, widthCells = W, heightCells = H2, tileset = {} }
   function m:inBounds(cx, cy) return cx >= 0 and cy >= 0 and cx < W and cy < H2 end
@@ -40,7 +45,7 @@ local function mapOf(name)
   function m:isWalkable(cx, cy) return walk[cy * W + cx] == true end
   function m:tileAt(tx, ty)
     local cx, cy = math.floor(tx / 2), math.floor(ty / 2)
-    return (cy * W + cx) * 4 + (ty % 2) * 2 + (tx % 2) + 100000 * #name
+    return tiles[(cy * W + cx) * 4 + (ty % 2) * 2 + (tx % 2)]
   end
   return m, d
 end
@@ -75,16 +80,49 @@ check(has(r34, W34, 13, 38) and has(r34, W34, 14, 39) and has(r34, W34, 12, 38) 
   "Route 34: the Ilex Forest gate's roof")
 check(not has(r34, W34, 13, 40) and not has(r34, W34, 14, 41), "its wall and door are not")
 check(has(r34, W34, 13, 12) and has(r34, W34, 16, 13), "the Day-Care's roof")
--- Goldenrod: the Pokemon Center's roof, never its pink facade
+-- Goldenrod: the Pokemon Center's roof, never its pink facade; no boulder
+-- over the Radio Tower's top
 local gold, WG = roofsOn("GoldenrodCity")
 check(has(gold, WG, 15, 24) and has(gold, WG, 16, 25), "Goldenrod: the Pokemon Center's roof")
 check(not has(gold, WG, 15, 26) and not has(gold, WG, 16, 27), "its facade (painted in the ROOF palette) is not")
 check(has(gold, WG, 24, 4) and has(gold, WG, 25, 5) and not has(gold, WG, 24, 6), "the Gym's roof, not its wall")
-roofsOn("VioletCity")
-roofsOn("EcruteakCity")
+check(has(gold, WG, 9, 10) and has(gold, WG, 12, 10) and has(gold, WG, 9, 11) and has(gold, WG, 12, 11),
+  "the Magnet Train station: both rows of its roof")
+check(not has(gold, WG, 10, 12) and not has(gold, WG, 6, 11), "its wall is not, nor the Radio Tower beside it")
+-- the Name Rater's house and the house north of it: two roofs, the north
+-- house's wall between them is no bridge
+check(has(gold, WG, 14, 4) and has(gold, WG, 14, 5) and has(gold, WG, 12, 2), "the two houses' roofs")
+check(not has(gold, WG, 12, 3) and not has(gold, WG, 13, 3) and not has(gold, WG, 14, 6),
+  "the wall between them and the Name Rater's wall are not")
+check(not has(gold, WG, 4, 2) and not has(gold, WG, 5, 0), "the rocks over the Radio Tower are not roof")
+-- Violet: Sprout Tower's top roof, never the tiers' eaves down its sides
+-- (nobody steps down off a roof onto a balcony below)
+local vio, WV = roofsOn("VioletCity")
+check(has(vio, WV, 23, 1) and has(vio, WV, 22, 2) and not has(vio, WV, 22, 3) and not has(vio, WV, 25, 4),
+  "Violet: Sprout Tower's roof; not the eaves down its sides")
+local ecr, WE = roofsOn("EcruteakCity")
+-- Ecruteak: the dark-roofed houses (no ROOF palette, no door of their own on
+-- this side), never the Tin Tower's face
+check(has(ecr, WE, 4, 15) and has(ecr, WE, 12, 15) and not has(ecr, WE, 36, 3) and not has(ecr, WE, 37, 3),
+  "Ecruteak: the dark-roofed houses' roofs; not the tower's face")
 -- Celadon (Kanto): roofs in a palette of their own
 local cel, WC = roofsOn("CeladonCity")
 check(has(cel, WC, 4, 2) and has(cel, WC, 15, 4) and has(cel, WC, 21, 6), "Celadon: its buildings' roofs")
 check(not has(cel, WC, 15, 7) and not has(cel, WC, 16, 9), "their windows and doors are not")
+
+-- Saffron: doorless buildings' roofs, never the Gym's sign
+local saf, WS = roofsOn("SaffronCity")
+check(has(saf, WS, 6, 16) and not has(saf, WS, 30, 2) and not has(saf, WS, 33, 2),
+  "Saffron: a doorless building's roof; the Fighting Dojo's sign is not")
+check(has(saf, WS, 18, 10) and has(saf, WS, 18, 11), "Saffron: both rows of Silph Co.'s roof")
+-- Pallet: the upper windows under the eaves are not roof
+roofsOn("PalletTown")
+-- Lavender: rock ledges and a tall building cut by the map's edge (its top
+-- row is wall with windows) are not
+-- Route 38: a gatehouse with no door (warp carpets in its sides): its roof
+local r38, W38 = roofsOn("Route38")
+check(has(r38, W38, 36, 6) and has(r38, W38, 39, 7) and not has(r38, W38, 37, 8), "Route 38: the gatehouse's roof, not its wall")
+local lav, WL = roofsOn("LavenderTown")
+check(not has(lav, WL, 1, 1) and not has(lav, WL, 13, 0), "Lavender: no rock ledge, no wall cut by the edge")
 
 H.report("roofs_gen2")

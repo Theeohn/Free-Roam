@@ -142,7 +142,13 @@ local w = setmetatable({ map = newMap("ROUTE_29"), player = p, game = game, enti
   romLine = function(_, t) return "LINE:" .. tostring(t) end,
   showText = function(_, t) texts[#texts + 1] = t end,
   bumpSound = function() sounds[#sounds + 1] = "bump" end,
-  setMap = function(self, id, cx, cy) self.map = newMap(id); calls.setMap = { id, cx, cy } end,
+  setMap = function(self, id, cx, cy)
+    self.map = newMap(id); calls.setMap = { id, cx, cy }
+    -- (map_setup.asm's CheckUpdatePlayerSprite: CheckOnWater on the landing cell)
+    if self.landOnWater then
+      self.playerState = require("src.world.gen2.Bike").mapSetupState(self.playerState, "TOWN", false, true)
+    end
+  end,
   applyPlayerState = function(self, st) self.playerState = st end,
   grassAt = function() return nil end,
   npcAt = function() return nil end,
@@ -267,7 +273,16 @@ for _ = 1, 40 do frame() end
 check(p.cellX > 8, "over the lake")
 teleport(18 * 16 + 8, 4 * 16 + 8)
 local crossed = false
+w.landOnWater = true      -- (the seam lands over water: Goldenrod west, onto Route 34's pond)
+local stateBefore = w.playerState
 for _ = 1, 30 do frame(); if w.map.id == "ROUTE_30" then crossed = true end end
+w.landOnWater = nil
+check(w.playerState == stateBefore and not FieldMoves.isSurfing(w.playerState),
+  "a seam landing over water in the air: never surfing (no surf sprite, no surf music)", w.playerState)
+w.playerState = FieldMoves.PLAYER_SURF
+frame()
+check(w.playerState == FieldMoves.PLAYER_NORMAL, "surfing set by anything else mid-air: undone the next frame",
+  w.playerState)
 check(crossed and calls.setMap and calls.setMap[1] == "ROUTE_30", "crossed east into ROUTE_30")
 check(calls.setMap and calls.setMap[2] == 0 and calls.setMap[3] == 4, "the engine's own landing cell", calls.setMap and
   (calls.setMap[2] .. "," .. calls.setMap[3]))
@@ -728,6 +743,46 @@ do
   check(not F.surfRiding() and #vwogDraws == 0 and normalDraws == 0 and #fakeSprite.draws == 1,
     "SURF RIDE off: the game's own surf sprite")
   opts.surf = nil
+  -- Emerald Lens with its SURF row on a ridden-Pokemon kit for Gold /
+  -- Silver / Crystal: its kit draws the surfing player, the ride stands aside
+  do
+    local realGame = package.loaded["src.core.Game"]
+    local fsInfo = love.filesystem.getInfo
+    local lensOpts = { surfGb2 = "lapras" }
+    package.loaded["src.core.Game"] = { mods = {
+      loaded = { { manifest = { id = "emerald_lens" } } },
+      modOptions = { emerald_lens = lensOpts },
+      mods = { emerald_lens = { path = "mods/emerald_lens" } } } }
+    love.filesystem.getInfo = function(path)
+      if path == "mods/emerald_lens/assets/surfmons/lapras/rse/surfBlob.png" then return { type = "file" } end
+      return fsInfo and fsInfo(path) or nil
+    end
+    F._lensRecheck()
+    frame()
+    vwogDraws, fakeSprite.draws, normalDraws = {}, {}, 0
+    pcall(p.draw, p, 100, 50, 3)
+    check(F.lensSurfs() and not F.surfRiding() and #vwogDraws == 0 and #fakeSprite.draws == 1,
+      "Emerald Lens's own ridden Pokemon on: the surf ride stands aside for it")
+    -- its SURF row OFF ("__off": the look's blob or the game's): the ride draws
+    lensOpts.surfGb2 = "__off"
+    F._lensRecheck()
+    frame()
+    check(not F.lensSurfs() and F.surfRiding(), "Emerald Lens's SURF OFF: the surf ride draws")
+    -- a kit with no art for this game's family isn't one Emerald Lens uses
+    lensOpts.surfGb2 = "pelipper_rse_only"
+    F._lensRecheck()
+    frame()
+    check(not F.lensSurfs() and F.surfRiding(), "a kit without art for the game: the surf ride draws")
+    -- Emerald Lens not running: its stored option means nothing
+    lensOpts.surfGb2 = "lapras"
+    package.loaded["src.core.Game"].mods.loaded = {}
+    F._lensRecheck()
+    frame()
+    check(not F.lensSurfs() and F.surfRiding(), "Emerald Lens not running: the surf ride draws")
+    package.loaded["src.core.Game"] = realGame
+    love.filesystem.getInfo = fsInfo
+    F._lensRecheck()
+  end
   -- fishing from the water: the game's own sprite
   p.fishing = true
   frame()

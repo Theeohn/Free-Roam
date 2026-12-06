@@ -281,6 +281,9 @@ end
 check(crossed, "crossed east into ROUTE_2")
 check(crossSawPassable == true, "the landing cell's tile never refuses a flyer")
 check(F.airborne(), "still airborne across the seam", F.phase())
+p.surfing = true          -- (a map load over water, a mod: anything marking the player surfing mid-air)
+frame()
+check(p.surfing == false and F.airborne(), "in the air the player is never surfing (undone the next frame)")
 check(not p.moving and p.cellX >= 0, "the seam step landed and flight carried on", p.cellX)
 local cx, cy = p.cellX, p.cellY
 check(V.playerCenter() >= 0, "body adopted on the new map")
@@ -576,6 +579,27 @@ game.data.tilesets = {}
 check(V.flightArm.perchKind(5, 5) == "roof", "a whole roof cell is a perch (the ROOF palette group)")
 check(V.flightArm.perchKind(7, 5) == nil, "part of a roof in a cell is not")
 check(V.flightArm.perchKind(3, 3) == nil, "plain ground is not a perch (it is just landable)")
+-- the Pokemon League's roof (Indigo Plateau): drawn in ground colours, named
+do
+  local league = newMap("INDIGO_PLATEAU")
+  league.def.tileset = "PLATEAU"
+  league.isWalkableCell = function(_, x, y) return y > 1 end
+  league.tileAt = function(_, tx, ty)
+    if ty < 2 then return 0x03 end
+    if ty < 4 then return tx < 4 and 0x0d or 0x0f end
+    return 0x23
+  end
+  ow.map = league
+  check(V.flightArm.perchKind(5, 0) == "roof", "the League's striped roof is a perch")
+  check(V.flightArm.perchKind(3, 1) == nil, "its wall is not (walkable here, and not the roof's tiles)")
+  local rock = newMap("ROUTE_23")
+  rock.def.tileset = "PLATEAU"
+  rock.isWalkableCell = function() return false end
+  rock.tileAt = function() return 0x03 end
+  ow.map = rock
+  check(V.flightArm.perchKind(5, 0) == nil, "the same tile on Route 23 (its rock) is no roof")
+  ow.map = baseMap
+end
 rows = submenu(function(_, items) return items end, game, vanilla, mon, { battle = false })
 fly(rows)
 for _ = 1, F.RISE_FRAMES do frame() end
