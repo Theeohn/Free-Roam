@@ -40,9 +40,18 @@ Version headings match `manifest.json`'s `version`.
   (`F.askTwice`: "Take off in free FLIGHT?", then "Or fly to a town on the
   MAP?"; NO or B to both goes back), through the game's text box (Gen 1 /
   Gen 2, which WoobOS takes over) or the party menu's yes / no (Gen 3).
-  MAP then closes WoobOS's menus and runs the game's own FLY (Gen 2: the
-  fly map and fly-out as Gold's party menu runs them; Gen 1: the town map
-  over the field); FLIGHT closes them and takes off.
+  MAP then closes WoobOS's menus and runs the game's own FLY the way
+  WoobOS's own party menu runs it, so WoobOS's 3D map takes it wherever
+  WoobOS has a Fly map: Gold / Silver / Crystal (`World:openFlyMap` pushes
+  the `Gen2Pokegear` screen WoobOS registers, with its Pokégear option on)
+  and the GBA games (the region map's `show`, which WoobOS wraps). On Red /
+  Blue / Yellow WoobOS has no Fly map (its own FLY opens the game's town
+  map), so neither does MAP; the town map is pushed through the screen
+  registry, so a mod that registers one is used. FLIGHT closes them and
+  takes off.
+- **Gen 3 MAP: B on the fly map goes back to the party menu** on the
+  Pokémon you picked, as the game's own FLY does (`PartyMenu._flyReturn`,
+  party_menu.c:3953), with or without WoobOS.
 - **Gen 2 roofs missed.** The roof of the Ilex Forest gate south of
   Goldenrod (brown, like its walls) and Kanto's grey and red roofs weren't
   found, because only the ROOF palette counted. Gen 2 roofs are now read by

@@ -147,7 +147,10 @@ You're asked **FLIGHT** or **MAP**:
   With **WoobOS**'s modern party menu, the question is asked inside its own
   window instead, as two yes / no questions: "Take off in free FLIGHT?"
   (YES: FLIGHT), then "Or fly to a town on the MAP?" (YES: MAP; NO or B
-  again: back to the party).
+  again: back to the party). MAP then opens WoobOS's 3D map wherever
+  WoobOS has a Fly map of its own (Gold/Silver/Crystal with its Pokégear
+  option on, and the GBA games); on Red/Blue/Yellow WoobOS's own FLY uses
+  the game's town map, and so does MAP.
 
 **Controls**
 
