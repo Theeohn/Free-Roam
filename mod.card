@@ -21,7 +21,7 @@ return {
       "FREE ROAM: ON / OFF -- OFF restores the normal grid walk on the next frame",
       "STICK 360: ON / OFF -- OFF makes the stick act like a d-pad",
       "KEY DIAGONALS: ON / OFF -- OFF limits keys and d-pad to four ways, still off-grid",
-      "TOUCHPAD: DEFAULT / DIAGONAL / 360 -- the phone on-screen d-pad as four, eight or any direction",
+      "TOUCHPAD: DEFAULT / DIAGONAL / 360 (360 to start) -- the phone on-screen d-pad as four, eight or any direction",
       "TRUE PACE: OFF / ON -- ON walks and runs slower than the game (27 frames a tile walking, 12 running) on all 11 games; the bicycle and surf keep their speed",
       "FOLLOWER: FREE / GRID -- FREE walks a follower Pokemon off the grid; GRID keeps 0.5.24's tile-by-tile follower",
       "FLIGHT: ON / OFF (ON to start) -- ON makes FLY from the party menu ask FLIGHT (free flight: 360 on a stick, true 45-degree diagonals on keys and d-pad, B to land, A held for speed) or MAP (the game's own FLY), asked over the party menu on every game (with WoobOS's modern party menu, inside its own window as two yes / no questions)",

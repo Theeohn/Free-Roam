@@ -82,7 +82,7 @@ mod.options:define({
   { key = "enabled",   label = "FREE ROAM",     type = "toggle", default = true },
   { key = "analog",    label = "STICK 360",     type = "toggle", default = true },
   { key = "diagonals", label = "KEY DIAGONALS", type = "toggle", default = true },
-  { key = "touchpad",  label = "TOUCHPAD",      type = "choice", default = "default",
+  { key = "touchpad",  label = "TOUCHPAD",      type = "choice", default = "360",
     choices = { { "DEFAULT", "default" }, { "DIAGONAL", "diagonal" }, { "360", "360" } } },
   { key = "truePace",  label = "TRUE PACE",     type = "toggle", default = false },
   { key = "follower",  label = "FOLLOWER",      type = "choice", default = "free",
@@ -217,7 +217,7 @@ local okScroll, errScroll = pcall(function() return V.require("smoothscroll").in
 if not okScroll then V.warn("smoothscroll install", errScroll) end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.1.1"
+mod.exports.version = "1.1.2"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()

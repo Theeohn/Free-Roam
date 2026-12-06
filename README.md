@@ -28,10 +28,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.1.1.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.1.2.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.1.1.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.1.2.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -70,7 +70,7 @@ In the Mod Manager (`F10`) → **Free Roam** → **OPTIONS**.
 | `SURF RIDE` | ON / OFF | ON: while surfing, the Pokémon you surf on is drawn under you (see [Surf ride](#surf-ride)). OFF: the game's own surf sprite, as always. |
 
 `FREE ROAM`, `STICK 360` and `KEY DIAGONALS` start ON; `TOUCHPAD` starts on
-DEFAULT; `TRUE PACE` starts OFF; `FOLLOWER` starts on FREE; `FLIGHT` and
+360; `TRUE PACE` starts OFF; `FOLLOWER` starts on FREE; `FLIGHT` and
 `SURF RIDE` start ON. Menus and everything else still read the d-pad the normal way.
 
 ## How it works

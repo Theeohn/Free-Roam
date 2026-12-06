@@ -3,6 +3,13 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.1.2] - 2026-12-06
+
+### Changed
+- **`TOUCHPAD` starts on 360:** the phone's on-screen d-pad walks (and
+  flies) exactly where your thumb points out of the box. DEFAULT (the
+  game's four directions) and DIAGONAL (eight) are still in the option.
+
 ## [1.1.1] - 2026-12-06
 
 ### Fixed
