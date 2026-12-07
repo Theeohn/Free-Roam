@@ -566,6 +566,10 @@ do
   blocked["5,5"], blocked["6,5"], blocked["15,3"] = true, true, true
   -- part of a big rock (General 336, a quarter of a 2x2 rock): not a perch
   mids["16,3"], blocked["16,3"] = 336, true
+  -- a small round rock on grass (General 0xe0); a peaked sea boulder's base
+  -- (General 0x17d): too pointy to stand on
+  mids["17,3"], blocked["17,3"] = 0xe0, true
+  mids["18,3"], blocked["18,3"] = 0x17d, true
   local realWalk = Collision.isWalkable
   Collision.isWalkable = function(cx, cy) return not blocked[cx .. "," .. cy] and realWalk(cx, cy) end
   Collision._widthCells, Collision._heightCells = 20, 20
@@ -574,6 +578,40 @@ do
   check(V.flightArm.perchKind(5, 5) == "roof", "Emerald: a General house-roof metatile is a roof perch")
   check(V.flightArm.perchKind(15, 3) == "rock", "a whole rock in one cell is a rock perch")
   check(V.flightArm.perchKind(16, 3) == nil, "a quarter of a big rock is not")
+  check(V.flightArm.perchKind(17, 3) == "rock", "a small round rock on land is a rock perch")
+  check(V.flightArm.perchKind(18, 3) == nil, "a pointed boulder is not")
+  -- a mountain's flat top (General 0x71), blocked: a clifftop; a cliff's face (0x75) is not
+  mids["17,6"], blocked["17,6"] = 0x71, true
+  mids["18,6"], blocked["18,6"] = 0x75, true
+  check(V.flightArm.perchKind(17, 6) == "top", "a mountain's flat top is a clifftop perch")
+  check(V.flightArm.perchKind(18, 6) == nil, "a cliff's face is not")
+  -- a blocked stretch of a top you can walk on (0x71 blocked at (17,8), walkable at (17,9)):
+  -- a clifftop too, and the walkable top beside it is ground to walk on onto
+  mids["17,8"], blocked["17,8"] = 0x71, true
+  mids["17,9"] = 0x71
+  layout._revision = layout._revision + 1
+  check(V.flightArm.perchKind(17, 8) == "top", "the blocked part of a walkable top is a clifftop")
+  check(V.flightArm.topGround(17, 9) == true, "the walkable top beside it is clifftop ground")
+  check(V.flightArm.topGround(3, 3) == false, "plain ground is not")
+  -- Hoenn's sandy and bumpy slopes (0xD0, 0xD1): walkable, but no landing there
+  behaviours["2,2"] = 0xD0
+  check(V.flightArm.landable(2, 2) == false, "a sandy slope is not landable")
+  behaviours["2,2"] = nil
+  check(V.flightArm.landable(2, 2) == true, "plain ground beside it is")
+  -- from a clifftop the player walks on onto the walkable top (and nowhere else)
+  F.state.perch = { kind = "top", mapKey = "x" }
+  check(F.perchAllows(17, 9) == true, "from a clifftop: on onto the walkable top")
+  check(F.perchAllows(3, 3) == false, "from a clifftop: not onto plain ground")
+  F.state.perch = nil
+  -- a secondary tileset's own small rock (Route 113's ash-grey one, Fallarbor 0x219)
+  do
+    mids["19,3"], blocked["19,3"] = 0x219, true
+    Collision._mapDef = { pair = "General__Fallarbor", midLayout = layout }
+    check(V.flightArm.perchKind(19, 3) == "rock", "a secondary tileset's small rock is a rock perch")
+    Collision._mapDef = { pair = "General__Petalburg", midLayout = layout }
+    check(V.flightArm.perchKind(19, 3) ~= "rock", "the same id in another tileset is not")
+    mids["19,3"], blocked["19,3"] = nil, nil
+  end
   check(V.flightArm.perchKind(3, 3) == nil, "plain ground is not")
   for _ = 1, F.RISE_FRAMES do frame() end
   teleport(5 * 16 + 8, 5 * 16 + 8)

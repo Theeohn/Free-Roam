@@ -577,6 +577,27 @@ do
   check(V.flightArm.perchKind(7, 5) == nil, "a cell with one roof tile is not")
   check(V.flightArm.perchKind(15, 3) == "rock", "COLL_BUOY (the four small rocks) is a rock perch")
   check(V.flightArm.perchKind(3, 3) == nil, "plain ground is not a perch")
+  -- a round boulder (one block drawn as one rock) at cells (10..11, 8..9), and
+  -- the same pebbly tiles as a cliff's corner at (14, 8) (one cell, not the
+  -- whole pattern)
+  do
+    local SIG = { 0x2b, 0x2c, 0x2c, 0x2d, 0x3b, 0x3c, 0x3c, 0x3d, 0x3b, 0x3c, 0x3c, 0x3d, 0x4b, 0x4c, 0x4c, 0x4d }
+    local walk0, tile0 = m.isWalkable, m.tileAt
+    m.isWalkable = function(self, x, y)
+      if (x == 10 or x == 11 or x == 14) and (y == 8 or y == 9) then return false end
+      return walk0(self, x, y)
+    end
+    m.tileAt = function(self, tx, ty)
+      if tx >= 20 and tx < 24 and ty >= 16 and ty < 20 then return SIG[(ty - 16) * 4 + (tx - 20) + 1] end
+      if tx >= 28 and tx < 30 and ty >= 16 and ty < 18 then return 0x2b end
+      return tile0(self, tx, ty)
+    end
+    check(V.flightArm.perchKind(10, 8) == "rock" and V.flightArm.perchKind(11, 9) == "rock",
+      "a round boulder's four cells are rock perches")
+    check(V.flightArm.perchKind(14, 8) == nil, "a cliff's pebbly corner is not")
+    check(V.flightArm.perchKind(12, 8) == nil, "beside the boulder is not")
+    m.isWalkable, m.tileAt = walk0, tile0
+  end
   rows = submenu(function(_, items) return items end, game, vanilla, mon, { battle = false })
   fly(rows)
   for _ = 1, F.RISE_FRAMES do frame() end

@@ -597,7 +597,33 @@ do
   rock.isWalkableCell = function() return false end
   rock.tileAt = function() return 0x03 end
   ow.map = rock
-  check(V.flightArm.perchKind(5, 0) == nil, "the same tile on Route 23 (its rock) is no roof")
+  check(V.flightArm.perchKind(5, 0) == "top", "the same tile on Route 23 is its terrace top: a clifftop, no roof")
+  -- the overworld's mesas (Route 9): the mountain texture and its rim are a
+  -- clifftop; a lone post cap of the plateau is not
+  local mesa = newMap("ROUTE_9")
+  mesa.def.tileset = "OVERWORLD"
+  mesa.isWalkableCell = function(_, x, y) return not (x >= 2 and x <= 4 and y >= 2 and y <= 4) end
+  mesa.tileAt = function(_, tx, ty)
+    local cx, cy = math.floor(tx / 2), math.floor(ty / 2)
+    if cx >= 2 and cx <= 4 and cy >= 2 and cy <= 4 then
+      if cx == 2 then return 0x27 end
+      if cx == 4 then return 0x24 end
+      return 0x11
+    end
+    return 0x2c
+  end
+  ow.map = mesa
+  check(V.flightArm.perchKind(3, 3) == "top" and V.flightArm.perchKind(2, 2) == "top", "a mesa's top and rim are a clifftop")
+  check(V.flightArm.perchKind(6, 3) == nil, "the ground beside it is not")
+  local posts = newMap("INDIGO_PLATEAU")
+  posts.def.tileset = "PLATEAU"
+  posts.isWalkableCell = function(_, x, y) return not (x == 8 and y == 8) end
+  posts.tileAt = function(_, tx, ty)
+    if math.floor(tx / 2) == 8 and math.floor(ty / 2) == 8 then return ty % 2 == 0 and 0x20 or 0x2e end
+    return 0x1b
+  end
+  ow.map = posts
+  check(V.flightArm.perchKind(8, 8) == nil, "a lone post's cap is no clifftop")
   ow.map = baseMap
 end
 rows = submenu(function(_, items) return items end, game, vanilla, mon, { battle = false })
