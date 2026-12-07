@@ -498,12 +498,44 @@ function M.install()
     end
     return true
   end
+  -- Clifftops: the flat rock tops of the mountains and mesas (Route 9's
+  -- pillars, Route 3's and Route 4's ranges, Route 23's stone terraces),
+  -- which can't be walked on but can hold you. A cell counts when its tiles
+  -- are the rock's own: the overworld's mountain texture and rim (three of
+  -- four will do, for a rounded corner), the plateau's terrace top and its
+  -- side posts (all four; the dark face under a terrace never). A lone cell
+  -- (a post's cap) is no clifftop.
+  local CLIFF_TILES = {
+    OVERWORLD = { need = 3, set = { [0x01] = true, [0x02] = true, [0x11] = true, [0x1e] = true, [0x24] = true,
+      [0x27] = true, [0x34] = true, [0x36] = true, [0x37] = true } },
+    PLATEAU = { need = 4, set = { [0x03] = true, [0x0d] = true, [0x20] = true, [0x21] = true,
+      [0x2e] = true, [0x2f] = true } },
+  }
+  local function cliffCell(map, cx, cy)
+    local def = map.def
+    local spec = CLIFF_TILES[def and def.tileset or ""]
+    if not spec or not map:inBounds(cx, cy) or map:isWalkableCell(cx, cy) then return false end
+    if namedRoof(map, cx, cy) then return false end
+    local n = 0
+    for j = 0, 1 do
+      for i = 0, 1 do
+        if spec.set[map:tileAt(cx * 2 + i, cy * 2 + j) or -1] then n = n + 1 end
+      end
+    end
+    return n >= spec.need
+  end
+  local function cliffTop(map, cx, cy)
+    if not cliffCell(map, cx, cy) then return false end
+    return cliffCell(map, cx - 1, cy) or cliffCell(map, cx + 1, cy)
+      or cliffCell(map, cx, cy - 1) or cliffCell(map, cx, cy + 1)
+  end
   Arm.perchKind = function(cx, cy)
     local ow = owNow()
     local map = ow and ow.map
     if not (map and map:inBounds(cx, cy)) then return nil end
     if map:isWalkableCell(cx, cy) or tileSays(map, "isWaterCell", cx, cy) then return nil end
     if namedRoof(map, cx, cy) then return "roof" end
+    if cliffTop(map, cx, cy) then return "top" end
     local PaletteFX, tsId, group = roofGroupOf(map)
     if not PaletteFX then return nil end
     local data = gameOf().data

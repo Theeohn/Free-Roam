@@ -967,6 +967,42 @@ function M.install()
     end
     return roofs
   end
+  -- The round boulders of the Johto tileset (Route 42's, Route 27's,
+  -- Blackthorn's, in the water or on land): one block drawn as one rock, its
+  -- rim of pebbles round all four cells -- wide and round enough to stand on.
+  -- Found by the block's 16 tiles; the rocky corners of a cliff, drawn with
+  -- the same pebbles, never make the whole pattern, and the pointed rocks of
+  -- a mountain are no perch.
+  local BOULDER = {
+    0x2b, 0x2c, 0x2c, 0x2d, 0x3b, 0x3c, 0x3c, 0x3d,
+    0x3b, 0x3c, 0x3c, 0x3d, 0x4b, 0x4c, 0x4c, 0x4d,
+  }
+  local boulderCache = setmetatable({}, { __mode = "k" })
+  local function boulderAt(map, cx, cy)
+    local hit = boulderCache[map]
+    if not hit then hit = {}; boulderCache[map] = hit end
+    local bx, by = cx - cx % 2, cy - cy % 2
+    local key = by * 4096 + bx
+    local v = hit[key]
+    if v == nil then
+      v = type(map.tileAt) == "function"
+      if v then
+        for i = 0, 15 do
+          local tx, ty = bx * 2 + i % 4, by * 2 + math.floor(i / 4)
+          if map:tileAt(tx, ty) ~= BOULDER[i + 1] then v = false break end
+        end
+      end
+      if v then
+        for j = 0, 1 do
+          for i = 0, 1 do
+            if not map:inBounds(bx + i, by + j) or map:isWalkable(bx + i, by + j) then v = false end
+          end
+        end
+      end
+      hit[key] = v
+    end
+    return v
+  end
   Arm.perchKind = function(cx, cy)
     local w = worldNow()
     local map = w and w.map
@@ -974,6 +1010,7 @@ function M.install()
     local coll = map:cellCollision(cx, cy)
     if coll == COLL_BUOY then return "rock" end
     if map:isWalkable(cx, cy) then return nil end
+    if boulderAt(map, cx, cy) then return "rock" end
     if Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(coll) then return nil end
     local roofs = roofsOf(w, map)
     if roofs[cy * (roofs.W or 0) + cx] then return "roof" end

@@ -68,7 +68,7 @@ local r2 = Mount.r2
 local S = {
   phase = "idle",   -- idle | rise | air | descend
   surf = nil,       -- the surf ride (below)
-  perch = nil,      -- on a roof / rock: { kind = "roof" | "rock", mapKey }
+  perch = nil,      -- on a roof / rock / clifftop: { kind = "roof" | "rock" | "top", mapKey }
   t = 0,            -- 0 on the ground .. 1 at cruise
   clock = 0,
   mon = nil, species = nil, art = nil, artIndex = nil,
@@ -221,8 +221,9 @@ function F.landable(cx, cy)
   return ok and yes == true
 end
 
--- A perch at (cx, cy): "roof" (a whole roof cell) or "rock" (a whole rock
--- cell in the water), else nil. The arm reads its tile data (lib/gen*).
+-- A perch at (cx, cy): "roof" (a whole roof cell), "rock" (a rock you can
+-- stand on) or "top" (a clifftop: a mountain's flat rock top that can't be
+-- walked onto), else nil. The arm reads its tile data (lib/gen*).
 function F.perchKind(cx, cy)
   local A = arm()
   if not (A and A.perchKind) then return nil end
@@ -233,7 +234,7 @@ function F.perchKind(cx, cy)
     V.warnOnce("flight.perch_kind", kind)
     return nil
   end
-  if kind == "roof" or kind == "rock" then return kind end
+  if kind == "roof" or kind == "rock" or kind == "top" then return kind end
   return nil
 end
 
@@ -255,11 +256,22 @@ end
 -- Perched: may the player step onto (cx, cy)? Only onto a cell of the same
 -- kind (a roof's edges hold them; a rock is a cell to stand on), or anywhere
 -- with GameShark's WALL WALK on. nil when not perched.
+-- From a clifftop the player may also walk on onto the same top where it
+-- can be walked on (the arm's topGround: never down a cliff or a ledge),
+-- which ends the perch there.
 function F.perchAllows(cx, cy)
   local P = S.perch
   if not P then return nil end
   if F.wallWalk() then return true end
-  return F.perchKind(cx, cy) == P.kind
+  if F.perchKind(cx, cy) == P.kind then return true end
+  if P.kind == "top" then
+    local A = arm()
+    if A and A.topGround then
+      local ok, yes = pcall(A.topGround, cx, cy)
+      if ok and yes == true then return true end
+    end
+  end
+  return false
 end
 
 -- The nearest cell to (x, z) that can be landed on, at most `radius` cells

@@ -673,6 +673,8 @@ function M.install()
   -- Plus nobody standing there.
   -- (doors and cave mouths are the warps outdoors; the engine's wider warp
   -- set also counts walkable ocean bridges, so it is not used here)
+  local SLOPES = { [0xD0] = true, [0xD1] = true }
+  local perchFamily   -- (below)
   local BEHAVIOUR_REFUSE = { "isWarpDoor", "isNonAnimDoor", "isWaterfall",
     "isIce", "isThinIce", "isCrackedIce", "isCrackedFloor", "isCrackedFloorHole", "isSpinTile",
     "isSecretBaseJumpMat" }
@@ -691,6 +693,14 @@ function M.install()
             if okT and yes then return false end
           end
         end
+        -- Hoenn's sandy and bumpy slopes (Route 111's, 115's, 119's, the
+        -- Safari Zone's, Jagged Pass'): the game slides you down them, so
+        -- no landing there (Ruby / Sapphire / Emerald's 0xD0 and 0xD1;
+        -- FireRed / LeafGreen have none)
+        if SLOPES[beh] then
+          local fam = perchFamily and perchFamily() or nil
+          if fam == "rs" or fam == "emerald" then return false end
+        end
       end
     end
     if Objects and type(Objects.at) == "function" then
@@ -705,13 +715,13 @@ function M.install()
   --
   -- The GBA games mark no tile as a roof, so lib/perch_gba names the roof
   -- metatiles of every vanilla outdoor tileset (read from the disassemblies),
-  -- and the single-cell rocks of the General tileset. A tileset it does not
+  -- and the small round rocks that sit whole in one cell. A tileset it does not
   -- know (a mod's own) is read by its shape instead: the cells of that
   -- tileset that cannot be walked on, joined to a door below them, above the
   -- door's own row and the wall row over it.
   local PerchData = nil
   local perchSets = {}
-  local function perchFamily()
+  perchFamily = function()
     local GV = optional("src.core.GameVersion")
     local id = GV and type(GV.get) == "function" and GV.get() or nil
     if id == "firered" or id == "leafgreen" then return "frlg", 640 end
@@ -1035,6 +1045,24 @@ function M.install()
     end
     return cells
   end
+  -- Clifftop ground (lib/flight): a walkable cell drawn as a mountain's top
+  -- or its rim (perch_gba's walktops), so a player on a clifftop walks on
+  -- onto the walkable part of the same top.
+  Arm.topGround = function(cx, cy)
+    if not (Collision and Collision.inBounds(cx, cy) and Collision.isWalkable(cx, cy)) then return false end
+    if Collision.isWater(cx, cy) then return false end
+    local mapDef = Collision._mapDef
+    local layout = mapDef and mapDef.midLayout
+    if not (layout and type(layout.midAt) == "function") then return false end
+    local fam, npri = perchFamily()
+    if not fam or not PerchData then return false end
+    local walk = PerchData.walktops and PerchData.walktops[fam]
+    local mid = layout:midAt(cx, cy)
+    local pri, sec = pairNames(mapDef.pair or layout.pair)
+    if not (walk and mid and pri) then return false end
+    local list = walk[mid < npri and pri or sec]
+    return list ~= nil and setOf(list)[mid] == true
+  end
   Arm.perchKind = function(cx, cy)
     if not (Collision and type(Collision.isWalkable) == "function" and type(Collision.isWater) == "function") then
       return nil
@@ -1054,9 +1082,14 @@ function M.install()
     local pri, sec = pairNames(mapDef.pair or layout.pair)
     if not (mid and pri) then return nil end
     local name = mid < npri and pri or sec
-    -- a whole rock in one cell (part-cell rocks are not perches)
-    if name == "general" and setOf(PerchData.rocks[fam])[mid] then return "rock" end
+    -- a small round rock, whole in one cell (part-cell and pointy rocks are
+    -- not perches)
+    local rocks = PerchData.rocks and PerchData.rocks[fam]
+    if rocks and rocks[name] and setOf(rocks[name])[mid] then return "rock" end
     if Collision.isWater(cx, cy) then return nil end
+    -- a clifftop: a mountain's flat rock top (no face or slope)
+    local tops = PerchData.tops and PerchData.tops[fam]
+    if tops and tops[name] and setOf(tops[name])[mid] then return "top" end
     local lists = PerchData[fam]
     local list = lists[name]
     if list then return setOf(list)[mid] and "roof" or nil end
