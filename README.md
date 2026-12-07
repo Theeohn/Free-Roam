@@ -28,10 +28,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.1.3.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.1.4.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.1.3.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.1.4.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -209,19 +209,41 @@ and the surf music starts. With no one to surf, or without the badge, it's a
 dip as before. Never onto a waterfall, a current or a whirlpool. Choose FLY
 to take off from the water again.
 
-**Roofs and rocks.** You can land on top of a building, or on a rock out in
-the water, and walk around up there:
+**Roofs, rocks and clifftops.** You can land on top of a building, on a
+rock wide and round enough to stand on, or on the flat top of a mountain or
+mesa that you can't walk onto, and walk around up there:
 
 - Only whole tiles count. A roof tile counts when the whole tile is roof,
-  and a rock counts when one tile holds the whole rock (like the cluster of
-  four small rocks on Crystal's Route 41). A tile that's only partly roof or
-  partly rock, such as a quarter of a big boulder, can't be landed on.
-- Only roofs: never a wall, a window, a sign, a fence, a balcony or a
-  tower's eaves. A roof is the top of a building, and you can't step from
-  one building's roof down onto another's, or onto a ledge below it.
+  and a rock counts when it holds a rock you could stand on: the cluster of
+  four small rocks on Crystal's Route 41, the big round boulders of Johto
+  (Route 27's, Route 42's, Blackthorn's, on land or in the water: all four
+  tiles of one), and the small round rocks of the GBA games, on land or in
+  the water. A tile that's only partly roof or partly rock, such as a
+  quarter of a rock in rough water, can't be landed on, and neither can the
+  pointed boulders and sea rocks of Hoenn and Kanto (too pointy to stand
+  on) or a cliff's rocky edge.
+- Clifftops: the flat rock tops of mountains and mesas, like Route 9's rock
+  pillars and the ranges along Routes 3 and 4 in Red / Blue / Yellow and
+  FireRed / LeafGreen, Route 23's stone terraces, the tops of Hoenn's
+  mountains, Mt. Ember's grey terraces and the flat-topped big rocks off
+  Route 128 and Five and Six Island. Never a cliff's face or its slopes.
+  Where a clifftop runs into the same top that can be walked on (much of
+  Hoenn's mountains, Sootopolis' rim), you can walk straight on from one to
+  the other. In Gold / Silver / Crystal the tops of mountains and mesas can
+  already be walked on, so you just land there.
+- Hoenn's sandy and bumpy slopes (Route 111's, the Safari Zone's, Jagged
+  Pass') slide you down, so you can't land on them.
+- Only roofs you could stand on: never a wall, a window, a sign, a fence, a
+  balcony, a tower's eaves or a building's front. The Pokémon Center's and
+  Mart's logo row is their front, not roof; the roof above it counts. Steep
+  roofs (Sootopolis' cones, the domed contest halls, the Weather
+  Institute's domes) don't count. A walled-off part of a roof, like the box
+  on Lilycove's department store, doesn't count, but the open deck round it
+  does. You can't step from one building's roof down onto another's, or
+  onto a ledge below it.
 - Up there you can only walk onto more of the same, so a roof's edges hold
-  you in and a rock is a single tile to stand on. With GameShark's WALL WALK
-  on you can walk off.
+  you in, and a rock is just its own tiles (a boulder's four). With
+  GameShark's WALL WALK on you can walk off.
 - Choose FLY to take off again, or MAP to fly to a town.
 - Nothing on the ground reaches you up there: no trainers, no wild battles,
   no talking to people below. Your follower waits out of sight until you're
@@ -235,9 +257,9 @@ Where the roofs come from:
 
 | Game | How roofs and rocks are found |
 | --- | --- |
-| Red / Blue / Yellow | Each tile's colour data: all four of its 8×8 pieces use the roof palette, so walls, windows and fences never count. The Pokémon League's roof on Indigo Plateau, drawn in the plateau's ground colours, is named on its own. These games have no rocks in their water. |
-| Gold / Silver / Crystal | Read from the art, as you'd see it: a building is its wall with its roof on top. The wall's tiles are learned at the doors (and at a gatehouse's side entrances, on a route with no door). Up each column, whatever sits on a wall and isn't wall is roof, a few rows deep at most. So a roof counts whatever its colour (the Ilex Forest gate south of Goldenrod is brown, Ecruteak's houses dark, Kanto's grey or red), and so do buildings without a door of their own. Walls, windows, signs, fences, rocks, a tower's face and the eaves down a tower's sides never count, and neither does the next building's wall above a roof. Tiles in grass or water colours are never a building. Any tile drawn wholly in the ROOF palette counts too. Rocks are the tiles whose collision byte marks the small rocks in the water. |
-| Ruby / Sapphire / Emerald / FireRed / LeafGreen | These games don't mark roofs at all, so Free Roam carries a list of the roof tiles of every original town and route tileset, built from the games' disassemblies, with buildings' faces taken off: rows and columns of windows, and the face of a tall building or tower, are never on it. Fortree's lone palm trees, wide enough to stand on, are on it too. A tileset a mod brings that isn't on the list (a new building, a new area, a whole new region) is read from its art instead, the same way the lists were made: the 8×8 pieces of each tile are read from the game's tile atlas, the wall's pieces are learned beside each door, and whatever stands on a wall and isn't wall, a few rows deep, is roof (eaves, single-cell posts and terrain running past a building left off). Rocks are the single-tile rocks of Ruby, Sapphire and Emerald (FireRed and LeafGreen draw theirs across four tiles, so they have none). |
+| Red / Blue / Yellow | Each tile's colour data: all four of its 8×8 pieces use the roof palette, so walls, windows and fences never count. The Pokémon League's roof on Indigo Plateau, drawn in the plateau's ground colours, is named on its own. These games have no rocks in their water. Clifftops are the mountains' own tiles: the overworld's mountain texture and rim, and the plateau's terrace tops and side posts (never the dark face below a terrace, and never a lone post's cap). |
+| Gold / Silver / Crystal | Read from the art, as you'd see it: a building is its wall with its roof on top. The wall's tiles are learned at the doors (and at a gatehouse's side entrances, on a route with no door). Up each column, whatever sits on a wall and isn't wall is roof, a few rows deep at most. So a roof counts whatever its colour (the Ilex Forest gate south of Goldenrod is brown, Ecruteak's houses dark, Kanto's grey or red), and so do buildings without a door of their own. Walls, windows, signs, fences, rocks, a tower's face and the eaves down a tower's sides never count, and neither does the next building's wall above a roof. Tiles in grass or water colours are never a building. Any tile drawn wholly in the ROOF palette counts too. Rocks are the tiles whose collision byte marks the small rocks in the water, and the round boulders: a block whose 16 tiles draw one whole boulder, rim to rim (a cliff's rocky corner never makes the whole pattern). |
+| Ruby / Sapphire / Emerald / FireRed / LeafGreen | These games don't mark roofs at all, so Free Roam carries a list of the roof tiles of every original town and route tileset, built from the games' disassemblies, with buildings' faces taken off: rows and columns of windows, and the face of a tall building or tower, are never on it. Fortree's lone palm trees, wide enough to stand on, are on it too. A tileset a mod brings that isn't on the list (a new building, a new area, a whole new region) is read from its art instead, the same way the lists were made: the 8×8 pieces of each tile are read from the game's tile atlas, the wall's pieces are learned beside each door, and whatever stands on a wall and isn't wall, a few rows deep, is roof (eaves, single-cell posts and terrain running past a building left off). Rocks are on a list too: the small round rocks that sit whole in one tile, on land or in the water, on all five games (the pointed boulders and sea rocks, rocks drawn across four tiles and the rocky edges of cliffs are left off), and so are clifftops: the flat rock tops of the mountains, mesas and big flat rocks that can't be walked on (never a face, slope or rim). |
 
 On Gen 1 and Gen 2 this works on any map, a mod's new ones included. On the
 GBA games it works on any map built from the original tilesets; with a mod's

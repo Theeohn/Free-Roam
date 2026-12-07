@@ -217,7 +217,7 @@ local okScroll, errScroll = pcall(function() return V.require("smoothscroll").in
 if not okScroll then V.warn("smoothscroll install", errScroll) end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.1.3"
+mod.exports.version = "1.1.4"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()
@@ -239,7 +239,7 @@ end
 -- mod.Free-Roam.flight_takeoff { species, level, art } and
 -- mod.Free-Roam.flight_landed { reason, x, y, species, perch }, reason one of
 -- landed | perched | fly | warp | failed | world.blacked_out |
--- battle.started | save.loaded | save.new_game (perch: "roof" | "rock" when
+-- battle.started | save.loaded | save.new_game (perch: "roof" | "rock" | "top" when
 -- set down on one), and mod.Free-Roam.flight_perch_left { reason } (walked |
 -- warp | world.blacked_out | save.loaded | save.new_game).
 mod.exports.flight = {
@@ -253,7 +253,7 @@ mod.exports.flight = {
       style = S.art and S.art.style or nil }
   end,
   altitude = function() return V.flight and V.flight.altitude() or 0 end,
-  -- on a roof or a rock: "roof" | "rock", else nil
+  -- on a roof, a rock or a clifftop: "roof" | "rock" | "top", else nil
   perch = function()
     local S = V.flight and V.flight.state
     return S and S.perch and S.perch.kind or nil

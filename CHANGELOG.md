@@ -3,6 +3,74 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.1.4] - 2026-12-07
+
+### Added
+- **Rocks redone: land on any rock you could stand on.**
+  - Gold / Silver / Crystal: the big round boulders of the Johto tileset
+    (Route 27, Route 42, Route 26, Blackthorn, Ecruteak, Goldenrod's
+    corner, the Ruins of Alph, in the water or on land). All four tiles of
+    one are a perch, and you can walk across it. Found by the block's 16
+    tiles drawing one whole boulder, so a cliff's rocky corner never counts.
+    Tested in `tests/flight_gen2.lua`.
+  - Ruby / Sapphire / Emerald / FireRed / LeafGreen: the small round rocks
+    that sit whole in one tile, on land as well as in the water (Route 111's
+    desert, Route 113's ash, the Safari Zone, Sky Pillar's shore, Kanto's
+    Route 4 and Route 19, Mt. Ember, Kindle Road, Five Island). FireRed and
+    LeafGreen get rocks for the first time. The rock lists in
+    `lib/perch_gba.lua` are now keyed by tileset like the roof lists, so a
+    town's or route's own tileset can name its rocks. Tested in
+    `tests/perch_gba.lua` and `tests/flight_gen3.lua`.
+  - Left off on purpose: the pointed boulders and sea rocks of Hoenn and
+    the Sevii Islands (too pointy to stand on), rocks drawn across four
+    tiles, mountains, and the rocky edges of cliffs and islands.
+  - Red / Blue / Yellow: their towns and routes have no free-standing
+    rocks, only mountains (see clifftops).
+- **Clifftops: land on the flat top of a mountain or mesa.** The rock tops
+  you can't walk onto can hold you now, never a cliff's face, slopes or rim:
+  - Red / Blue / Yellow: the overworld's mountains and mesas (Route 9's
+    pillars, the ranges of Routes 3, 4 and 22, the towns' borders), read
+    from their tiles, a rounded corner included; Route 23's stone terraces
+    and their side posts (never the dark face under a terrace or a lone
+    post's cap). Tested in `tests/flight_gen1.lua`.
+  - FireRed / LeafGreen: the inner tops of Kanto's mesas and ranges (not
+    their outer slopes), Mt. Ember's and Kindle Road's grey terraces, the
+    flat tops of the big rocks at Five Island's Resort Gorgeous, Six
+    Island's Outcast Island and Tanoby.
+  - Ruby / Sapphire / Emerald: the flat tops of Hoenn's mountains where they
+    can't be walked on (pink, Route 113-115's olive, Mt. Chimney and Jagged
+    Pass's red-brown, Sootopolis' and Mossdeep's white), and the big
+    flat-topped rock in Route 128's shallows, the tops' rims included. Where
+    a clifftop runs into the same top that can be walked on, you walk
+    straight on from one to the other (`P.walktops`), so you're never stuck
+    up there needing FLY to get down.
+  - Gold / Silver / Crystal: their mountain and mesa tops can already be
+    walked on, so nothing changes.
+  - Listed in `lib/perch_gba.lua` (`P.tops`) for the GBA games; tested in
+    `tests/perch_gba.lua` and `tests/flight_gen3.lua`.
+- **GBA roofs checked building by building: only roofs you could stand on.**
+  Every outdoor building of Ruby / Sapphire / Emerald / FireRed / LeafGreen
+  was looked over by eye, and the lists in `lib/perch_gba.lua` fixed by
+  hand:
+  - Never a building's front: the Pokémon Center's and Mart's logo row,
+    the strip above a gym's door, the windows and signs of a face. The roof
+    behind and above them counts, back to its top edge.
+  - Never a steep roof: Sootopolis' cone roofs, the domed contest halls
+    (Slateport, Fallarbor, Verdanturf), the Weather Institute's domes, the
+    Battle Frontier's domes and pyramid.
+  - A walled-off part of a roof doesn't count, the open deck round it does
+    (Lilycove's department store).
+  - Roofs that were missing are on now: the Sevii Islands' harbours, Five
+    Island Meadow's house, Cerulean's bike shop, the Power Plant, Cinnabar's
+    lab, Fuchsia's Safari office and houses, the backs of Viridian's,
+    Pewter's and Celadon's buildings.
+  - Ruby / Sapphire now keep their own list instead of only the ids Emerald
+    agreed on, so their Centers' and Marts' roofs are on.
+
+### Changed
+- **No landing on Hoenn's sandy and bumpy slopes** (Route 111, 115, 119,
+  the Safari Zone, Jagged Pass): the game slides you down them.
+
 ## [1.1.3] - 2026-12-06
 
 ### Fixed
