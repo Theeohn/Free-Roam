@@ -874,4 +874,25 @@ do
   game.badges = nil
 end
 
+-- ---- FREE ROAM switched off between cells: back on the grid at once ----------------
+do
+  F.abort("test")
+  F.state.perch = nil
+  stackStates = {}
+  w.map = newMap("ROUTE_29")
+  w.playerState = FieldMoves.PLAYER_NORMAL
+  p.cellX, p.cellY, p.px, p.py, p.moving = 4, 4, 64, 64, false
+  w._frX = nil
+  hold({ "right", "down" })
+  for _ = 1, 5 do frame() end
+  hold({})
+  frame()
+  local off = (p.px % 16 ~= 0) or (p.py % 16 ~= 0)
+  check(off, "a diagonal walk stopped between cells", p.px .. "," .. p.py)
+  opts.enabled = false
+  frame()
+  check(p.px == p.cellX * 16 and p.py == p.cellY * 16, "FREE ROAM off: on the grid at once", p.px .. "," .. p.py)
+  opts.enabled = true
+end
+
 H.report("flight_gen2")

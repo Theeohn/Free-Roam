@@ -758,6 +758,21 @@ do
   check(F.state.surf.mon == lapras, "one surf per pick: the next is the game's own surfer again")
   p.surfing = false
   frame()
+  -- a surf with no Pokemon to draw (none in the party knows SURF): the game's
+  -- sprite; the next surf with one looks again
+  game.save.party = { mon }
+  p.surfing = true
+  frame()
+  check(not F.surfRiding() and F.state.surf.mon == nil, "no surfer in the party: the game's own sprite")
+  p.surfing = false
+  frame()
+  game.save.party = { mon, lapras, seel }
+  p.surfing = true
+  frame()
+  check(F.surfRiding() and F.state.surf.mon == lapras, "the next surf, with a surfer, rides again",
+    F.state.surf.mon and F.state.surf.mon.species)
+  p.surfing = false
+  frame()
   submenu(function(_, items) return items end, game, vanilla, seel, { battle = false })
   p.surfing = true
   frame()

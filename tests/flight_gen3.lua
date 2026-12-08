@@ -887,4 +887,90 @@ do
   GV.get = realGet
 end
 
+-- ---- GameShark's WALL WALK on the free walk's diagonals --------------------------------
+-- its canEnter wrap frees a step only from the player's own cell; a diagonal's
+-- second leg is asked from the cell beside the player, and is asked again from
+-- the player's cell, where the cheat's yes counts (and the game's plain yes
+-- never cuts a corner it refuses)
+do
+  local I = arm._internal
+  local savedEnter, savedWalk, savedIn = Collision.canEnter, Collision.isWalkable, Collision.inBounds
+  Collision.inBounds = function(cx, cy) return cx >= 0 and cy >= 0 and cx < 20 and cy < 20 end
+  Collision.isWalkable = function() return true end
+  local wall, cheat = {}, false
+  local function engine(_, tx, ty)
+    if not Collision.inBounds(tx, ty) then return false, "bounds" end
+    if wall[tx .. "," .. ty] then return false, "tile" end
+    return true, nil
+  end
+  Collision.canEnter = function(g, tx, ty, o)
+    local a, r = engine(g, tx, ty, o)
+    if a or not cheat then return a, r end
+    o = o or {}
+    if not (tonumber(o.fromX) == tonumber(Player.cellX) and tonumber(o.fromY) == tonumber(Player.cellY)) then return a, r end
+    if r == "bounds" then return false, r end
+    return true, "gameshark_walk"
+  end
+  Player.cellX, Player.cellY, Player.moving = 3, 3, false
+  wall["4,3"], wall["4,4"] = true, true
+  check(I.blockedCell(game, 4, 3) ~= nil and I.blockedCell(game, 4, 4) ~= nil, "WALL WALK off: the wall and the diagonal into it are shut")
+  cheat = true
+  check(I.blockedCell(game, 4, 3) == nil, "WALL WALK on: straight into the wall")
+  check(I.blockedCell(game, 4, 4) == nil, "WALL WALK on: diagonally into the wall too")
+  -- someone on the diagonal: never asked again from the player's cell (a
+  -- mod counts that ask as the player touching them)
+  local asked = 0
+  local cheatEnter = Collision.canEnter
+  Collision.canEnter = function(g, tx, ty, o)
+    if tx == 4 and ty == 4 then
+      if o and o.fromX == Player.cellX and o.fromY == Player.cellY then asked = asked + 1 end
+      return false, "entity"
+    end
+    return cheatEnter(g, tx, ty, o)
+  end
+  check(I.blockedCell(game, 4, 4) == "entity" and asked == 0, "someone on the diagonal: not asked from the player's cell", asked)
+  Collision.canEnter = cheatEnter
+  cheat = false
+  wall = { ["4,3"] = true, ["3,4"] = true }
+  check(I.blockedCell(game, 4, 4) ~= nil, "a corner between two walls stays shut (the game's own yes never cuts it)")
+  -- the game's own step refuses a cell the cheat opened: GameShark's tryMove
+  -- wrap (outside ours) takes it, its forced step an ordinary one
+  cheat = true
+  wall = { ["4,3"] = true }
+  Player.cellX, Player.cellY, Player.px, Player.py, Player.moving = 3, 3, 48, 48, false
+  local ours = Player.tryMove
+  local forced = 0
+  Player.tryMove = function(dir, g, run, inp)
+    if cheat and not Player.moving and dir == "right" then
+      forced = forced + 1
+      Player.moving, Player.targetX, Player.targetY = true, Player.cellX + 1, Player.cellY
+      return "step", "gameshark_full_noclip"
+    end
+    return ours(dir, g, run, inp)
+  end
+  local realEngineEnter = Collision.canEnter
+  local savedBeh = Collision.behavior
+  Collision.behavior = function() return 0 end
+  Collision.canEnter = function(g, tx, ty, o)   -- the game's own step: refused
+    if tx == 4 and ty == 3 then return false, "tile" end
+    return realEngineEnter(g, tx, ty, o)
+  end
+  local okA, kind = pcall(I.attempt, game, "right", false, inp)
+  check(okA and kind == "ordinary" and forced == 1, "a step the game refuses, a mod's tryMove wrap takes",
+    tostring(kind) .. " forced " .. forced)
+  Player.moving, Player.targetX, Player.targetY = false, nil, nil
+  -- nobody wrapped outside: refused as before, asked once
+  Player.tryMove = ours
+  local calls = 0
+  Collision.canEnter = function(g, tx, ty, o)
+    if tx == 4 and ty == 3 then calls = calls + 1; return false, "tile" end
+    return realEngineEnter(g, tx, ty, o)
+  end
+  okA, kind = pcall(I.attempt, game, "right", false, inp)
+  check(okA and kind == nil, "no wrap outside ours: refused", tostring(kind))
+  Collision.behavior = savedBeh
+  Collision.canEnter, Collision.isWalkable, Collision.inBounds = savedEnter, savedWalk, savedIn
+  Player.cellX, Player.cellY, Player.px, Player.py, Player.moving = 3, 3, 48, 48, false
+end
+
 H.report("flight_gen3")
