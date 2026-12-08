@@ -106,6 +106,61 @@ function M.install()
     if sx then g.setScissor(sx, sy, sw, sh) end
   end
 
+  -- ---- the split's watch on the canvas -------------------------------------
+  --
+  -- While the pass is split, the canvas being drawn into is one of our
+  -- segments, holding only what came after the player. Anything that reads
+  -- the current canvas to work on the whole frame -- Gen 3's weather tint
+  -- (rain, snow, storms, shade, drought), Ruby / Sapphire's lightning flash
+  -- and orb glow, the mosaic, the Flash glow's fallback, any mod's effect --
+  -- saw a part of the frame: the map and the player vanished under the
+  -- weather tint, and its next frame drew a canvas onto itself (a crash). So
+  -- for the split's lifetime love.graphics.getCanvas is watched: asked while
+  -- the canvas is our world segment, it first folds the split back into the
+  -- real canvas (the frame is drawn unsplit and unshifted from there: the
+  -- player is baked in) and answers with the real canvas. Our own calls go
+  -- to the real functions. (Frames whose draw starts from the real canvas
+  -- -- Gen 3's battle transition and door wipe -- are never split at all:
+  -- see beginWorldPass.)
+  local rawGet, rawSet = nil, nil
+  local watching = false
+  local function getC() local g = G(); return (rawGet or g.getCanvas)() end
+  local function setC(c) local g = G(); return (rawSet or g.setCanvas)(c) end
+  local fold  -- (below)
+
+  local function isWorldSegment(c)
+    if not c then return false end
+    local segs = L.segs
+    for i = 1, #segs do
+      if segs[i].canvas == c and not segs[i].held then return true end
+    end
+    return false
+  end
+
+  local function watchedGet(...)
+    local c = rawGet(...)
+    if L.hasP and not L.merged and isWorldSegment(c) then
+      fold("read")
+      return rawGet(...)
+    end
+    return c
+  end
+  local function watch()
+    if watching then return end
+    local g = G()
+    if not (g and type(g.getCanvas) == "function" and type(g.setCanvas) == "function") then return end
+    rawGet, rawSet = g.getCanvas, g.setCanvas
+    g.getCanvas = watchedGet
+    watching = true
+  end
+  local function unwatch()
+    if not watching then return end
+    local g = G()
+    -- (only ours is taken back: a function set over ours since stays)
+    if g.getCanvas == watchedGet then g.getCanvas = rawGet end
+    rawGet, rawSet, watching = nil, nil, false
+  end
+
   -- draw `src` over `dst` 1:1, state untouched
   local function stamp(g, dst, src, replace)
     g.push("all")
@@ -113,7 +168,7 @@ function M.install()
     g.setScissor()
     g.setShader()
     g.setColor(1, 1, 1, 1)
-    g.setCanvas(dst)
+    setC(dst)
     if replace then
       g.setBlendMode("replace", "premultiplied")
     else
@@ -133,6 +188,30 @@ function M.install()
     L.merged = true
   end
 
+  -- the split folded back into the real canvas mid-pass (see watch): the
+  -- whole frame so far on it, the segments emptied, the rest of the pass on
+  -- the real canvas. The last world segment is kept aside and laid over the
+  -- frame at the pass's end, in case something still draws into it (a
+  -- push("all") restoring it as the canvas).
+  fold = function(why)
+    local okM, errM = pcall(merge)
+    if not okM then V.warnOnce("smoothscroll.fold_" .. tostring(why), errM) end
+    local g = G()
+    local last = nil
+    for i = 1, #L.segs do
+      local seg = L.segs[i]
+      if not seg.held then last = seg.canvas end
+      local okClr = pcall(function()
+        setC(seg.canvas)
+        clearAll(g, 0, 0, 0, 0)
+      end)
+      if not okClr then last = nil end
+    end
+    L.foldSeg = last
+    L.hasP, L.merged, L.folded = false, true, true
+    setC(L.A)
+  end
+
   -- a fresh, cleared segment canvas made current. The { canvas, held }
   -- entries are kept and refilled rather than made anew each capture: only
   -- L.segs points at them, and it is emptied at every pass.
@@ -145,7 +224,7 @@ function M.install()
     if not e then e = {}; segEntries[i] = e end
     e.canvas, e.held = c, held
     L.segs[i] = e
-    g.setCanvas(c)
+    setC(c)
     clearAll(g, 0, 0, 0, 0)
     return c
   end
@@ -268,7 +347,7 @@ function M.install()
       return drawFn()
     end
     if L.wooble then return woobleCapture(g, L.wooble, drawFn, noTag) end
-    local cur = g.getCanvas()
+    local cur = getC()
     local R = L.renderer
     if not L.hasP then
       if not (R and cur and cur == R.worldCanvas and R.worldActive ~= false) then
@@ -277,6 +356,7 @@ function M.install()
       L.A = cur
       for i = #L.segs, 1, -1 do L.segs[i] = nil end
       for i = #L.held, 1, -1 do L.held[i] = nil end
+      watch()
     else
       -- a later capture must find the pass still on the last world segment
       local last = L.segs[#L.segs]
@@ -416,11 +496,31 @@ function M.install()
 
   -- ---- the pass seams ------------------------------------------------------
 
+  -- Gen 3 draws its battle transition and door (barn) wipe over the field
+  -- after it, from the real canvas (the transition copies it whole): a split
+  -- frame would leave the player and what follows it out of that copy and on
+  -- top of the wipe. Those frames are not split.
+  local function worldWipes()
+    local T = package.loaded["src.core.game3.battle_transition"]
+    if type(T) == "table" and type(T.isActive) == "function" then
+      local okT, on = pcall(T.isActive)
+      if okT and on then return true end
+    end
+    local F = package.loaded["src.ui.game3.fade"]
+    if type(F) == "table" and type(F.barnDoorWipeActive) == "function" then
+      local okF, on = pcall(F.barnDoorWipeActive)
+      if okF and on then return true end
+    end
+    return false
+  end
+
   local innerBegin = Renderer.beginWorldPass
   if type(innerBegin) == "function" then
     function Renderer:beginWorldPass(...)
       L.renderer = self
       L.hasP, L.merged, L.shiftedRedraws, L.folded = false, false, false, false
+      L.foldSeg = nil
+      unwatch()
       for i = #L.segs, 1, -1 do L.segs[i] = nil end
       for i = #L.held, 1, -1 do L.held[i] = nil end
       if V.layerSerial ~= L.lastSerial then
@@ -429,6 +529,7 @@ function M.install()
         L.stale = L.stale + 1
       end
       L.active = subpixelOn() and L.stale <= STALE_DRAWS and G() ~= nil
+        and not worldWipes()
       passCount = passCount + 1
       L.wooble = L.active and woobleField() or nil
       -- stay the outermost blit (a mod wrapped after us)
@@ -447,12 +548,30 @@ function M.install()
           V.warnOnce("smoothscroll.merge", errM)
         end
       end
+      local world = self.worldCanvas
+      if L.foldSeg and world and world ~= L.foldSeg then
+        local okS, errS = pcall(stamp, G(), world, L.foldSeg, false)
+        if not okS then V.warnOnce("smoothscroll.fold_rest", errS) end
+        L.foldSeg = nil
+      end
+      unwatch()
       return innerEnd(self, ...)
     end
   end
 
-  -- a mid-pass canvas swap (weather colour maps): fold the split back first so
-  -- the swap sees the whole frame, and draw this frame unsplit and unshifted
+  -- A mid-pass canvas swap (Gen 3's weather colour maps: rain, snow, storms,
+  -- shade, drought). The caller keeps the canvas it was drawing into and,
+  -- once the swap is taken, draws THAT canvas -- the whole frame, as it
+  -- believes -- tinted into the replacement, and keeps it as its spare for
+  -- the next frame. While the pass is split, that canvas is one of our
+  -- segments: it held only what came after the player, so the map and the
+  -- player vanished from the frame, and the segment, reused by us the next
+  -- frame as the caller's spare, ended in a draw of a canvas onto itself (a
+  -- crash). So the split is folded first into the very canvas the caller
+  -- holds, that canvas is made the engine's world canvas for the swap, and
+  -- the world canvas it stands for comes into our pool in its place: the
+  -- caller tints the whole frame, and nothing it keeps is ours any more.
+  -- This one frame is drawn unsplit and unshifted (the player is baked in).
   local innerExchange = Renderer.exchangeWorldCanvas
   if type(innerExchange) == "function" then
     function Renderer:exchangeWorldCanvas(current, replacement, ...)
@@ -461,18 +580,37 @@ function M.install()
       if L.wooble then L.folded = true end
       if L.hasP and not L.merged then
         local g = G()
-        local okM, errM = pcall(merge)
-        if not okM then V.warnOnce("smoothscroll.merge_exchange", errM) end
+        -- which of our segments the caller is drawing into, if any
+        local slot = nil
         local segs = L.segs
         for i = 1, #segs do
-          if current == segs[i].canvas then current = L.A end
+          if current == segs[i].canvas then slot = i end
         end
-        if g then g.setCanvas(L.A) end
+        local okM, errM = pcall(merge)
+        if not okM then V.warnOnce("smoothscroll.merge_exchange", errM) end
         L.hasP = false
-        -- the player is baked into the frame now: shifting it would wobble
-        -- the player by the sub-pixel and make the whole world seem to
-        -- jitter around it, so this one frame is drawn unshifted
         L.folded = true
+        if slot and okM and g and self.worldCanvas == L.A then
+          -- the whole frame into the caller's canvas, and that canvas in
+          -- the world canvas's place
+          local okS, errS = pcall(stamp, g, current, L.A, true)
+          if okS then
+            local poolIndex = nil
+            for i = 1, #L.pool do
+              if L.pool[i] == current then poolIndex = i end
+            end
+            if poolIndex then L.pool[poolIndex] = L.A end
+            self.worldCanvas = current
+            L.A = current
+            setC(current)
+            return innerExchange(self, current, replacement, ...)
+          end
+          V.warnOnce("smoothscroll.fold_exchange", errS)
+        end
+        -- (could not fold into the caller's canvas: the whole frame is on the
+        -- world canvas at least, and the caller is pointed at it)
+        if slot then current = L.A end
+        if g then setC(L.A) end
       end
       return innerExchange(self, current, replacement, ...)
     end
