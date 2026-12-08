@@ -289,6 +289,29 @@ function M.install()
     return lookMap:cellCollision(x, y)
   end
 
+  -- a person in the player's way on (cx, cy): the npc the world answers
+  -- for the cell (a big object fills its whole blob), then any entity on it
+  -- (or, with `stepping`, moving into it). NPCs and entities block as a
+  -- wall, the body is not a sprite; the party follower never blocks the
+  -- player (lib/follow's passesPlayer: it can be out of sight).
+  local function personAt(world, p, cx, cy, stepping)
+    local okF, Follow = pcall(V.require, "follow")
+    local passes = okF and type(Follow) == "table" and Follow.passesPlayer or nil
+    local npc = callOr(world, "npcAt", nil, cx, cy)
+    if npc and npc ~= p and not npc.passable and not (passes and passes(npc, world)) then
+      return npc
+    end
+    for _, e in ipairs(world.entities or {}) do
+      if e ~= p and not e.passable
+         and ((e.cellX == cx and e.cellY == cy)
+           or (stepping and e.moving and e.targetX == cx and e.targetY == cy))
+         and not (passes and passes(e, world)) then
+        return e
+      end
+    end
+    return nil
+  end
+
   local function cellVerdict(world, p, cx, cy, dir)
     local map = world.map
     if not map:inBounds(cx, cy) then return "bounds" end
@@ -310,15 +333,7 @@ function M.install()
     if not (walkable and permitted) then return "tile" end
     if forcedAt(world, cx, cy) then return "forced" end
     -- NPCs and entities block as a wall; the body is not a sprite
-    local npc = callOr(world, "npcAt", nil, cx, cy)
-    if npc and npc ~= p and not npc.passable then return "entity" end
-    for _, e in ipairs(world.entities or {}) do
-      if e ~= p and not e.passable
-         and ((e.cellX == cx and e.cellY == cy)
-           or (e.moving and e.targetX == cx and e.targetY == cy)) then
-        return "entity"
-      end
-    end
+    if personAt(world, p, cx, cy, true) then return "entity" end
     return nil
   end
 
@@ -682,11 +697,7 @@ function M.install()
       end
     end
     if forcedAt(w, cx, cy) then return false end
-    local npc = callOr(w, "npcAt", nil, cx, cy)
-    if npc and npc ~= p and not npc.passable then return false end
-    for _, e in ipairs(w.entities or {}) do
-      if e ~= p and not e.passable and e.cellX == cx and e.cellY == cy then return false end
-    end
+    if personAt(w, p, cx, cy, false) then return false end
     return true
   end
   Arm.isPlayer = function(m)
@@ -1179,11 +1190,7 @@ function M.install()
     if not okC or coll == nil then return false end
     if type(Permissions.isWaterfall) == "function" and Permissions.isWaterfall(coll) then return false end
     if forcedAt(w, cx, cy) then return false end
-    local npc = callOr(w, "npcAt", nil, cx, cy)
-    if npc and npc ~= p and not npc.passable then return false end
-    for _, e in ipairs(w.entities or {}) do
-      if e ~= p and not e.passable and e.cellX == cx and e.cellY == cy then return false end
-    end
+    if personAt(w, p, cx, cy, false) then return false end
     return Arm.surfMon() ~= nil
   end
   -- touch down already on the Pokemon's back (runSurf's player state and
@@ -1487,6 +1494,18 @@ function M.install()
         end
         return unpackResults(outF, 2, outF.n)
       end
+    end
+    -- FREE ROAM switched off with the body between cells: back on the grid
+    -- at once (as Gen 1 and Gen 3 do), so the next native step starts from
+    -- its own cell instead of popping there from where the body stood
+    if not optionOn() and self._frX ~= nil then
+      local p = self.player
+      if p and not p.moving then
+        p.px, p.py = p.cellX * 16, p.cellY * 16
+        p._frMoved = false
+      end
+      self._frX, self._frZ, self._frMoved = nil, nil, false
+      self._frTrueX, self._frTrueY = nil, nil
     end
     local heading = self._frHeading
     local paused = (self._frPause or 0) > 0
@@ -1866,5 +1885,14 @@ end
 
 M.active = function() return false end
 M.position = function() return nil end
+
+-- the engine module this arm's hooks hang on: the live install is kept on it
+-- (main.lua), so a reload of the mods (the dev F5 hot reload) finds the hooks
+-- already there and hands them the new mod instead of installing a second set
+M.anchor = function()
+  local ok, m = pcall(require, "src.world.gen2.World")
+  if ok and type(m) == "table" then return m end
+  return nil
+end
 
 return M

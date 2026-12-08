@@ -59,6 +59,18 @@ function M.install()
     if V.subpixel then V.subpixel.x, V.subpixel.y = 0, 0 end
   end
 
+  -- what stands on (cx, cy) in the player's way: Collision.occupied (a mod
+  -- may hook it), less the party follower, which never blocks the player
+  -- (lib/follow's passesPlayer: it can be out of sight)
+  local function occupant(ow, list, cx, cy, p)
+    local e = Collision.occupied(list, cx, cy, p)
+    if e == nil then return nil end
+    local okF, Follow = pcall(V.require, "follow")
+    if not (okF and type(Follow) == "table" and Follow.passesPlayer) then return e end
+    if not Follow.passesPlayer(e, ow) then return e end
+    return Follow.blocker(list, cx, cy, p, ow)
+  end
+
   -- the same questions Collision.canMove asks for a grid step, asked of one
   -- cell; the player's OWN cell never blocks (it must always be free to leave
   -- wherever it stands). Returns "bounds" | "tile" | "entity" or nil.
@@ -72,7 +84,7 @@ function M.install()
        and Collision.pairBlocked(map, p, p.cellX, p.cellY, cx, cy) then
       return "tile"
     end
-    if Collision.occupied(state.entities, cx, cy, p) then return "entity" end
+    if occupant(state, state.entities, cx, cy, p) then return "entity" end
     return nil
   end
 
@@ -457,7 +469,7 @@ function M.install()
     end
     local okT, tile = pcall(map.cellTile, map, cx, cy)
     if okT and tile ~= nil and ledgeTile(ow, tile) then return false end
-    if Collision.occupied(ow.entities, cx, cy, p) then return false end
+    if occupant(ow, ow.entities, cx, cy, p) then return false end
     return true
   end
   Arm.isPlayer = function(m)
@@ -685,7 +697,7 @@ function M.install()
     local map = ow and ow.map
     if not (map and ow.player) then return false end
     if not tileSays(map, "isWaterCell", cx, cy) then return false end
-    if Collision.occupied(ow.entities, cx, cy, ow.player) then return false end
+    if occupant(ow, ow.entities, cx, cy, ow.player) then return false end
     return Arm.surfMon() ~= nil
   end
   -- touch down already on the Pokemon's back: the ride's descent is the
@@ -1228,5 +1240,14 @@ end
 -- defaults before install (so exports are safe to call early)
 M.active = function() return false end
 M.position = function() return nil end
+
+-- the engine module this arm's hooks hang on: the live install is kept on it
+-- (main.lua), so a reload of the mods (the dev F5 hot reload) finds the hooks
+-- already there and hands them the new mod instead of installing a second set
+M.anchor = function()
+  local ok, m = pcall(require, "src.world.OverworldController")
+  if ok and type(m) == "table" then return m end
+  return nil
+end
 
 return M

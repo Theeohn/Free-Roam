@@ -262,6 +262,21 @@ function M.install()
     })
     if not ok then return "tile" end
     if ent then return specialCell(bx, by) end
+    -- a diagonal's second leg starts from a cell beside the player, and a mod
+    -- that lets the PLAYER through (GameShark's WALL WALK: steps from the
+    -- player's own cell only) says no to it there. Asked again from the
+    -- player's cell: a mod's yes (it names a reason; the engine's own yes
+    -- names none, so a corner the game refuses stays refused) lets it by.
+    -- Never for someone standing there ("entity"): asked from the player's
+    -- cell, Untamed Advanced counts that as touching its wild Pokemon.
+    if why ~= "entity" and (ax ~= Player.cellX or ay ~= Player.cellY) then
+      local ok2, ent2, why2 = pcall(Collision.canEnter, game, bx, by, {
+        fromX = Player.cellX, fromY = Player.cellY, dir = dir,
+        surfing = Player.surfing or Player.underwater,
+        elevation = Player.currentElevation,
+      })
+      if ok2 and ent2 and why2 ~= nil then return specialCell(bx, by) end
+    end
     return why or "tile"
   end
 
@@ -322,6 +337,7 @@ function M.install()
   --   "ordinary"  a plain one-cell step began (the body's to finish)
   --   "special"   a ledge / stairs / warp / connection / push began or fired
   --   nil         refused (wall bump, turn latch, busy): nothing started
+  local ourTry = nil   -- this arm's Player.tryMove (set where it is made, below)
   local function attempt(game, dir, run, input)
     -- tryMove turns the player to the step's cardinal. On a diagonal the body
     -- crosses cell lines on alternating axes, so letting that stand would flip
@@ -332,6 +348,14 @@ function M.install()
     Player.facing = dir
     Player.turnArmed = false
     local result = innerTry(dir, game, run, input)
+    -- the free walk found the cell open (Collision.canEnter, which mods wrap)
+    -- but the game's own step refused it: a mod that wrapped Player.tryMove
+    -- after us (GameShark's WALL WALK: its own forced step through anything
+    -- the step itself refuses) has its say, once
+    if result == "blocked" and not Player.moving and ourTry ~= nil
+       and type(Player.tryMove) == "function" and Player.tryMove ~= ourTry then
+      result = Player.tryMove(dir, game, run, input)
+    end
     seamCrossed(result)
     local ordinary = result == "step" and Player.moving and not Player.jumping
        and not Player.biking and not Player.dismounting
@@ -1769,6 +1793,7 @@ function M.install()
     seamCrossed(a)
     return a, b2, c2
   end
+  ourTry = Player.tryMove
 
   -- ---- the sprite ------------------------------------------------------------
   -- While the body walks natively the player is idle, so native would hold the
@@ -1983,11 +2008,21 @@ function M.install()
     blankDirs = blankDirs,
     headingOf = headingOf,
     blockedCell = blockedCell,
+    attempt = attempt,
     body = function() return body end,
   }
 end
 
 M.active = function() return false end
 M.position = function() return nil end
+
+-- the engine module this arm's hooks hang on: the live install is kept on it
+-- (main.lua), so a reload of the mods (the dev F5 hot reload) finds the hooks
+-- already there and hands them the new mod instead of installing a second set
+M.anchor = function()
+  local ok, m = pcall(require, "src.core.game3.player")
+  if ok and type(m) == "table" then return m end
+  return nil
+end
 
 return M

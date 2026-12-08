@@ -1102,7 +1102,8 @@ local function surfFrame()
     riding = ok and r == true
   end
   if not riding then
-    if SR.mon ~= nil or SR.on then dropSurf() end
+    -- (a surf no Pokemon could be found for ends too: the next one looks again)
+    if SR.mon ~= nil or SR.on or SR.noMon then dropSurf() end
     return
   end
   if SR.mon == nil and not SR.noMon then
@@ -1285,9 +1286,16 @@ end
 function F.hideFollowers()
   local A = arm()
   if not (A and A.followers) then return end
+  local okF, Follow = pcall(V.require, "follow")
   for _, npc in ipairs(A.followers() or {}) do
     hiddenNpcs[npc] = true
     F.hideNpc(npc)
+    -- out of sight and waiting where it stood: never a wall the player
+    -- bumps into there (its own update, paused, would leave it as it was)
+    if okF and type(Follow) == "table" and Follow.passesPlayer
+       and Follow.passesPlayer(npc, nil) then
+      npc.passable = true
+    end
   end
 end
 
@@ -1547,18 +1555,27 @@ function F.install()
     return nxt(...)
   end, 100)
 
-  -- (on a perch, the movement.collision link: see hookPerch)
+  -- (on a perch, the movement.collision link: see hookPerch. Installed again
+  -- by a reload of the mods while perched, the old loader's link is gone:
+  -- made again on this one)
+  if S.perch ~= nil then
+    unhookPerch = nil
+    hookPerch()
+  end
 
   -- the flight ends with anything that takes the player away
   local events = mod.events
   if type(events) == "table" and type(events.on) == "function" then
     -- (a perch ends with them too, but for a battle: that one is fought
     -- standing where the player is)
-    for _, name in ipairs({ "world.blacked_out", "battle.started", "save.loaded", "save.new_game" }) do
+    -- (a new game is the save.created event -- save.new_game is a hook, never
+    -- emitted -- reported as "save.new_game", the reason named since 1.0)
+    for _, name in ipairs({ "world.blacked_out", "battle.started", "save.loaded", "save.created" }) do
+      local reason = name == "save.created" and "save.new_game" or name
       pcall(events.on, events, name, function()
-        F.abort(name)
+        F.abort(reason)
         if name ~= "battle.started" then
-          F.endPerch(name)
+          F.endPerch(reason)
           dropSurf()
           SR.pending = nil
         end
@@ -1589,25 +1606,22 @@ function F.vetoTouchBattles(now)
   lookAgain = lookAgain - 1
   if lookAgain > 0 then return end
   lookAgain = 120
+  -- (by the object, not the mod: a reload of the mods makes new ones)
   for _, id in ipairs({ "vivid_worlds_og", "wilds_of_hoenn" }) do
-    if not vetoed[id] then
-      local found = Mount.find(id)
-      local bt = found and found.exports.battleTrigger
-      if type(bt) == "table" then
-        for _, m in ipairs({ "checkContact", "onPlayerStepped", "onChaserContact", "onPlayerBumped" }) do
-          veto(bt, m)
-        end
-        vetoed[id] = true
+    local found = Mount.find(id)
+    local bt = found and type(found.exports) == "table" and found.exports.battleTrigger
+    if type(bt) == "table" and vetoed[id] ~= bt then
+      for _, m in ipairs({ "checkContact", "onPlayerStepped", "onChaserContact", "onPlayerBumped" }) do
+        veto(bt, m)
       end
+      vetoed[id] = bt
     end
   end
-  if not vetoed.untamed_advanced then
-    local found = Mount.find("untamed_advanced")
-    local E = found and found.exports.engine
-    if type(E) == "table" and type(E.Owe) == "table" then
-      veto(E.Owe, "trigger")
-      vetoed.untamed_advanced = true
-    end
+  local found = Mount.find("untamed_advanced")
+  local E = found and type(found.exports) == "table" and found.exports.engine
+  if type(E) == "table" and type(E.Owe) == "table" and vetoed.untamed_advanced ~= E.Owe then
+    veto(E.Owe, "trigger")
+    vetoed.untamed_advanced = E.Owe
   end
 end
 

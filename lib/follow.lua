@@ -63,6 +63,15 @@ local FORWARD = { up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1
 M.SEAM_WINDOW = 6     -- frames after a map seam a jump of the follower is a seam's
 M.JUMP = 40           -- a player jump longer than this is a teleport
 M.PUSH_EASE = 0.15    -- the art's spacing turns this share of the way a frame
+M.PUSH_GROW = 0.12    -- its length eases this share of the way a frame
+M.PUSH_GROW_MAX = 1   -- px a frame it grows or shrinks at most (at a walk's pace)
+M.PUSH_PACE_MIN = 0.3 -- the least share of that, settling or barely moving
+M.PUSH_WALK_MIN = 0.3 -- px a frame: a follower moving less is settling, not walking
+M.PUSH_WALK_HOLD = 8  -- frames its spacing keeps the heading after the last step
+M.PUSH_SETTLED = 4    -- frames the mod's own spacing holds still before it counts
+M.PUSH_SWING = 1      -- px a frame the end of the spacing swings round at most (walk pace)
+M.PUSH_STILL = 0.05   -- px a frame: the mod's spacing moving less has settled
+M.PUSH_HOLD = 0.65    -- px past its pixel the art's true spot goes before it moves on
 M.UNTAMED_SLOT = "OWM_FOLLOWER_SLOT"
 
 -- ------- options ------------------------------------------------------------
@@ -154,12 +163,13 @@ function M.track(rec, npc, mapKey)
   local t = rec.trail
   local seam = seamRecent(rec)
   local nx, nz = npc.px + 8, npc.py + 8
+  local fresh = false
   if not rec.active or rec.npc ~= npc or rec.map ~= mapKey then
     -- a new follower (a map change re-makes it), or ours again after a
     -- hand-back: start from where its own code put it -- unless it is the
     -- same follower re-made across a seam, which carries the trail on
     local carried = rec.active and seam and t.fx ~= nil and carryAcross(t, px, pz)
-    if not carried then T.reset(t, nx, nz, px, pz, npc.facing) end
+    if not carried then T.reset(t, nx, nz, px, pz, npc.facing); fresh = true end
   elseif rec.preNpc == npc and rec.prePx
       and (rec.prePx ~= rec.wx or rec.prePy ~= rec.wy) then
     -- moved by something else since we placed it: a seam's rebase (whole
@@ -169,6 +179,7 @@ function M.track(rec, npc, mapKey)
       T.translate(t, jx, jz)
     else
       T.reset(t, rec.prePx + 8, rec.prePy + 8, px, pz, npc.facing)
+      fresh = true
     end
   elseif t.lastPX then
     -- the player jumped without a seam (a warp inside the map, a teleport):
@@ -176,6 +187,7 @@ function M.track(rec, npc, mapKey)
     local jx, jz = px - t.lastPX, pz - t.lastPZ
     if jx * jx + jz * jz > M.JUMP * M.JUMP and not (seam and carryAcross(t, px, pz)) then
       T.reset(t, px, pz, px, pz, t.facing)
+      fresh = true
     end
   end
   rec.npc, rec.map, rec.active = npc, mapKey, true
@@ -190,17 +202,58 @@ function M.track(rec, npc, mapKey)
   -- the direction the art's spacing points back along: the heading while it
   -- walks, its facing standing still (where the mod's own spacing points),
   -- eased so neither a turn nor a stop jumps the art
+  -- (walking: held a few frames past the last step, so the small steps of
+  -- settling in behind the player never flick it between the two)
+  if t.moved > M.PUSH_WALK_MIN and tonumber(t.hx) and tonumber(t.hz) then
+    rec.pushWalk = M.PUSH_WALK_HOLD
+  elseif (rec.pushWalk or 0) > 0 then
+    rec.pushWalk = rec.pushWalk - 1
+  end
+  -- Standing, it keeps the line it last walked: turned to its facing at
+  -- every stop and back onto the heading at every start, a large sprite's
+  -- spacing swung out and back each time instead of settling. Only a
+  -- follower with no line yet (just set down: a map change, a hand-back)
+  -- takes its facing's.
+  if fresh then rec.pushHeaded, rec.artX, rec.artY = false, nil, nil end
   local fx, fz
-  if t.moved > 1e-4 then
+  if (rec.pushWalk or 0) > 0 and tonumber(t.hx) and tonumber(t.hz)
+     and t.hx * t.hx + t.hz * t.hz > 1e-6 then
     fx, fz = t.hx, t.hz
+    rec.pushHeaded = true
+  elseif rec.pushHeaded then
+    fx, fz = rec.ux, rec.uz
   else
     local d = FORWARD[t.facing] or FORWARD.down
     fx, fz = d[1], d[2]
+    if fresh then rec.ux, rec.uz = fx, fz end
   end
-  local ux = rec.ux + (fx - rec.ux) * M.PUSH_EASE
-  local uz = rec.uz + (fz - rec.uz) * M.PUSH_EASE
+  local ox, oz = rec.ux, rec.uz
+  local ux = ox + (fx - ox) * M.PUSH_EASE
+  local uz = oz + (fz - oz) * M.PUSH_EASE
   local ul = sqrt(ux * ux + uz * uz)
-  if ul > 1e-3 then rec.ux, rec.uz = ux / ul, uz / ul else rec.ux, rec.uz = fx, fz end
+  if ul > 1e-3 then ux, uz = ux / ul, uz / ul else ux, uz = fx, fz end
+  -- a large sprite's spacing swings no faster than PUSH_SWING px a frame at
+  -- its end (a hard turn swung a big one round in a few frames, a jump)
+  -- (both limits scale with the pace the follower really walks: at TRUE
+  -- PACE's slow walk, a swing at the walk's own limit outran the walk)
+  local spd = rec.pushSpd or 1
+  spd = spd + ((t.moved or 0) - spd) * 0.1
+  rec.pushSpd = spd
+  local k = spd < M.PUSH_PACE_MIN and M.PUSH_PACE_MIN or (spd > 1 and 1 or spd)
+  rec.pushK = k
+  local m = rec.pushM
+  if m and m > M.PUSH_SWING * k then
+    local cross, dot = ox * uz - oz * ux, ox * ux + oz * uz
+    local ang = math.atan2(cross, dot)
+    local cap = M.PUSH_SWING * k / m
+    if abs(ang) > cap then
+      local a = cap * (ang > 0 and 1 or -1)
+      local c, s2 = math.cos(a), math.sin(a)
+      ux, uz = ox * c - oz * s2, ox * s2 + oz * c
+    end
+  end
+  rec.ux, rec.uz = ux, uz
+  V.try("follow.push_tick", M.pushTick, rec, npc)
   return true
 end
 
@@ -256,27 +309,143 @@ local function woobleRenderer(npc)
 end
 M.woobleRenderer = woobleRenderer
 
+-- The mod's own spacing, as it stands: its offset (pushX / pushY), else
+-- the size it spaces a large sprite by along the facing (largePushback).
+local function modPush(r, facing)
+  local bx, by = r.pushX, r.pushY
+  if type(bx) == "number" and type(by) == "number" then return bx, by end
+  local p = tonumber(r.largePushback) or 0
+  return (facing == "left" and p) or (facing == "right" and -p) or 0,
+    (facing == "up" and p) or (facing == "down" and -p) or 0
+end
+
+-- The length of the art's spacing, each frame (lib/follow's track).
+--
+-- The mod spaces a large sprite by a length that depends on the way it faces
+-- (none walking down, its height walking up, how far its head reaches
+-- sideways), and eases from one to the next when the facing changes. Turned
+-- onto the follower's real heading, that easing is a length that shrinks and
+-- grows again on every change of facing: the art pushed out and pulled back
+-- along the heading. So the length the mod SETTLES on for each facing is
+-- learned (its offset, once the easing is done: on the facing's own axis
+-- only, and still), the four are blended by the real heading -- so the length
+-- moves only as the heading turns -- and eased.
+local function learnedLen(learned, face, f, now)
+  local v = learned[face]
+  if v == nil then v = learned[f] or now end
+  return v
+end
+
+function M.pushTick(rec, npc)
+  local r = woobleRenderer(npc)
+  if not r then rec.pushM = nil; return end
+  if rec.pushRend ~= r then
+    -- a new sprite (a swap, a map change): its own lengths
+    rec.pushRend, rec.pushBy, rec.pushM, rec.pushLX, rec.pushLY = r, {}, nil, nil, nil
+    rec.pushLF, rec.pushStill = nil, 0
+  end
+  local f = npc.facing
+  local bx, by = modPush(r, f)
+  local learned = rec.pushBy
+  -- settled on this facing's axis: all but unchanged for a few frames (one
+  -- frame alike can be a pause between two of the mod's easing ticks; the
+  -- HG/SS style's spacing eases home by a share of what is left, so it never
+  -- quite stops)
+  local lx, ly = rec.pushLX, rec.pushLY
+  if lx and abs(bx - lx) < M.PUSH_STILL and abs(by - ly) < M.PUSH_STILL and rec.pushLF == f then
+    rec.pushStill = (rec.pushStill or 0) + 1
+  else
+    rec.pushStill = 0
+  end
+  rec.pushLX, rec.pushLY, rec.pushLF = bx, by, f
+  local still = rec.pushStill >= M.PUSH_SETTLED
+  local along, across
+  if f == "left" or f == "right" then along, across = bx, by else along, across = by, bx end
+  if DIRS[f] and still and abs(across) < M.PUSH_STILL then learned[f] = abs(along) end
+  -- the length for each facing: what it settled on, else (not seen yet) the
+  -- length it has on its own axis now
+  local now = abs(along)
+  local ux, uz = rec.ux or 0, rec.uz or 1
+  local wx, wz = ux * ux, uz * uz
+  local sum = wx + wz
+  local target
+  if sum < 1e-6 then
+    target = learnedLen(learned, f, f, now)
+  else
+    target = (wx * learnedLen(learned, ux >= 0 and "right" or "left", f, now)
+      + wz * learnedLen(learned, uz >= 0 and "down" or "up", f, now)) / sum
+  end
+  local m = rec.pushM
+  if m == nil then
+    m = target
+  else
+    local d = (target - m) * M.PUSH_GROW
+    local lim = M.PUSH_GROW_MAX * (rec.pushK or 1)
+    if d > lim then d = lim elseif d < -lim then d = -lim end
+    m = m + d
+    if abs(target - m) < 0.02 then m = target end
+  end
+  rec.pushM = m
+end
+
 -- Point the mod's spacing back along the follower's real heading (eased),
--- for the draw. Its size stays the mod's; only its direction turns.
+-- for the draw, at the length pushTick eased (the mod's own lengths).
 function M.rotatePush(rec, npc)
   if rec.pushSaved or not rec.active then return end
   local r = woobleRenderer(npc)
   if not r then return end
-  local bx, by = r.pushX, r.pushY
-  if type(bx) ~= "number" or type(by) ~= "number" then
-    local p = tonumber(r.largePushback) or 0
-    if p == 0 then return end
-    local f = npc.facing
-    bx = (f == "left" and p) or (f == "right" and -p) or 0
-    by = (f == "up" and p) or (f == "down" and -p) or 0
+  local m = rec.pushM
+  if m == nil or rec.pushRend ~= r then
+    local bx, by = modPush(r, npc.facing)
+    m = sqrt(bx * bx + by * by)
   end
-  local m = sqrt(bx * bx + by * by)
-  if m < 0.5 then return end
+  -- (once its lengths are being read, always ours, none included: the mod's
+  -- own spacing easing home from a turn by ever smaller fractions moved the
+  -- art a fraction back and forth where ours is none)
+  if rec.pushM == nil and m < 0.5
+     and not (type(r.pushX) == "number" and (abs(r.pushX) >= 0.5 or abs(r.pushY or 0) >= 0.5)) then
+    return
+  end
   rec.pushR, rec.pushOX, rec.pushOY = r, r.pushX, r.pushY
-  local nx, ny = whole(-rec.ux * m), whole(-rec.uz * m)
+  -- the art lands on the exact spot (the follower's true position plus the
+  -- spacing), rounded once: the mod adds its rounded spacing to the
+  -- follower's whole pixel, and two roundings stepped the art back a pixel
+  -- now and then as it went
+  local nx, ny = -rec.ux * m, -rec.uz * m
+  rec.pushNX, rec.pushNY = nx, ny
+  -- (Gen 2 draws the follower at its exact spot, scaled to the window: there
+  -- the spacing stays exact too, and the window's pixels round it once.
+  -- Gen 1 places it in the follower's own draw, once the world pass has
+  -- said whether the follower is held with the player this frame; Gen 3's
+  -- actor is made inside that pass, so here)
+  if rec.gen == 3 then nx, ny = M.placePush(rec, willHold()) end
   r.pushX, r.pushY = nx, ny
   rec.pushWX, rec.pushWY = nx, ny
   rec.pushSaved = true
+end
+
+-- The art lands on the exact spot (the follower's true position plus the
+-- spacing), rounded once: the mod adds its rounded spacing to the
+-- follower's whole pixel, and two roundings stepped the art back a pixel
+-- now and then as it went. And it is held on its pixel until its true spot
+-- is clearly past the next one's edge: where the art all but stands still
+-- (on the turn where the spacing grows while the follower walks away from
+-- it), a true spot on a pixel edge flickered a pixel back and forth.
+-- Returns the whole-pixel spacing from the follower's drawn pixel.
+function M.placePush(rec, held)
+  local nx, ny = rec.pushNX or 0, rec.pushNY or 0
+  local t = rec.trail
+  if not (t and tonumber(t.fx) and tonumber(t.fz)) then return nx, ny end
+  local sx, sy = 0, 0
+  if held and V.subpixel then sx, sy = V.subpixel.x or 0, V.subpixel.y or 0 end
+  local ex, ey = t.fx - 8 - sx, t.fz - 8 - sy
+  local bx, by = M.drawSpot(rec, held)
+  local ax, ay = ex + nx, ey + ny
+  local qx, qy = whole(ax), whole(ay)
+  local lx, ly = rec.artX, rec.artY
+  if lx and abs(ax - lx) < M.PUSH_HOLD and abs(ay - ly) < M.PUSH_HOLD then qx, qy = lx, ly end
+  rec.artX, rec.artY = qx, qy
+  return qx - bx, qy - by
 end
 
 function M.restorePush(rec)
@@ -432,6 +601,14 @@ function M.wrapNpc(rec, npc, gen)
     local L = gen ~= 2 and layer() or nil
     local hold = L ~= nil and willHold()
     enforce(rec, self, hold, saved)
+    -- Gen 1: the spacing placed now, from the pixel it is drawn at
+    local pr = rec.pushR
+    if gen == 1 and rec.pushSaved and pr and pr.pushX == rec.pushWX and pr.pushY == rec.pushWY
+       and woobleRenderer(self) == pr then
+      local px2, py2 = M.placePush(rec, hold)
+      pr.pushX, pr.pushY = px2, py2
+      rec.pushWX, rec.pushWY = px2, py2
+    end
     if gen == 2 then
       -- the window-pixel shift from the whole pixel it draws at to where it
       -- truly is (the world under it is drawn at the camera's exact spot)
@@ -465,6 +642,47 @@ function M.isFollowerNpc(n)
   if rawget(n, "pikachuFollower") == true then return true end
   local def = rawget(n, "def")
   return type(def) == "table" and def.sprite == M.UNTAMED_SLOT
+end
+
+-- does the party follower `n` let the player walk through it? Always, but
+-- for Yellow's own scenes (Bill's House, the Fan Club, Pewter's nap) that
+-- stand Pikachu still as a solid npc. The follower walks where the player
+-- walked, so in a free walk it is often a cell the player turns back into;
+-- and it can be out of sight there -- hidden during a flight, a perch or a
+-- surf ride, recalled into the player by its mod (Vivid Worlds OG while
+-- biking), or a fresh npc a map reload made with none of its mod's flags --
+-- so it must never be a wall nobody can see. Gen 1's own rule (pokeyellow
+-- wPikachuCollisionCounter: solid for 8 frames after a turn) counts grid
+-- steps a free walk never takes, and would hold it solid for as long as a
+-- direction is held.
+function M.passesPlayer(n, world)
+  if not M.isFollowerNpc(n) then return false end
+  if rawget(n, "pikachuFollower") == true and type(world) == "table" then
+    local PF = package.loaded["src.world.PikachuFollower"]
+    if type(PF) == "table" and type(PF.isFollowingDisabled) == "function" then
+      local ok, off = pcall(PF.isFollowingDisabled, world)
+      if ok and off == true then return false end
+    end
+  end
+  return true
+end
+
+-- the first npc in `list` that blocks the player at (cx, cy): the shape of
+-- src/world/Collision.lua's Collision.occupied (passable never blocks; a
+-- moving npc blocks the cell it enters), less the party follower. `moving`
+-- = true counts a target only while the npc is moving (Gen 2's own rule).
+function M.blocker(list, cx, cy, p, world, moving)
+  if type(list) ~= "table" then return nil end
+  for i = 1, #list do
+    local e = list[i]
+    if type(e) == "table" and e ~= p and not e.passable
+       and ((e.cellX == cx and e.cellY == cy)
+         or ((not moving or e.moving) and e.targetX == cx and e.targetY == cy))
+       and not M.passesPlayer(e, world) then
+      return e
+    end
+  end
+  return nil
 end
 
 function M.findUntamed(npcs)
@@ -518,6 +736,9 @@ function M.npcDriver(o)
     if not M.free() then
       M.release(rec, gen)
       M.release(recU, gen)
+      local w0 = o.world(...)
+      local u0 = type(w0) == "table" and M.findUntamed(w0.npcs) or nil
+      if u0 then u0.passable = true end   -- (as below)
       return o.grid(...)
     end
     local world = o.world(...)
@@ -530,7 +751,13 @@ function M.npcDriver(o)
     local npc = o.current(world)
     local okE = npc ~= nil and V.try("follow.owned", o.owned, world, npc) == true
     V.try("follow.engine", drive, rec, npc, world, okE)
+    -- walking the player's real path, it lets the player through (the
+    -- engine's own rule counts grid steps: lib/follow's passesPlayer)
+    if rec.active and npc then npc.passable = true end
     local un = M.findUntamed(world.npcs)
+    -- Untamed Tohjo makes its follower passable when it spawns it; an npc the
+    -- engine makes anew in its place (a map reload rebuilds the pool) is not
+    if un then un.passable = true end
     -- with the engine's follower out too (Yellow's Pikachu), Untamed's
     -- walks a cell further back, behind it, instead of on top of it
     recU.trail.gap = (rec.active and npc) and 32 or nil
@@ -777,11 +1004,18 @@ function M.untamedAdvanced()
     end
   end
 
+  -- (a reload of the mods makes Untamed Advanced anew, wrapping the field's
+  -- update again around ours: ours is made again outside it, and the one
+  -- before stands aside)
+  local wrapSerial = 0
   local function install()
     local Field = E.Field
     local inner = Field.update
     local packOut = { n = 0 }   -- this wrap's own results table, reused
+    wrapSerial = wrapSerial + 1
+    local mine = wrapSerial
     Field.update = function(...)
+      if mine ~= wrapSerial then return inner(...) end
       if actor then M.pre(rec, actor) end
       C.packInto(packOut, inner(...))
       if actor then V.try("follow.untamed_advanced", drive) end
@@ -791,14 +1025,16 @@ function M.untamedAdvanced()
     installed = true
   end
 
-  -- called once a frame from the Gen 3 arm, until found
+  -- called once a frame from the Gen 3 arm: until found, then (as rarely)
+  -- in case a reload of the mods made it anew
   return function()
-    if installed then return end
     lookAgain = lookAgain - 1
     if lookAgain > 0 then return end
     lookAgain = 120
-    E = engineOf()
-    if not E then return end
+    local e = engineOf()
+    if not e or (installed and e == E and e.FOLLOWER == actor) then return end
+    if installed then M.release(rec, 3) end
+    E = e
     actor = E.FOLLOWER
     A = type(E.Follower.A) == "table" and E.Follower.A or nil
     buildRev()
