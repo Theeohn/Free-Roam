@@ -28,10 +28,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.1.5.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.1.6.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.1.5.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.1.6.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -385,6 +385,11 @@ on a roof or rock;
 
 ## Things to know
 
+- The **smooth scroll** holds the player steady by drawing the frame in
+  layers. Anything that needs the whole frame mid-draw (the GBA games'
+  weather tint, lightning flash, orb glow, mosaic, battle transition and door
+  wipe, or a mod's screen effect) gets it whole: that frame is simply drawn
+  without the sub-pixel hold.
 - On Gen 3, the **bicycle** still moves a tile at a time (any direction still
   works, as a zig-zag), because its Mach and Acro handling is the game's own.
   Walking, running, surfing and diving are fully free.

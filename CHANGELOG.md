@@ -3,6 +3,32 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.1.6] - 2026-12-07
+
+### Fixed
+- **Ruby / Sapphire / Emerald / FireRed / LeafGreen: black screen, then a
+  crash, in weather that tints the screen** (issue #1). Walking freely in
+  rain, snow, a thunderstorm or downpour, shade or drought (Hoenn's rainy
+  routes round Fortree, the Kyogre and Groudon weather over Sootopolis), the
+  map and the player vanished from the screen, and from the next frame the
+  game stopped with "Cannot render a Canvas to itself!". The smooth scroll
+  draws the frame in layers to hold the player steady between pixels; the
+  weather's tint took the layer it was handed for the whole frame, then kept
+  it as its spare and drew it onto itself. Now anything that reads the
+  canvas mid-frame to work on the whole frame first gets the frame put back
+  together, and the weather's canvas swap is handed the whole frame even by
+  a caller that read the canvas some other way. That one frame is drawn
+  unshifted; an ordinary frame keeps the smooth scroll.
+- **The same for every whole-screen effect drawn mid-frame on the GBA
+  games:** Ruby / Sapphire's lightning flash and the orb's glow, the mosaic,
+  the Flash glow's fallback, and any mod's effect of that kind now cover the
+  whole frame, the map and the player included.
+- **The battle transition and the door wipe on the GBA games** no longer
+  leave the player (and what is drawn after it) on top of the wipe for its
+  first frames: those frames are drawn in one piece.
+- Tested in `tests/weather_tint.lua` (the engine's real renderer, the
+  weather tint's own canvas steps, frame by frame against the engine alone).
+
 ## [1.1.5] - 2026-12-07
 
 A full bug check of Free Roam on its own and beside Vivid Worlds OG, Wilds of

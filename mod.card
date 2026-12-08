@@ -10,7 +10,7 @@ return {
       "overworld walking, running, surfing and diving (and cycling on Gen 1/2) move smoothly in any direction instead of one tile at a time; keys and d-pad give eight directions, a left stick a full 360",
       "speed is the game's own: the bicycle, Gen 3's running shoes and any movement.speed mod carry through; stick deflection sets only the direction",
       "walls, warps, ledges, boulders, grass, encounters, trainers and scripts still run on the game's own per-tile rules; the player slides along walls",
-      "the screen scrolls smoothly on diagonals with the player held steady (Gen 1 and Gen 3 by canvas, Gen 2 by its own draw)",
+      "the screen scrolls smoothly on diagonals with the player held steady (Gen 1 and Gen 3 by canvas, Gen 2 by its own draw); weather tints, flashes, wipes and other whole-screen effects get the whole frame",
       "crossing a map edge (town to route) keeps the player on the line they were walking; doors and warps unchanged",
       "ice, currents, spinners, slides, waterfalls and whirlpools are entered through the game's own tile step and run tile by tile as normal",
       "a follower Pokemon walks the player's real path off the grid, at the player's speed, one tile behind, in any direction and around curves; never through a wall, never through the player on a turn, carried across map edges without a jump; stop on top of it and it steps round to the player's back (one tile behind their facing)",
