@@ -28,10 +28,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.1.4.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.1.5.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.1.4.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.1.5.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -108,8 +108,12 @@ about any of this:
 
 - **Vivid Worlds OG and Wilds of Hoenn (HG/SS or PMD art):** the extra
   spacing these mods give a large sprite is pointed back along the way the
-  follower is really walking, not just one of the four directions. PMD walk
-  animations are slowed or sped up to match the follower's real speed.
+  follower is really walking, not just one of the four directions. Its length
+  is the one the mod settles on for each direction, blended by the real
+  heading and eased, so a big or long Pokémon (HD sprites' larger sizes
+  included) glides round turns and settles smoothly when you stop, with no
+  push and pull, at every pace (walk, run, TRUE PACE). PMD walk animations are
+  slowed or sped up to match the follower's real speed.
 - **Untamed Tohjo:** its own follower NPC is walked the same way. Its
   bobbing GBC idle animation is left as it is. In Yellow, with Pikachu out
   as well, it walks two tiles behind you, behind Pikachu, rather than on top
@@ -393,9 +397,18 @@ on a roof or rock;
   game's own moves. Pushing diagonally along a ledge or a shore slides you
   along it; push straight in to jump or land.
 - Mods that change collision (such as a walk-through-walls cheat) work with the
-  free walk the same way they work with the normal one.
+  free walk the same way they work with the normal one. On Ruby, Sapphire,
+  Emerald, FireRed and LeafGreen that includes diagonals, and a mod that takes
+  over the game's own step (GameShark's WALL WALK) gets its say whenever the
+  game would refuse a step the free walk was let into.
+- Reloading mods in a running game (the dev build's F5 hot reload) keeps Free
+  Roam working: the walk, FLIGHT, a perch you're standing on, and the
+  follower mods' links all carry over to the reloaded mods.
 - Talking to your follower (Yellow's Pikachu, a follower mod's companion)
   works when it stands on the tile you are facing, the same as before.
+- You can always walk through your follower, even when it's out of sight
+  (during a flight or surf ride, or recalled by its mod). The exception is
+  Yellow's story scenes, where Pikachu stays put and solid as in the game.
 - If anything looks wrong with a follower, set `FOLLOWER` to GRID. It goes
   back to stepping tile by tile on the next frame.
 - If anything looks wrong, set `FREE ROAM` to OFF. The normal walk returns on

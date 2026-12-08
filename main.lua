@@ -191,33 +191,63 @@ else
   arm = V.require("gen1")
 end
 
-local ok, err = pcall(arm.install, V)
-if not ok then
-  -- Never leave movement broken: report and stand down.
-  V.warn("install", err)
+-- A reload of the mods in the same run (the dev build's F5 hot reload) finds
+-- this arm's hooks already in the engine: they were made with the V of the
+-- load before, and installing again would leave the new load with no walk
+-- and no FLIGHT (Gen 2 / 3) or half a set of hooks (Gen 1). That V is kept on
+-- the engine module the hooks hang on; it is handed this load's mod, options
+-- and log, and FLIGHT's mod hooks (dropped with the old loader) are made
+-- again on the new one.
+local anchor = nil
+do
+  local okA, a = pcall(function() return arm.anchor and arm.anchor() end)
+  if okA and type(a) == "table" then anchor = a end
 end
+local live = anchor and rawget(anchor, "freeRoamLive")
+if type(live) == "table" and live.generation == V.generation and live.armModule then
+  live.mod = mod
+  live.warn, live.warnOnce, live.try, live.option = V.warn, V.warnOnce, V.try, V.option
+  live.warnings = V.warnings
+  V = live
+  arm = live.armModule
+  if V.flight then
+    local okF, errF = pcall(V.flight.install)
+    if not okF then V.warn("flight install", errF) end
+  end
+else
+  local ok, err = pcall(arm.install, V)
+  if not ok then
+    -- Never leave movement broken: report and stand down.
+    V.warn("install", err)
+  end
 
--- FLIGHT's hooks (the party menu's FLY row, no save mid-air, no wild roll
--- from the sky), once the arm has handed over its adapter
-if V.flight and V.flightArm then
-  local okF, errF = pcall(V.flight.install)
-  if not okF then V.warn("flight install", errF) end
-elseif V.flight then
-  V.warn("flight install", "this generation's arm did not install; FLIGHT is off")
-  V.flight = nil
+  -- FLIGHT's hooks (the party menu's FLY row, no save mid-air, no wild roll
+  -- from the sky), once the arm has handed over its adapter
+  if V.flight and V.flightArm then
+    local okF, errF = pcall(V.flight.install)
+    if not okF then V.warn("flight install", errF) end
+  elseif V.flight then
+    V.warn("flight install", "this generation's arm did not install; FLIGHT is off")
+    V.flight = nil
+  end
+
+  -- the phone d-pad as an 8-way / 360 heading (TOUCHPAD option)
+  local okTouch, errTouch = pcall(function() return V.require("touch").install() end)
+  if not okTouch then V.warn("touch install", errTouch) end
+
+  -- sub-pixel smooth scroll (Gen 1 only in effect; a no-op where no remainder is
+  -- reported). Guarded: a render-wrap failure must never break movement.
+  local okScroll, errScroll = pcall(function() return V.require("smoothscroll").install() end)
+  if not okScroll then V.warn("smoothscroll install", errScroll) end
+
+  if ok and anchor then
+    V.armModule = arm
+    anchor.freeRoamLive = V
+  end
 end
-
--- the phone d-pad as an 8-way / 360 heading (TOUCHPAD option)
-local okTouch, errTouch = pcall(function() return V.require("touch").install() end)
-if not okTouch then V.warn("touch install", errTouch) end
-
--- sub-pixel smooth scroll (Gen 1 only in effect; a no-op where no remainder is
--- reported). Guarded: a render-wrap failure must never break movement.
-local okScroll, errScroll = pcall(function() return V.require("smoothscroll").install() end)
-if not okScroll then V.warn("smoothscroll install", errScroll) end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.1.4"
+mod.exports.version = "1.1.5"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()

@@ -14,7 +14,7 @@ return {
       "crossing a map edge (town to route) keeps the player on the line they were walking; doors and warps unchanged",
       "ice, currents, spinners, slides, waterfalls and whirlpools are entered through the game's own tile step and run tile by tile as normal",
       "a follower Pokemon walks the player's real path off the grid, at the player's speed, one tile behind, in any direction and around curves; never through a wall, never through the player on a turn, carried across map edges without a jump; stop on top of it and it steps round to the player's back (one tile behind their facing)",
-      "followers of Yellow, Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo and Untamed Advanced (GBC, HG/SS or PMD art) all walk free: facing from the real heading (four directions, held steady on diagonals), walk cycle on distance, a large sprite's spacing pointed along the real heading, drawn steady with the player",
+      "followers of Yellow, Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo and Untamed Advanced (GBC, HG/SS or PMD art) all walk free: facing from the real heading (four directions, held steady on diagonals), walk cycle on distance, a large sprite's spacing pointed along the real heading at the length the mod settles on, eased so big and long Pokemon glide and settle with no push and pull (any size, any pace), drawn steady with the player",
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
@@ -50,6 +50,9 @@ return {
       "custom touch skins keep their own d-pad handling; TOUCHPAD applies to the built-in on-screen d-pad",
       "works with WoobleView (gen3-hd-sprites): its screen-resolution field sprites scroll with the world",
       "no camera changes: the view stays the flat overhead one",
+      "a new game, a load or a blackout ends a flight, perch or surf ride; reloading mods in a running game (dev F5) keeps the walk, FLIGHT and a perch working",
+      "walk-through-walls mods (GameShark's WALL WALK) work on diagonals on every game, and on the GBA games their own step takes any tile the game's step refuses",
+      "your follower never blocks you, seen or unseen (hidden for a flight, perch or surf ride, recalled by Vivid Worlds OG, Yellow's turn-around rule, Untamed Tohjo's follower after a map reload); Yellow's story scenes keep Pikachu solid as on the cart",
       "a follower is handed back to its own code (set down on its tile) for cutscenes and scripts that move it, Yellow's counter hop and story scenes, and Untamed Advanced's ball, talk and scripts",
       "talking to a follower works when it stands on the tile the player faces",
       "FLIGHT: on Gen 1/2 the mount is drawn where the player is drawn, so a person standing just below can overlap its lower half (Gen 3 draws the ride over everything)",

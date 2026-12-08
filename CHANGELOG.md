@@ -3,6 +3,69 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.1.5] - 2026-12-07
+
+A full bug check of Free Roam on its own and beside Vivid Worlds OG, Wilds of
+Hoenn (now Vivid Worlds), Untamed Tohjo, Untamed Advanced, the National Dex,
+HD sprites and battle sprites mods, GameShark, Emerald Lens and QoL Comp, on
+all 11 games, against the recomp's latest dev build (v0.3.95, 7 Dec 2026).
+Free Roam boots with no warnings beside each of them and beside them all
+together, on every game.
+
+### Fixed
+- **Big and long followers settle smoothly** (Vivid Worlds and Vivid Worlds
+  OG, all 11 games; HG/SS and PMD art, any size HD sprites gives them).
+  Reported by Wooble: a large Pokémon pushed and pulled instead of settling.
+  The mods space a large sprite by a length that depends on its facing (none
+  facing down, its height facing up, its head's reach sideways) and ease from
+  one to the next; turned onto the real heading, every change of facing made
+  that length shrink and grow again along it. And when you stopped, the
+  spacing swung round to the four-way facing, then back onto the heading when
+  you set off. Now the length each facing settles on is learned and blended
+  by the real heading, its change and its swing round a turn are eased and
+  capped (scaled down at TRUE PACE's slower walk), a follower at rest keeps
+  the line it last walked, and the art's spot is rounded once instead of
+  twice (Gen 1 and Gen 3; Gen 2 draws it exact). Once a sprite's lengths
+  are known the spacing is always Free Roam's, none included, so the mod's
+  own spacing easing home by ever smaller fractions no longer nudges the art;
+  and on Gen 1 it is placed in the follower's own draw, after the frame has
+  settled whether the follower is drawn with the player. Measured on a Wailord-sized
+  sprite at walk, run and both TRUE PACE paces: from 15 to 240 steps back per
+  test run to none (a pixel at most on a hard 90° corner), and none at all
+  while settling. The follower's own walk is unchanged, and so is the
+  memory it uses each frame. Tested in `tests/bigmon.lua` (Gen 3) and
+  `tests/bigmon1.lua` (Gen 1, the real Pikachu follower and Vivid Worlds
+  OG's sprite).
+- **A new game now ends a flight, a perch and a surf ride.** Free Roam
+  listened for an event the game never sends (`save.new_game` is a hook); it
+  now listens for `save.created`. Quitting to the title mid-flight and
+  starting a new game no longer carries the flight into it. (The reason
+  reported in `flight_landed` / `flight_perch_left` is still
+  `save.new_game`.)
+- **The surf ride came back after a surf with no one to draw.** One surf
+  where no Pokémon in the party could be shown riding (none knew SURF) left
+  every later surf that session on the game's own sprite.
+- **GameShark's WALL WALK on Ruby / Sapphire / Emerald / FireRed /
+  LeafGreen.** Diagonals into a wall stopped dead: the cheat frees only steps
+  that start on the player's own tile, and the free walk checks a diagonal's
+  second half from the tile beside it. That half is now asked again from the
+  player's tile, where a mod's yes counts (the game's own yes never cuts a
+  corner it refuses, and nobody standing there is ever asked about, so
+  Untamed Advanced never takes it for a touch). And where the game's own step
+  refuses a tile the cheat opened, the cheat's own step now takes it. Any mod
+  that works the same way gets the same.
+- **Gold / Silver / Crystal: switching FREE ROAM off between tiles** puts you
+  back on the grid at once, as Red / Blue / Yellow and the GBA games already
+  did, instead of popping a few pixels on your next step.
+- **Reloading mods in a running game (the dev build's F5 hot reload).** On
+  Gold / Silver / Crystal and the GBA games the reload left Free Roam with no
+  FLIGHT, and on Red / Blue / Yellow with half its hooks; the reloaded mod now
+  takes over the install already in the game, with its own options. FLIGHT's
+  menu, save and battle hooks are made again on the reloaded mods, a perch
+  you stand on keeps its edges, the follower mods' touch battles still wait
+  until you land, and Untamed Advanced's reloaded follower is the one walked.
+  Tested in `tests/reload.lua`.
+
 ## [1.1.4] - 2026-12-07
 
 ### Added
@@ -70,6 +133,27 @@ Version headings match `manifest.json`'s `version`.
 ### Changed
 - **No landing on Hoenn's sandy and bumpy slopes** (Route 111, 115, 119,
   the Safari Zone, Jagged Pass): the game slides you down them.
+
+### Fixed
+- **No more bumping into a follower you can't see** (Red / Blue / Yellow,
+  Gold / Silver / Crystal). Your follower Pokémon never blocks you now,
+  whether it's on screen or not. You could hit an invisible wall where:
+  - the follower was out of sight waiting during a flight, a perch or a
+    surf ride, and stood frozen where it was left;
+  - Vivid Worlds OG had recalled its companion into you (on a bike, for
+    example) while the game's own follower kept walking behind you;
+  - Yellow's turn-around rule (Pikachu is solid for a moment after you turn)
+    held it solid for as long as you held a direction, because the free
+    walk takes no grid steps to count it down;
+  - Untamed Tohjo's follower was remade by a map reload without the flag
+    that lets you through.
+  Yellow's own scenes (Bill's House, the Fan Club, Pikachu asleep in Pewter)
+  still keep Pikachu solid there, as on the cart. Landing from a flight
+  follows the same rule. Ruby / Sapphire / Emerald / FireRed / LeafGreen
+  were checked and had no such wall: the game's follower (Wilds of Hoenn,
+  now Vivid Worlds, and Vivid Worlds OG) is walk-through, Untamed
+  Advanced's never collides with you, and hidden objects never block.
+  Tested in `tests/ghost_follower.lua`.
 
 ## [1.1.3] - 2026-12-06
 
