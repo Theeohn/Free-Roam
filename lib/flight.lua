@@ -90,6 +90,12 @@ F.SURF_SINK_MAX = 12      -- px
 F.SURF_WATERLINE = 3      -- px above the tile's bottom edge the water cuts the art
 F.SURF_MENU_FRAMES = 600  -- a party-menu SURF pick counts as the surfer this long
 local dropSurf                   -- (below, with the surf ride)
+
+-- The ground ride (1.2.1, lib/ride): riding the Pokemon that follows you, on
+-- foot -- drawn under you as the surf ride is, at ground level. lib/ride
+-- owns it (when it starts and ends, the pace); this module draws it.
+local RD = { on = false, mon = nil, art = nil, geo = {}, clock = 0 }
+F.groundRide = RD
 local frameNo = 0                -- frames F.frame has seen
 
 function F.enabled() return V.option("flight", true) == true end
@@ -100,9 +106,13 @@ function F.aloft() return S.phase ~= "idle" or S.perch ~= nil end
 -- the follower is out of sight: aloft, or surfing on that very Pokemon
 -- (lib/flight's surf ride: one Haunter, not one under you and one behind)
 function F.followersAway()
-  return S.phase ~= "idle" or S.perch ~= nil or (S.surf ~= nil and S.surf.hidFollower == true)
+  return S.phase ~= "idle" or S.perch ~= nil or (S.surf ~= nil and S.surf.hidFollower == true) or RD.on
 end
-function F.visible() return S.phase ~= "idle" or S.surf.on end
+function F.visible() return S.phase ~= "idle" or S.surf.on or (RD.on and RD.art ~= nil) end
+-- the player sits on a Pokemon's back on the ground (the surf ride or the
+-- ground ride): the arms draw the on-foot sprite, standing
+function F.groundRiding() return RD.on and RD.art ~= nil and S.phase == "idle" end
+function F.seated() return S.surf.on or F.groundRiding() end
 function F.phase() return S.phase end
 
 V.airborne = F.airborne
@@ -939,6 +949,7 @@ end
 function F.drawRide(px, py, camX, camY, drawRider)
   local G = love and love.graphics
   if G and S.phase == "idle" and SR.on then return F.drawSurfRide(px, py, camX, camY, drawRider) end
+  if G and S.phase == "idle" and RD.on and RD.art then return F.drawGroundRide(px, py, camX, camY, drawRider) end
   if not G or S.phase == "idle" then return drawRider(0, 0) end
   local lx, ly = floor(px - camX), floor(py - camY)
   local A = F.altitude()
@@ -1006,6 +1017,87 @@ local menuMon, menuAt = nil, -1e9
 
 local function isEgg(m) return type(m) ~= "table" or m.isEgg == true or m.egg == true end
 
+-- (1.3.0) how big a Pokemon is (lib/size), loaded on first use
+local SizeMod = nil
+function F.size()
+  if SizeMod == nil then
+    local ok, Z = pcall(V.require, "size")
+    SizeMod = ok and Z or false
+    if not ok then V.warnOnce("flight.size", Z) end
+  end
+  return SizeMod or nil
+end
+-- big enough to carry the player for `kind` (lib/size); with no size module
+-- at all, yes (as before 1.3.0)
+function F.bigEnough(mon, kind)
+  local Z = F.size()
+  if not Z then return true end
+  return (Z.carries(mon, kind))
+end
+
+-- Can `mon` carry the player in FLIGHT? The same rule as the party menu's
+-- FLY: it knows FLY, or the game grants it FLY without the move (a mod's
+-- HM-without-teaching, through fieldmove.eligibility -- `granted` when the
+-- party menu already shows it a FLY row) and its species can learn FLY;
+-- and it's 2'06" or taller. (The badge and outdoors: the takeoff's own
+-- checks, as ever.) true, or false and why ("move" | "learn" | "small" |
+-- "unknown").
+-- the field move's user, under TRUE SPECIES: `who` (the game's and the
+-- mods' answer) if it's big enough, else the first other party member big
+-- enough that knows the move, else nobody
+local SIZE_OF = { FLY = "fly", SURF = "surf" }
+local function moveName(id)
+  if type(id) == "string" then return (id:upper():gsub("^MOVE_", "")) end
+  local n = tonumber(id)
+  if n == 19 then return "FLY" elseif n == 57 then return "SURF" end
+  return nil
+end
+local function knowsMove(mon, name)
+  if type(mon) ~= "table" or type(mon.moves) ~= "table" then return false end
+  for _, m in ipairs(mon.moves) do
+    local id = type(m) == "table" and (m.id or m.move or m.name) or m
+    if moveName(id) == name then return true end
+  end
+  return false
+end
+function F.eligible(who, moveId, ectx)
+  local name = moveName(moveId)
+  local kind = name and SIZE_OF[name]
+  if not kind or type(who) ~= "table" then return who end
+  if F.bigEnough(who, kind) then return who end
+  local party = type(ectx) == "table" and (ectx.party or (type(ectx.save) == "table" and ectx.save.party)) or nil
+  for _, m in ipairs(type(party) == "table" and party or {}) do
+    if m ~= who and not isEgg(m) and knowsMove(m, name) and F.bigEnough(m, kind) then return m end
+  end
+  return nil
+end
+
+function F.canCarryFly(mon, granted)
+  local A = arm()
+  if isEgg(mon) or not A then return false, "move" end
+  local how = false
+  if A.canFly then
+    local ok, r = pcall(A.canFly, mon)
+    if ok then how = r end
+  end
+  if how ~= true then
+    if not (how == "mod" or granted) then return false, "move" end
+    local learns = nil
+    if A.learns then
+      local ok, r = pcall(A.learns, mon.species, "FLY")
+      if ok then learns = r end
+    end
+    if learns ~= true then return false, "learn" end
+  end
+  local Z = F.size()
+  if Z then
+    local ok, why = Z.carries(mon, "fly")
+    if not ok then return false, why end
+  end
+  return true
+end
+
+
 -- does `mon` know SURF (move 57 in every generation, or by name)?
 local function knowsSurf(mon)
   if type(mon) ~= "table" or type(mon.moves) ~= "table" then return false end
@@ -1061,7 +1153,15 @@ function F.surfFollowerBack()
   if not F.aloft() then V.try("flight.followers_show", F.showFollowers) end
 end
 
+local pickSurfMonRaw
+-- (1.3.0) under 2 feet, no Pokemon is drawn under the player: the game's own
+-- surf sprite, as for a Pokemon with no art
 local function pickSurfMon(A)
+  local m = pickSurfMonRaw(A)
+  if m ~= nil and not F.bigEnough(m, "surf") then return nil end
+  return m
+end
+function pickSurfMonRaw(A)
   local p = SR.pending
   SR.pending = nil
   if p ~= nil and not isEgg(p) and frameNo - (SR.pendingAt or -1e9) <= 30 then return p end
@@ -1283,6 +1383,42 @@ function F.drawSurfRide(px, py, camX, camY, drawRider)
   return withClip(ly + CELL - lift - Mount.SINK, drawRider, shiftX, -lift)
 end
 
+-- The ground ride, drawn where the player is drawn (as F.drawSurfRide, on
+-- dry land): the mount on its tile, walking its own walk while the player
+-- moves, the player seated on its back -- the same seat, the same rider
+-- draw (whatever sprite a mod gives the player) as in the air and on the
+-- water.
+function F.drawGroundRide(px, py, camX, camY, drawRider)
+  local G = love and love.graphics
+  local art = RD.art
+  if not (G and art) then return drawRider(0, 0) end
+  local A0 = arm()
+  local facing = "down"
+  if A0 and A0.facing then
+    local okF, f = pcall(A0.facing)
+    if okF and f then facing = f end
+  end
+  local geo = geoFor(RD.geo, art, facing, RD.clock)
+  local h = geo.h
+  local beat = art.beat or 0
+  local moves = false
+  if geo.shifts then for _, d in pairs(geo.shifts) do if d ~= 0 then moves = true end end end
+  local bob = (beat ~= 0 and not moves) and F.BOB or 0
+  local shift = (beat ~= 0 and geo.shifts and geo.shifts[beat]) or 0
+  local lx, ly = floor(px - camX), floor(py - camY)
+  G.push()
+  local ok, err = pcall(drawMount, G, art, px, py, camX, camY, lx + CELL / 2, ly + CELL - bob, bob, 1, facing)
+  G.pop()
+  if not ok then
+    V.warnOnce("flight.ground_ride_draw", err)
+    RD.art = nil
+    return drawRider(0, 0)
+  end
+  local shiftX, seatH = Mount.seatOf(h, geo.seatX, geo.seatY, 1)
+  local lift = max(0, bob + floor(seatH + 0.5) - Mount.SINK - shift)
+  return withClip(ly + CELL - lift - Mount.SINK, drawRider, shiftX, -lift)
+end
+
 -- ------- followers: out of sight while airborne --------------------------------
 
 local hiddenNpcs = setmetatable({}, { __mode = "k" })
@@ -1366,6 +1502,24 @@ end
 function F.submenu(game, list, mon, ctx)
   local A = arm()
   if type(list) ~= "table" or not A or (ctx and ctx.battle) then return list end
+  -- (1.3.0) TRUE SPECIES: a Pokemon too small to carry the player has no FLY
+  -- (2'06") or SURF (2'00") row of any kind, the game's own included
+  if type(mon) == "table" then
+    local smallFly = not F.bigEnough(mon, "fly")
+    local smallSurf = not F.bigEnough(mon, "surf")
+    if smallFly or smallSurf then
+      local kept = {}
+      for _, row in ipairs(list) do
+        local mv = nil
+        if type(row) == "table" then
+          local okM, m = pcall(A.rowMove, row)
+          if okM then mv = m end
+        end
+        if not ((mv == "FLY" and smallFly) or (mv == "SURF" and smallSurf)) then kept[#kept + 1] = row end
+      end
+      list = kept
+    end
+  end
   -- the Pokemon whose menu this is: if its SURF row is picked, it carries
   -- the surf ride (a menu with no SURF row forgets any earlier pick)
   local hasSurf = false
@@ -1386,7 +1540,10 @@ function F.submenu(game, list, mon, ctx)
     if move == nil then
       out[#out + 1] = row
     elseif move == "FLY" then
-      if flight and not F.airborne() then
+      -- FLIGHT only for a Pokemon that can carry the player (F.canCarryFly:
+      -- the party menu's own rule, plus 2'06" or taller); any other keeps
+      -- the game's own FLY (the town map)
+      if flight and not F.airborne() and (aloft or F.canCarryFly(mon, true)) then
         out[#out + 1] = A.flyRow(row, function(m, g) return F.select(g or game, m or mon) end)
       else
         -- (in the air, FLY stays the game's own: the town map, fast travel)
@@ -1442,6 +1599,37 @@ end
 -- Pokemon sweeping the player away). Where the player can't take off
 -- (diving) the game's own FLY runs straight away. Surfing, they take off
 -- from the back of the Pokemon they surf on.
+-- the Pokemon walking behind the player (lib/ride asks)
+function F.followerMon()
+  local A = arm()
+  if not A then return nil end
+  return followerMon(A)
+end
+
+-- FLY chosen from the follower (lib/ride): the game's own checks (its badge,
+-- outdoors), then straight into the free flight -- no FLIGHT / MAP question,
+-- the player asked to fly on it. Refused, the game's own reason is said.
+F.CANT_FLY_HERE = "You can't fly\nhere!"
+function F.flyFrom(game, mon)
+  local A = arm()
+  if not (A and F.enabled()) then return false end
+  if not F.canCarryFly(mon) then return false end
+  local ok, allowed, text, special = pcall(A.gate, game, mon)
+  if not ok then
+    V.warn("flight.gate", allowed)
+    return false
+  end
+  local okC, can = pcall(A.canTakeOff)
+  if special or not allowed or (okC and can == false) then
+    local line = type(text) == "string" and text or (type(text) == "table" and type(text.text) == "string"
+      and text.text) or F.CANT_FLY_HERE
+    if A.fieldText then V.try("flight.refuse_field", A.fieldText, line) end
+    return false
+  end
+  takeOff(game, mon)
+  return true
+end
+
 function F.select(game, mon)
   local A = arm()
   if not A then return end
@@ -1531,6 +1719,17 @@ function F.install()
   local mod = V.mod
   -- above QoL Comp and every other row-adding mod (they run inside this
   -- wrap), so FLY rows they add without the move are seen too
+  -- (1.3.0) TRUE SPECIES: the game's own FLY and SURF (a Surf prompt at the
+  -- water, FLY's checks, a mod's way in) never pick a Pokemon too small to
+  -- carry the player; another in the party that knows the move, if any
+  mod.hooks:wrap("fieldmove.eligibility", function(nxt, moveId, ectx, ...)
+    local who = nxt(moveId, ectx, ...)
+    local ok, out = pcall(F.eligible, who, moveId, ectx)
+    if ok then return out end
+    V.warnOnce("flight.eligibility", out)
+    return who
+  end, 100)
+
   mod.hooks:wrap("ui.party.submenu", function(nxt, game, items, mon, ctx)
     local list = nxt(game, items, mon, ctx)
     local ok, out = pcall(F.submenu, game, list, mon, ctx)
@@ -1661,6 +1860,7 @@ end
 function F.frame(input)
   V.try("flight.surf", surfFrame)
   if V.ach and V.ach.frame then V.try("ach.frame", V.ach.frame, input) end
+  if V.ride and V.ride.frame then V.try("ride.frame", V.ride.frame, input) end
   V.try("flight.veto", F.vetoTouchBattles)
   F.restoreAfterSave()
   if S.perch and S.phase == "idle" then V.try("flight.perch", perchFrame) end

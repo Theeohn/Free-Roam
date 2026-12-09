@@ -1,0 +1,67 @@
+-- FREE ROAM / size: is a Pokemon big enough to carry the player? (1.3.0)
+--
+--   ride  (on foot, lib/ride)        3'00" or taller
+--   fly   (FLIGHT, lib/flight)       2'06" or taller
+--   surf  (the surf ride's art)      2'00" or taller
+--
+-- Its height is the game's own Pokedex entry (a dex mod's species
+-- included), else the national dex's (lib/ride_data, 1-1025). Heights are
+-- compared as the Pokedex prints them, in whole inches (0.6 m is 2'00",
+-- 0.9 m is 2'11").
+
+local V = ...
+
+local Z = {}
+local Data = V.require("ride_data")
+
+Z.MIN_INCHES = { ride = 36, fly = 30, surf = 24 }
+
+local function arm() return V.flightArm end
+
+function Z.national(mon)
+  local A = arm()
+  if not (A and A.national and type(mon) == "table") then return nil end
+  local ok, nat = pcall(A.national, mon)
+  return ok and tonumber(nat) or nil
+end
+
+-- its height in whole inches, and where it was read ("dex" | "table"); nil
+-- when nothing says
+function Z.heightIn(mon)
+  if type(mon) ~= "table" then return nil end
+  local A = arm()
+  if A and A.dexHeightIn then
+    local ok, h = pcall(A.dexHeightIn, mon)
+    h = ok and tonumber(h) or nil
+    if h and h > 0 then return math.floor(h + 0.5), "dex" end
+  end
+  local nat = Z.national(mon)
+  local dm = nat and Data.heightDm[nat]
+  if dm and dm > 0 then return math.floor(dm * 3.937008 + 0.5), "table" end
+  return nil
+end
+
+-- big enough for `kind` ("ride" | "fly" | "surf")? true, or false and
+-- "small"
+-- TRUE SPECIES (the option, ON to start): the sizes count. OFF: any
+-- Pokemon carries the player, whatever its size.
+function Z.on() return V.option("trueSpecies", true) ~= false end
+
+-- A Pokemon nothing gives a height for (a made-up species with no Pokedex
+-- number) carries the player on foot, in the air and on the water.
+function Z.carries(mon, kind)
+  if not Z.on() then return true end
+  local min = Z.MIN_INCHES[kind] or Z.MIN_INCHES.ride
+  local h = Z.heightIn(mon)
+  if not h then return true end
+  if h >= min then return true end
+  return false, "small"
+end
+
+-- "2'11\"" for 35
+function Z.feet(inches)
+  inches = tonumber(inches) or 0
+  return ("%d'%02d\""):format(math.floor(inches / 12), inches % 12)
+end
+
+return Z

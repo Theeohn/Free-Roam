@@ -516,6 +516,8 @@ function M.install()
     -- slows with the body by itself.
     local foot = C.footFactor(V.option("truePace", false) == true,
       not (Player.surfing or Player.underwater), frames)
+    -- RIDE (1.2.1): on the follower's back, 1.2x the walk, whatever the run
+    if V.ridePace then foot = V.ridePace(frames, foot) end
     local pace = C.pace(frames) * foot
     V.followPace, V.followNative = pace, C.pace(frames)
     b.moving = false
@@ -684,6 +686,12 @@ function M.install()
   Arm.cell = function() return Player.cellX, Player.cellY end
   Arm.facing = function() return Player.facing end
   Arm.mapKey = function() return currentMap() end
+  -- (lib/places) the map's type: 1-3 town / city / route, 4 underground,
+  -- 8 indoor, 9 secret base, ...
+  Arm.mapClass = function()
+    local def = MapMod and type(MapMod.currentDef) == "function" and MapMod.currentDef() or nil
+    return def and tonumber(def.mapType) or nil
+  end
   Arm.inBounds = function(cx, cy)
     return Collision ~= nil and type(Collision.inBounds) == "function"
       and Collision.inBounds(cx, cy) == true
@@ -1707,6 +1715,93 @@ function M.install()
     end
     return { W = W, H = H, cls = cls, seeds = seeds }
   end
+  -- ------- RIDE (lib/ride, 1.2.1) ------------------------------------------
+  Arm.national = function(mon)
+    local Pokemon = optional("src.core.game3.pokemon")
+    local sp = type(mon) == "table" and tonumber(mon.species)
+    if not (Pokemon and sp and type(Pokemon.national) == "function") then return nil end
+    local ok, nat = pcall(Pokemon.national, sp)
+    return ok and tonumber(nat) or nil
+  end
+  -- its Pokedex height in inches (the game's own entry, in decimetres; the
+  -- entry is looked up by the species id, as the Pokedex screen does)
+  Arm.dexHeightIn = function(mon)
+    local sp = type(mon) == "table" and tonumber(mon.species)
+    local Dex = optional("src.core.game3.pokedex_data")
+    if not (sp and sp >= 1 and Dex and type(Dex.getEntry) == "function") then return nil end
+    local ok, e = pcall(Dex.getEntry, sp)
+    local dm = ok and type(e) == "table" and tonumber(e.heightDm) or nil
+    if not dm or dm <= 0 then return nil end
+    return dm * 3.93701
+  end
+  -- can it use FLY: the game's own field-move check, asked of it alone
+  -- FLY for this Pokemon alone: true when it knows the move, "mod" when only
+  -- the game's fieldmove.eligibility chain (a mod's HM-without-teaching)
+  -- grants it, false otherwise (the badge: the takeoff's own check)
+  Arm.canFly = function(mon)
+    if type(mon) ~= "table" or mon.isEgg or mon.egg then return false end
+    for _, mv in ipairs(mon.moves or {}) do
+      local id = type(mv) == "table" and (mv.id or mv.move) or mv
+      if id == "FLY" or id == "MOVE_FLY" or tonumber(id) == 19 then return true end
+    end
+    local FM = optional("src.core.game3.field_moves")
+    if FM and type(FM.partyMoveUser) == "function" then
+      local RT = package.loaded["src.core.game3.runtime"]
+      local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
+      local Space = optional("src.core.game3.scripting.space")
+      local ctx = { game = liveGame, session = session, store = Space and Space.store, party = { mon } }
+      local ok, m = pcall(FM.partyMoveUser, { mon }, "FLY", ctx)
+      if ok and m == mon then return "mod" end
+    end
+    return false
+  end
+  Arm.fieldIdle = function()
+    local Field = optional("src.core.game3.field")
+    if not Field or not Field.running or Field.locked then return false end
+    local Hud = optional("src.ui.game3.hud")
+    if Hud and type(Hud.busy) == "function" then
+      local ok, b = pcall(Hud.busy)
+      if not ok or b then return false end
+    end
+    local RT = package.loaded["src.core.game3.runtime"]
+    if type(RT) == "table" and type(RT.uiBusy) == "function" then
+      local ok, b = pcall(RT.uiBusy)
+      if not ok or b then return false end
+    end
+    local Space = optional("src.core.game3.scripting.space")
+    if Space and Space.vm and type(Space.vm.isRunning) == "function" then
+      local ok, running = pcall(Space.vm.isRunning, Space.vm)
+      if not ok or running then return false end
+    end
+    local Choice = optional("src.ui.game3.choice")
+    if Choice and Choice.active then return false end
+    local Message = optional("src.ui.game3.message")
+    if Message and type(Message.isOpen) == "function" then
+      local ok, open = pcall(Message.isOpen)
+      if ok and open then return false end
+    end
+    return not Player.moving and not Player.boulderPush
+  end
+  -- the game's own choice menu over the field: cb(i), i 1-based, nil for B
+  Arm.fieldChoice = function(labels, cb)
+    local Choice = optional("src.ui.game3.choice")
+    if not (Choice and type(Choice.multi) == "function") then return false end
+    return (pcall(Choice.multi, labels, 0, function(index)
+      local i = tonumber(index)
+      cb((i and i >= 0 and i < #labels) and i + 1 or nil)
+    end, { top = 3 }))
+  end
+  Arm.fieldText = function(text, onDone)
+    local Message = optional("src.ui.game3.message")
+    if Message and type(Message.show) == "function" then
+      local ok = pcall(Message.show, text, { done = onDone })
+      if ok then return end
+    end
+    if onDone then onDone() end
+  end
+  Arm.biking = function() return Player.biking == true end
+  Arm.surfing = function() return Player.surfing == true or Player.underwater == true end
+
   Arm.learns = function(species, move)
     local Pokemon = optional("src.core.game3.pokemon")
     local sp = tonumber(species)
@@ -1787,7 +1882,8 @@ function M.install()
       -- mods dress), standing -- not the game's seated surfing one, which
       -- is drawn for the game's own blob
       local swapId, keepId, keepPhase, keepFlip = nil, nil, nil, nil
-      if owner == OwSpritesMod and F.surfRiding() then
+      -- (and on the ground ride, 1.2.1: seated on the follower, standing)
+      if owner == OwSpritesMod and F.seated() then
         swapId = surfRiderId()
         if swapId ~= nil then
           keepId, keepPhase, keepFlip = a[1], a[7], a[8]

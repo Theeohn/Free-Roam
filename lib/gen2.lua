@@ -526,6 +526,8 @@ function M.install()
     local frames = framesPerCell(world)
     local foot = C.footFactor(V.option("truePace", false) == true,
       not biking and not surfing(world), frames)
+    -- RIDE (1.2.1): on the follower's back, 1.2x the walk, whatever the run
+    if V.ridePace then foot = V.ridePace(frames, foot) end
     local pace = C.pace(frames) * foot
     V.followPace, V.followNative = pace, C.pace(frames)
     local dx, dz = hx * pace, hy * pace
@@ -669,6 +671,11 @@ function M.install()
     return p and p.facing
   end
   Arm.mapKey = function() return worldNow() and worldNow().map and worldNow().map.id end
+  -- (lib/places) the map's environment: TOWN, ROUTE, INDOOR, CAVE, GATE, DUNGEON
+  Arm.mapClass = function()
+    local w = worldNow()
+    return w and w.map and w.map.def and w.map.def.environment or nil
+  end
   Arm.inBounds = function(cx, cy)
     local w = worldNow()
     return w ~= nil and w.map ~= nil and w.map:inBounds(cx, cy) == true
@@ -1537,6 +1544,105 @@ function M.install()
     end
     return { W = W, H = H, cls = cls, seeds = seeds }
   end
+  -- ------- RIDE (lib/ride, 1.2.1) ------------------------------------------
+  local function gameData()
+    local w = worldNow()
+    return w and w.game and w.game.data or nil
+  end
+  -- its Pokedex height in inches (the game's own entry: 204 is 2'04"), else nil
+  Arm.dexHeightIn = function(mon)
+    local data = gameData()
+    local dex = data and data.gen2Pokedex
+    local e = type(mon) == "table" and dex and dex.entries and dex.entries[mon.species]
+    if e and tonumber(e.heightM) then return tonumber(e.heightM) * 39.3701 end
+    local h = e and tonumber(e.height)
+    if not h then return nil end
+    return math.floor(h / 100) * 12 + h % 100
+  end
+  Arm.national = function(mon)
+    local data = gameData()
+    if type(mon) ~= "table" then return nil end
+    local dex = data and data.gen2Pokedex
+    local e = dex and dex.entries and dex.entries[mon.species]
+    if e and tonumber(e.dex) then return tonumber(e.dex) end
+    local def = data and data.pokemon and data.pokemon[mon.species]
+    if def and tonumber(def.dex) then return tonumber(def.dex) end
+    return tonumber(mon.species)
+  end
+  -- can it use FLY: the game's own field-move check, asked of it alone (its
+  -- moves, or a mod's way in)
+  -- FLY for this Pokemon alone: true when it knows the move, "mod" when only
+  -- the game's fieldmove.eligibility chain (a mod's HM-without-teaching)
+  -- grants it, false otherwise (the badge: the takeoff's own check)
+  Arm.canFly = function(mon)
+    if type(mon) ~= "table" or mon.isEgg or mon.egg then return false end
+    for _, mv in ipairs(mon.moves or {}) do
+      local id = type(mv) == "table" and (mv.id or mv.move) or mv
+      if id == "FLY" or tonumber(id) == 19 then return true end
+    end
+    local w = worldNow()
+    if w and FieldMoves and type(FieldMoves.partyMoveUser) == "function" then
+      local ctx = nil
+      if type(w.fieldContext) == "function" then
+        local okC, c = pcall(w.fieldContext, w)
+        if okC then ctx = c end
+      end
+      local ok, m = pcall(FieldMoves.partyMoveUser, { mon }, "FLY", ctx)
+      if ok and m == mon then return "mod" end
+    end
+    return false
+  end
+  Arm.fieldIdle = function()
+    local w = worldNow()
+    if not (w and w.player and w.map) then return false end
+    if not driving(w) or busy(w) then return false end
+    if w.battleActive or w.mapSetup ~= nil or w.flyAnim then return false end
+    if type(w.scriptRunning) == "function" then
+      local ok, running = pcall(w.scriptRunning, w)
+      if ok and running then return false end
+    end
+    return not w.player.moving
+  end
+  -- the game's own script menu over the field: cb(i), i 1-based, nil for B
+  Arm.fieldChoice = function(labels, cb)
+    local w = worldNow()
+    local game = w and w.game
+    local okS, ScriptMenu = pcall(require, "src.ui.gen2.ScriptMenu")
+    local okD, Dialog = pcall(require, "src.ui.gen2.union.Dialog")
+    if not (game and game.stack and okS and ScriptMenu and ScriptMenu.new and okD and Dialog and Dialog.menuHeader) then
+      return false
+    end
+    local okH, header = pcall(Dialog.menuHeader, labels)
+    if not (okH and type(header) == "table") then return false end
+    local menu
+    local okM, m = pcall(ScriptMenu.new, game, {
+      header = header, kind = "free_roam_ride",
+      onChoose = function(index)
+        if game.stack:top() == menu then pcall(game.stack.pop, game.stack) end
+        local i = tonumber(index)
+        cb((i and i >= 1 and i <= #labels) and i or nil)
+      end,
+    })
+    if not (okM and m) then return false end
+    menu = m
+    return (pcall(game.stack.push, game.stack, menu))
+  end
+  Arm.fieldText = function(text, onDone)
+    local w = worldNow()
+    if w and type(w.showText) == "function" then return w:showText(text, onDone) end
+    if onDone then onDone() end
+  end
+  Arm.biking = function()
+    local w = worldNow()
+    return w ~= nil and FieldMoves ~= nil and type(FieldMoves.isBiking) == "function"
+      and FieldMoves.isBiking(w.playerState) == true
+  end
+  Arm.surfing = function()
+    local w = worldNow()
+    return w ~= nil and FieldMoves ~= nil and type(FieldMoves.isSurfing) == "function"
+      and FieldMoves.isSurfing(w.playerState) == true
+  end
+
   Arm.learns = function(species, move)
     local w = worldNow()
     local game = w and w.game
@@ -1752,7 +1858,8 @@ function M.install()
         local me = rSelf
         G.pop()                                  -- out of the ride's space
         me.px, me.py = rPx + dx, rPy + dy
-        local surf = F.surfRiding()
+        -- (and on the ground ride, 1.2.1: seated on the follower, standing)
+        local surf = F.seated()
         local keepSprite, keepDef, ownPhase, swapped = nil, nil, nil, false
         if surf then
           local ns, nd = normalSprite(worldNow())

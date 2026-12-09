@@ -140,7 +140,7 @@ function M.isSafari(key)
 end
 
 M.PROVIDER = "free-roam"             -- our id with Recomp Achievements (never change it)
-M.VERSION = "1.2.0"
+M.VERSION = "1.3.0"
 M.NICE_VIEW_FRAMES = 5 * 60 * 60     -- five minutes of flight
 M.SAFARI_CELLS = 60                   -- cells flown over the Safari Zone, one flight
 M.AROUND_FRAMES = 5 * 60              -- "around": five seconds aloft / afloat
@@ -162,7 +162,7 @@ function M.definitions(fam)
   local auraGames = {}
   for _, g in ipairs(GSC) do auraGames[#auraGames + 1] = g end
   for _, g in ipairs(RSE) do auraGames[#auraGames + 1] = g end
-  return {
+  local list = {
     { id = "absolute_peak", title = "Absolute Peak", points = 25,
       description = "Land on the " .. peak.name .. "." },
     { id = "get_down", title = "Get Down From There!", points = 5,
@@ -196,6 +196,23 @@ function M.definitions(fam)
     { id = "forbidden_zone", title = "The Forbidden Zone", points = 15,
       description = "Fly and surf within a typically out-of-bounds area." },
   }
+  -- (1.3.0) the riding achievements (lib/ach_ride)
+  local RA = M.ride()
+  if RA then
+    for _, d in ipairs(RA.definitions(fam)) do list[#list + 1] = d end
+  end
+  return list
+end
+
+-- the riding achievements' module, loaded on first use
+local rideMod = nil
+function M.ride()
+  if rideMod == nil then
+    local ok, RA = pcall(V.require, "ach_ride")
+    rideMod = ok and RA or false
+    if ok then RA.bind(M) else V.warnOnce("ach.ride", RA) end
+  end
+  return rideMod or nil
 end
 
 -- ------- the framework -------------------------------------------------------
@@ -270,6 +287,8 @@ local function unlocked(id)
   return ok and yes == true
 end
 M.unlocked = unlocked
+M.unlock = function(id) unlock(id) end
+M.setProgress = function(id, n) setProgress(id, n) end
 
 -- ------- what we keep in the save -------------------------------------------
 
@@ -295,6 +314,7 @@ local function keep(t)
   local save = V.mod and V.mod.save
   if save and type(save.set) == "function" then save:set("achievements", t) end
 end
+M.keep = keep
 
 local function count(t)
   local n = 0
@@ -317,6 +337,8 @@ function M.sync()
   if got >= nAll then unlock("town_map_tourist") end
   M.checkSightseer(t)
   if t.oobFly and t.oobSurf then unlock("forbidden_zone") end
+  local RA = M.ride()
+  if RA then RA.sync(t) end
 end
 
 -- ------- roofs -----------------------------------------------------------------
@@ -724,6 +746,10 @@ function M.frame(input)
 
   -- Perfect Balance
   balanceFrame()
+
+  -- (1.3.0) the riding achievements
+  local RA = M.ride()
+  if RA then V.try("ach.ride", RA.frame) end
 end
 
 -- the game's own FLY setting off (each arm's flyTo hook): the next map
@@ -782,6 +808,7 @@ function M.install()
       pcall(events.on, events, name, function()
         flight, fly, surf, balance = nil, nil, nil, nil
         steady.armed = false
+        if rideMod then rideMod.reset() end
       end)
     end
   end
@@ -796,6 +823,7 @@ function M._reset()
   reachMap = { key = nil }
   M._mem = nil
   familyCache = nil
+  if rideMod then rideMod.reset() end
 end
 
 return M

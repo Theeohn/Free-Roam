@@ -303,6 +303,8 @@ function M.install()
     local basePace, frames = paceOf(p, facing)
     local foot = C.footFactor(V.option("truePace", false) == true,
       not (Game.save and Game.save.onBike) and not p.surfing, frames)
+    -- RIDE (1.2.1): on the follower's back, 1.2x the walk, whatever the run
+    if V.ridePace then foot = V.ridePace(frames, foot) end
     local pace = basePace * foot
     V.followPace, V.followNative = pace, basePace
     -- Constant speed in every direction (unit heading * pace): a diagonal moves
@@ -434,6 +436,11 @@ function M.install()
     return p and p.facing
   end
   Arm.mapKey = function() return owNow() and owNow().map and owNow().map.id end
+  -- (lib/places) the map's tileset: OVERWORLD, CAVERN, POKECENTER, ...
+  Arm.mapClass = function()
+    local ow = owNow()
+    return ow and ow.map and ow.map.def and ow.map.def.tileset or nil
+  end
   Arm.inBounds = function(cx, cy)
     local ow = owNow()
     return ow ~= nil and ow.map ~= nil and ow.map:inBounds(cx, cy) == true
@@ -968,6 +975,101 @@ function M.install()
     return false
   end
 
+  -- ------- RIDE (lib/ride, 1.2.1) ------------------------------------------
+  local function speciesDef(mon)
+    local Game = gameOf()
+    local pk = Game and Game.data and Game.data.pokemon
+    return type(mon) == "table" and type(pk) == "table" and pk[mon.species] or nil
+  end
+  -- its Pokedex height in inches (the game's own entry), else nil
+  Arm.dexHeightIn = function(mon)
+    local def = speciesDef(mon)
+    local e = def and def.dexEntry
+    if type(e) ~= "table" then return nil end
+    if tonumber(e.heightM) then return tonumber(e.heightM) * 39.3701 end
+    if tonumber(e.heightFt) then return tonumber(e.heightFt) * 12 + (tonumber(e.heightIn) or 0) end
+    return nil
+  end
+  Arm.national = function(mon)
+    local def = speciesDef(mon)
+    return def and tonumber(def.dex) or nil
+  end
+  -- can it use FLY: it knows it, or the game's own FLY check (mods' ways in
+  -- included) answers with this very Pokemon
+  -- FLY for this Pokemon alone: true when it knows the move, "mod" when only
+  -- the engine's fieldmove.eligibility chain (a mod's HM-without-teaching)
+  -- grants it, false otherwise. Asked of a party of just this Pokemon, so
+  -- another party member never answers for it. (The badge is the takeoff's
+  -- own check, as on the party menu.)
+  local function knowsFly(mon)
+    for _, mv in ipairs(mon.moves or {}) do
+      local id = type(mv) == "table" and (mv.id or mv.move) or mv
+      if id == "FLY" or tonumber(id) == 19 then return true end
+    end
+    return false
+  end
+  Arm.canFly = function(mon)
+    if type(mon) ~= "table" or mon.isEgg or mon.egg then return false end
+    if knowsFly(mon) then return true end
+    if not Runtime.wantsHook("fieldmove.eligibility") then return false end
+    local Game = gameOf()
+    local party = { mon }
+    local ok, m = pcall(Runtime.call, "fieldmove.eligibility", function(_, ctx)
+      return knowsFly(ctx.party[1]) and ctx.party[1] or nil
+    end, "FLY", { save = Game and Game.save, data = Game and Game.data, party = party, moveId = "FLY" })
+    if ok and m == mon then return "mod" end
+    return false
+  end
+  -- the field is the player's: the overworld on top, nothing running
+  Arm.fieldIdle = function()
+    local ow = owNow()
+    local Game = gameOf()
+    if not (ow and Game and Game.stack) then return false end
+    if Game.stack:top() ~= ow then return false end
+    local runner = ow.runner
+    if runner and runner.isRunning then
+      local ok, running = pcall(runner.isRunning, runner)
+      if ok and running then return false end
+    end
+    if ow.scriptMoves and #ow.scriptMoves > 0 then return false end
+    if ow.engaging or ow.emote or ow.teleportOut or ow.flyAnim or ow.flyArrive or ow.flyFade then return false end
+    local p = ow.player
+    return p ~= nil and not p.moving and not p.inputLocked
+  end
+  -- a small windowed list over the field (the game's own ListMenu): cb(i), i
+  -- 1-based, nil for B
+  Arm.fieldChoice = function(labels, cb)
+    local Game = gameOf()
+    local ok, ListMenu = pcall(require, "src.ui.ListMenu")
+    if not (ok and ListMenu and ListMenu.new and Game and Game.stack) then return false end
+    local items = {}
+    for i, label in ipairs(labels) do items[i] = { label = label } end
+    local okM, menu = pcall(ListMenu.new, Game, "", items, {
+      itemBox = true,
+      onChoose = function(item, m)
+        if m and m.close then pcall(m.close, m) end
+        for i, it in ipairs(items) do if it == item then return cb(i) end end
+        cb(nil)
+      end,
+      onCancel = function() cb(nil) end,
+    })
+    if not (okM and menu) then return false end
+    return (pcall(Game.stack.push, Game.stack, menu))
+  end
+  Arm.fieldText = function(text, onDone)
+    local Game = gameOf()
+    local TextBox = require("src.render.TextBox")
+    Game.stack:push(TextBox.new(Game, text, onDone))
+  end
+  Arm.biking = function()
+    local Game = gameOf()
+    return Game and Game.save and Game.save.onBike == true or false
+  end
+  Arm.surfing = function()
+    local p = owNow() and owNow().player
+    return p ~= nil and p.surfing == true
+  end
+
   V.flightArm = Arm
 
   -- nothing lands while airborne: the seam step's arrival, a trainer's eyes
@@ -1100,7 +1202,8 @@ function M.install()
       me.px, me.py = rPx + dx, rPy + dy
       -- on the surf ride the player sits on the Pokemon's back: the on-foot
       -- sheet (not the game's surf sprite), standing
-      local surf = F.surfRiding()
+      -- (and on the ground ride, 1.2.1: seated on the follower, standing)
+      local surf = F.seated()
       local wasSurf, wasPika, ownPhase
       if surf then
         wasSurf, wasPika, ownPhase = me.surfing, me.surfingPikachu, rawget(me, "walkPhase")
