@@ -885,4 +885,85 @@ do
   stackStates = { ow }
 end
 
+-- ---- 1.2.0: Absolute Peak -- Silph Co.'s roof on the real Saffron City ---------------------
+-- (tests/peak_data.lua: Red / Blue / Yellow's own tiles; the roof is found by
+-- the engine's own ROOF palette group, nothing named)
+do
+  F.abort("test")
+  local D = dofile(dir .. "/tests/peak_data.lua").SaffronCity_RB
+  local saf = { id = "SAFFRON_CITY", def = { tileset = "OVERWORLD" } }
+  function saf:inBounds(cx, cy) return cx >= 0 and cy >= 0 and cx < D.W and cy < D.H end
+  function saf:isWalkableCell(cx, cy) return D.walk:sub(cy * D.W + cx + 1, cy * D.W + cx + 1) == "1" end
+  function saf:isWaterCell() return false end
+  function saf:tileAt(tx, ty)
+    local i = ty * D.W * 2 + tx
+    return tonumber(D.tiles:sub(i * 2 + 1, i * 2 + 2), 16)
+  end
+  function saf:cellTile(cx, cy) return self:tileAt(cx * 2, cy * 2 + 1) end
+  local before = ow.map
+  ow.map = saf
+  local all = true
+  for y = 10, 11 do
+    for x = 16, 23 do
+      if V.flightArm.perchKind(x, y) ~= "roof" then all = false end
+    end
+  end
+  check(all, "Red / Blue / Yellow: all 16 cells of Silph Co.'s roof are roof perches")
+  check(V.flightArm.perchKind(16, 12) == nil and V.flightArm.perchKind(20, 15) == nil,
+    "its face of windows is not")
+  local Ach = V.require("achievements")
+  V.ach = Ach
+  local h = H.achHandle()
+  Ach._use(h, {})
+  Ach._reset()
+  check(Ach.family() == "gen1", "the family is Gen 1")
+  Ach.on("flight_landed", { reason = "perched", x = 20, y = 10, perch = "roof" })
+  check(h.unlocks.absolute_peak and h.unlocks.get_down, "landing on Silph Co.'s roof: Absolute Peak (and a rooftop)")
+  check(h.progress.rooftop_regular == 1, "one roof", h.progress.rooftop_regular)
+  Ach.on("flight_landed", { reason = "perched", x = 16, y = 11, perch = "roof" })
+  check(h.progress.rooftop_regular == 1, "the same roof, landed on again, is still one roof")
+  -- the Mart's roof beside it (24-25 x 8-9): another roof, no peak
+  check(V.flightArm.perchKind(24, 8) == "roof", "the Mart's roof is a roof perch")
+  h.unlocks.absolute_peak = nil
+  Ach.on("flight_landed", { reason = "perched", x = 24, y = 8, perch = "roof" })
+  check(not h.unlocks.absolute_peak and h.progress.rooftop_regular == 2, "the Mart: a second roof, not the peak")
+  local defs = Ach.definitions("gen1")
+  local peakDef
+  for _, d in ipairs(defs) do if d.id == "absolute_peak" then peakDef = d end end
+  check(peakDef and peakDef.description == "Land on the Silph Co. Tower.", "its text on Gen 1", peakDef and peakDef.description)
+  -- the whole way, through the real flight: FLY, FLIGHT, over Silph Co., B
+  h = H.achHandle()
+  Ach._use(h, {})
+  Ach._reset()
+  stackStates = { ow }
+  F.abort("test")
+  teleport(20 * 16 + 8, 14 * 16 + 8)
+  local r2 = submenu(function(_, items) return items end, game, vanilla, mon, { battle = false })
+  fly(r2)
+  for _ = 1, F.RISE_FRAMES do frame() end
+  check(F.phase() == "air", "Saffron: in the air")
+  teleport(20 * 16 + 8, 10 * 16 + 8)
+  inp.pressedNow = { b = true }; frame(); inp:clearPresses()
+  for _ = 1, 60 do frame() end
+  check(F.perched() and F.state.perch.kind == "roof" and p.cellX == 20 and p.cellY == 10,
+    "landed on Silph Co.'s roof", p.cellX .. "," .. p.cellY)
+  check(h.unlocks.absolute_peak and h.unlocks.get_down, "the flight's own landing told the achievements: Absolute Peak")
+  F.endPerch("test")
+  -- the game's own FLY (the MAP choice, or FLY in the air): the arm's
+  -- OverworldState:flyTo wrapper tells the achievements as it sets off,
+  -- since no seam runs while FLY's fade and bird play
+  h = H.achHandle()
+  Ach._use(h, {})
+  Ach._reset()
+  local realInner = rawget(OverworldState, "flyTo")
+  pcall(OverworldState.flyTo, ow, "CERULEAN_CITY")
+  Ach.mapEntered({ mapId = "CERULEAN_CITY", via = "fly" })
+  check(h.progress.town_map_tourist == 1, "Gen 1: FLY to Cerulean City counts for Town Map Tourist",
+    h.progress.town_map_tourist)
+  Ach.mapEntered({ mapId = "PEWTER_CITY", via = "warp" })
+  check(h.progress.town_map_tourist == 1, "Gen 1: a town walked into after it doesn't")
+  ow.map = before
+  V.ach = nil
+end
+
 H.report("flight_gen1")

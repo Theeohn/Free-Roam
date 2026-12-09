@@ -12,6 +12,7 @@ local check = H.check
 local calls = {}
 local function spy(name, ret) return function() calls[name] = (calls[name] or 0) + 1; return ret end end
 local World = {
+  flyTo = function(self, spawn) self._flewTo = spawn end,
   pollInput = function() end,
   stepBody = function(self)
     calls.stepBody = (calls.stepBody or 0) + 1
@@ -893,6 +894,22 @@ do
   frame()
   check(p.px == p.cellX * 16 and p.py == p.cellY * 16, "FREE ROAM off: on the grid at once", p.px .. "," .. p.py)
   opts.enabled = true
+end
+
+-- ---- 1.2.0: the game's own FLY tells the achievements as it sets off ------------
+do
+  local Ach = V.require("achievements")
+  V.ach = Ach
+  local h = H.achHandle()
+  Ach._use(h, {})
+  Ach._reset()
+  check(rawget(World, "freeRoamAchFly") == true, "Gen 2: World:flyTo is wrapped (once)")
+  World.flyTo(w, "SPAWN_CHERRYGROVE")
+  check(w._flewTo == "SPAWN_CHERRYGROVE", "the game's own FLY still runs")
+  Ach.mapEntered({ mapId = "CherrygroveCity", via = "warp" })
+  check(h.progress.town_map_tourist == 1, "Gen 2: FLY to Cherrygrove City counts for Town Map Tourist",
+    h.progress.town_map_tourist)
+  V.ach = nil
 end
 
 H.report("flight_gen2")

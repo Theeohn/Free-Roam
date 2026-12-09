@@ -80,6 +80,22 @@ function H.newMod(id, opts, others)
   return mod
 end
 
+-- a Recomp Achievements provider handle that records what it is told
+-- (lib/achievements, 1.2.0)
+function H.achHandle()
+  local h = { unlocks = {}, progress = {}, order = {} }
+  function h:unlock(id)
+    if self.unlocks[id] then return nil, "already_unlocked" end
+    self.unlocks[id] = true
+    self.order[#self.order + 1] = id
+    return true
+  end
+  function h:setProgress(id, n) self.progress[id] = n; return true end
+  function h:addProgress(id, n) self.progress[id] = (self.progress[id] or 0) + (n or 1); return true end
+  function h:isUnlocked(id) return self.unlocks[id] == true end
+  return h
+end
+
 function H.newV(dir, mod, opts, gen)
   local warns = {}
   local V = { mod = mod, generation = gen }

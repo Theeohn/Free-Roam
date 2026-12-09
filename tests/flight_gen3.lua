@@ -973,4 +973,196 @@ do
   Player.cellX, Player.cellY, Player.px, Player.py, Player.moving = 3, 3, 48, 48, false
 end
 
+-- ---- 1.2.0: Absolute Peak -- Devon Corp.'s centre (Rustboro) and Silph Co.'s
+-- glass dome (FireRed / LeafGreen's Saffron), the real maps under their own
+-- tilesets: roofs from lib/perch_gba's lists; only those cells are the peak,
+-- the buildings' sides are roofs and nothing more
+do
+  F.abort("test")
+  local PD = dofile(dir .. "/tests/peak_data.lua")
+  local GD = dofile(dir .. "/tests/roofs_gba_data.lua")
+  local GV = require("src.core.GameVersion")
+  local realGet = GV.get
+  local saved = { Collision.isWalkable, Collision.isWater, Collision.inBounds, Collision._widthCells,
+    Collision._heightCells, Collision._mapDef }
+  local realCurrent = MapMod.current
+  local Ach = V.require("achievements")
+  V.ach = Ach
+  local function onMap(d, pair, mapId, version)
+    GV.get = function() return version end
+    local W, Hh = d.W, d.H
+    local mid, flag = {}, {}
+    for i = 0, W * Hh - 1 do
+      local rec = d.cells:sub(i * 5 + 1, i * 5 + 5)
+      mid[i], flag[i] = tonumber(rec:sub(1, 4), 16), tonumber(rec:sub(5, 5), 16)
+    end
+    Collision.inBounds = function(cx, cy) return cx >= 0 and cy >= 0 and cx < W and cy < Hh end
+    Collision.isWalkable = function(cx, cy) return flag[cy * W + cx] % 2 == 1 end
+    Collision.isWater = function(cx, cy) return math.floor(flag[cy * W + cx] / 2) % 2 == 1 end
+    Collision._widthCells, Collision._heightCells = W, Hh
+    local layout = { _revision = mapId .. version, midAt = function(_, x, y) return mid[y * W + x] end }
+    Collision._mapDef = { pair = pair, midLayout = layout }
+    MapMod.current = mapId
+  end
+  local function cells(x0, x1, y0, y1)
+    local out = {}
+    for y = y0, y1 do for x = x0, x1 do out[#out + 1] = { x, y } end end
+    return out
+  end
+  local function allRoof(list)
+    for _, c in ipairs(list) do
+      if V.flightArm.perchKind(c[1], c[2]) ~= "roof" then return false, c[1] .. "," .. c[2] end
+    end
+    return true
+  end
+  local function landed(x, y)
+    Ach.on("flight_landed", { reason = "perched", x = x, y = y, perch = "roof" })
+  end
+  -- Devon Corp., on each Hoenn game
+  for _, g in ipairs({ { PD.Rustboro_E, "emerald" }, { PD.Rustboro_RS, "ruby" }, { PD.Rustboro_RS, "sapphire" } }) do
+    onMap(g[1], "General__Rustboro", "MAP_RUSTBORO_CITY", g[2])
+    local h = H.achHandle()
+    Ach._use(h, {})
+    Ach._reset()
+    check(Ach.family() == "rse", g[2] .. ": the family is Ruby / Sapphire / Emerald")
+    local ok, bad = allRoof(cells(10, 13, 7, 9))
+    check(ok, g[2] .. ": Devon Corp.'s raised centre (10-13 x 7-9) is all roof", bad)
+    ok, bad = allRoof(cells(7, 9, 7, 8))
+    local ok2, bad2 = allRoof(cells(14, 16, 7, 8))
+    check(ok and ok2, g[2] .. ": its sides are roofs too", bad or bad2)
+    check(V.flightArm.perchKind(8, 10) == nil and V.flightArm.perchKind(11, 11) == nil, g[2] .. ": its face is not")
+    landed(7, 7)
+    check(h.unlocks.get_down and not h.unlocks.absolute_peak, g[2] .. ": a side of Devon Corp.: a rooftop, not the peak")
+    landed(11, 8)
+    check(h.unlocks.absolute_peak, g[2] .. ": its raised centre: Absolute Peak")
+    for _, c in ipairs({ { 10, 7 }, { 13, 9 } }) do
+      h.unlocks.absolute_peak = nil
+      landed(c[1], c[2])
+      check(h.unlocks.absolute_peak, g[2] .. ": the centre's corner " .. c[1] .. "," .. c[2] .. " counts")
+    end
+    for _, c in ipairs({ { 9, 8 }, { 14, 7 }, { 16, 8 } }) do
+      h.unlocks.absolute_peak = nil
+      landed(c[1], c[2])
+      check(not h.unlocks.absolute_peak, g[2] .. ": the side cell " .. c[1] .. "," .. c[2] .. " doesn't")
+    end
+  end
+  -- Silph Co., FireRed / LeafGreen
+  for _, version in ipairs({ "firered", "leafgreen" }) do
+    onMap(GD.SaffronCity, "General__SaffronCity", "FR_SAFFRON_CITY", version)
+    local h = H.achHandle()
+    Ach._use(h, {})
+    Ach._reset()
+    check(Ach.family() == "frlg", version .. ": the family is FireRed / LeafGreen")
+    local ok, bad = allRoof(cells(32, 34, 17, 20))
+    check(ok, version .. ": Silph Co.'s glass dome (32-34 x 17-20) is all roof", bad)
+    check(V.flightArm.perchKind(33, 16) == nil and V.flightArm.landable(33, 16) == true,
+      version .. ": the row over the dome is the street behind it: ground, not roof")
+    ok, bad = allRoof(cells(29, 31, 17, 20))
+    local ok2, bad2 = allRoof(cells(35, 37, 17, 20))
+    check(ok and ok2, version .. ": its purple sides are roofs too", bad or bad2)
+    check(V.flightArm.perchKind(33, 22) == nil, version .. ": its face of windows is not")
+    landed(30, 18)
+    check(h.unlocks.get_down and not h.unlocks.absolute_peak, version .. ": a purple side: a rooftop, not the peak")
+    landed(33, 18)
+    check(h.unlocks.absolute_peak, version .. ": the glass dome: Absolute Peak")
+    h.unlocks.absolute_peak = nil
+    landed(33, 17)
+    check(h.unlocks.absolute_peak, version .. ": the dome's top row counts")
+    h.unlocks.absolute_peak = nil
+    landed(35, 17)
+    check(not h.unlocks.absolute_peak, version .. ": beside the dome doesn't")
+  end
+  local texts = {}
+  for _, fam in ipairs({ "rse", "frlg" }) do
+    for _, d in ipairs(Ach.definitions(fam)) do if d.id == "absolute_peak" then texts[fam] = d.description end end
+  end
+  check(texts.rse == "Land on the Devon Corp Tower." and texts.frlg == "Land on the Silph Co. Tower.",
+    "its text on the GBA games", tostring(texts.rse) .. " / " .. tostring(texts.frlg))
+  Collision.isWalkable, Collision.isWater, Collision.inBounds, Collision._widthCells, Collision._heightCells,
+    Collision._mapDef = saved[1], saved[2], saved[3], saved[4], saved[5], saved[6]
+  MapMod.current = realCurrent
+  GV.get = realGet
+  V.ach = nil
+end
+
+-- ---- 1.2.0: FLY's hook, and ledges in the out-of-bounds walk ---------------------
+do
+  F.abort("test")
+  local Ach = V.require("achievements")
+  V.ach = Ach
+  local h = H.achHandle()
+  Ach._use(h, {})
+  Ach._reset()
+  local GV = require("src.core.GameVersion")
+  local realGet = GV.get
+  GV.get = function() return "emerald" end
+  check(rawget(Field, "freeRoamAchFly") == true, "Gen 3: Field.flyTo is wrapped (once)")
+  pcall(Field.flyTo, "MAPSEC_OLDALE_TOWN")
+  Ach.mapEntered({ mapId = "MAP_OLDALE_TOWN", via = "warp" })
+  check(h.progress.town_map_tourist == 1, "Gen 3: FLY to Oldale Town counts for Town Map Tourist",
+    h.progress.town_map_tourist)
+  -- a strip of ground (row 2) reached only by jumping down a ledge (row 1)
+  -- from the warp's ground (row 0): in bounds
+  local saved = { Collision.isWalkable, Collision.isWater, Collision.inBounds, Collision.cell,
+    Collision._widthCells, Collision._heightCells, Collision._warps, MapMod.current }
+  Collision._widthCells, Collision._heightCells = 6, 4
+  Collision.inBounds = function(x, y) return x >= 0 and y >= 0 and x < 6 and y < 4 end
+  Collision.isWater = function() return false end
+  Collision.isWalkable = function(_, y) return y == 0 or y == 2 end
+  Collision.cell = function(_, y) return y == 1 and 0xa0 or (y == 3 and 0x07 or 0) end
+  Collision._warps = { [0 * 1024 + 2] = { x = 2, y = 0 } }
+  MapMod.current = "MAP_ROUTE_LEDGES"
+  check(Ach.outOfBounds(3, 2) == nil, "Gen 3: ground below a ledge is in bounds")
+  Collision.cell = function(_, y) return (y == 1 or y == 3) and 0x07 or 0 end
+  MapMod.current = "MAP_ROUTE_WALLED"
+  check(Ach.outOfBounds(3, 2) == "land", "the same strip behind a wall is out of bounds")
+  Collision.isWalkable, Collision.isWater, Collision.inBounds, Collision.cell,
+    Collision._widthCells, Collision._heightCells, Collision._warps, MapMod.current =
+    saved[1], saved[2], saved[3], saved[4], saved[5], saved[6], saved[7], saved[8]
+  -- Fortree City (Emerald's real map): a palm's crown is a perch, but no
+  -- rooftop; a house's roof is
+  do
+    local d = dofile(dir .. "/tests/roofs_gba_data.lua").FortreeCity
+    local W, Hh = d.W, d.H
+    local mid, flag = {}, {}
+    for i = 0, W * Hh - 1 do
+      local rec = d.cells:sub(i * 5 + 1, i * 5 + 5)
+      mid[i], flag[i] = tonumber(rec:sub(1, 4), 16), tonumber(rec:sub(5, 5), 16)
+    end
+    Collision.inBounds = function(x, y) return x >= 0 and y >= 0 and x < W and y < Hh end
+    Collision.isWalkable = function(x, y) return flag[y * W + x] % 2 == 1 end
+    Collision.isWater = function(x, y) return math.floor(flag[y * W + x] / 2) % 2 == 1 end
+    Collision._widthCells, Collision._heightCells = W, Hh
+    local layout = { _revision = "fortree-ach", midAt = function(_, x, y) return mid[y * W + x] end }
+    Collision._mapDef = { pair = "General__Fortree", midLayout = layout }
+    MapMod.current = "MAP_FORTREE_CITY"
+    local palm, house
+    for y = 0, Hh - 1 do
+      for x = 0, W - 1 do
+        local m = mid[y * W + x]
+        if not palm and m == 585 and V.flightArm.perchKind(x, y) == "roof" then palm = { x, y } end
+        if not house and m == 612 and V.flightArm.perchKind(x, y) == "roof" then house = { x, y } end
+      end
+    end
+    check(palm and house, "Fortree: a palm's crown and a house's roof found", tostring(palm) .. " " .. tostring(house))
+    if palm and house then
+      check(V.flightArm.treeTop(palm[1], palm[2]) and not V.flightArm.treeTop(house[1], house[2]),
+        "Fortree: the palm is a tree, the house is not")
+      Ach._reset()
+      h = H.achHandle()
+      Ach._use(h, {})
+      Ach.on("flight_landed", { reason = "perched", x = palm[1], y = palm[2], perch = "roof" })
+      check(not h.unlocks.get_down and (h.progress.rooftop_regular or 0) == 0,
+        "landing on a palm: no rooftop, no roof counted")
+      Ach.on("flight_landed", { reason = "perched", x = house[1], y = house[2], perch = "roof" })
+      check(h.unlocks.get_down and h.progress.rooftop_regular == 1, "landing on a house: Get Down From There!")
+    end
+    Collision.isWalkable, Collision.isWater, Collision.inBounds, Collision._widthCells,
+      Collision._heightCells, MapMod.current = saved[1], saved[2], saved[3], saved[5], saved[6], saved[8]
+    Collision._mapDef = nil
+  end
+  GV.get = realGet
+  V.ach = nil
+end
+
 H.report("flight_gen3")

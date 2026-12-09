@@ -24,6 +24,13 @@ V.flight.install()
 local A = V.flightArm
 
 local DATA = dofile(dir .. "/tests/roofs_gen2_data.lua")
+-- (1.2.0) the top of the Radio Tower's tall left section is a roof too:
+-- its antenna row, cells (4, 4) and (5, 4) of Goldenrod
+do
+  local g = DATA.GoldenrodCity
+  g.roofs[#g.roofs + 1] = 4 * g.W + 4
+  g.roofs[#g.roofs + 1] = 4 * g.W + 5
+end
 local function mapOf(name)
   local d = DATA[name]
   local W, H2 = d.W, d.H
@@ -95,6 +102,20 @@ check(has(gold, WG, 14, 4) and has(gold, WG, 14, 5) and has(gold, WG, 12, 2), "t
 check(not has(gold, WG, 12, 3) and not has(gold, WG, 13, 3) and not has(gold, WG, 14, 6),
   "the wall between them and the Name Rater's wall are not")
 check(not has(gold, WG, 4, 2) and not has(gold, WG, 5, 0), "the rocks over the Radio Tower are not roof")
+-- (1.2.0) the Radio Tower: the top of its tall left section, never its
+-- shaft, never the top of its shorter right section
+check(has(gold, WG, 4, 4) and has(gold, WG, 5, 4), "Goldenrod: the Radio Tower's top (its tall left section)")
+check(not has(gold, WG, 4, 5) and not has(gold, WG, 5, 9) and not has(gold, WG, 4, 13),
+  "its shaft of windows is not")
+check(not has(gold, WG, 6, 10) and not has(gold, WG, 7, 10) and not has(gold, WG, 6, 11),
+  "the top of its shorter right section is not")
+check(A.towerTop(4, 4) and A.towerTop(5, 4) and not A.towerTop(7, 10), "Arm.towerTop names the tall section's top only")
+-- the tower's top and the next building's roof are two perches: no step
+-- from one onto the other, either way, and the two top cells join
+check(A.perchStep(5, 4, 6, 4) == false and A.perchStep(6, 4, 5, 4) == false,
+  "no step between the tower's top and the roof beside it")
+check(A.perchStep(4, 4, 5, 4) == true and A.perchStep(6, 4, 7, 4) == true,
+  "across the tower's top, and across the next roof, as before")
 -- Violet: Sprout Tower's top roof, never the tiers' eaves down its sides
 -- (nobody steps down off a roof onto a balcony below)
 local vio, WV = roofsOn("VioletCity")
@@ -124,5 +145,30 @@ local r38, W38 = roofsOn("Route38")
 check(has(r38, W38, 36, 6) and has(r38, W38, 39, 7) and not has(r38, W38, 37, 8), "Route 38: the gatehouse's roof, not its wall")
 local lav, WL = roofsOn("LavenderTown")
 check(not has(lav, WL, 1, 1) and not has(lav, WL, 13, 0), "Lavender: no rock ledge, no wall cut by the edge")
+
+-- (1.2.0) Absolute Peak on Gold / Silver / Crystal: the Radio Tower's top,
+-- and it alone; the roof beside it is another roof
+do
+  local m = mapOf("GoldenrodCity")
+  w.map = m
+  local Ach = V.require("achievements")
+  V.ach = Ach
+  local h = H.achHandle()
+  Ach._use(h, {})
+  Ach._reset()
+  check(Ach.family() == "gen2", "the family is Gen 2")
+  Ach.on("flight_landed", { reason = "perched", x = 4, y = 4, perch = "roof" })
+  check(h.unlocks.absolute_peak and h.unlocks.get_down, "landing on the Radio Tower's top: Absolute Peak")
+  Ach.on("flight_landed", { reason = "perched", x = 5, y = 4, perch = "roof" })
+  check(h.progress.rooftop_regular == 1, "both of its cells are one roof", h.progress.rooftop_regular)
+  h.unlocks.absolute_peak = nil
+  Ach.on("flight_landed", { reason = "perched", x = 6, y = 4, perch = "roof" })
+  check(not h.unlocks.absolute_peak and h.progress.rooftop_regular == 2,
+    "the roof beside it: another roof, not the peak", h.progress.rooftop_regular)
+  local text
+  for _, d in ipairs(Ach.definitions("gen2")) do if d.id == "absolute_peak" then text = d.description end end
+  check(text == "Land on the Goldenrod Radio Tower.", "its text on Gen 2", text)
+  V.ach = nil
+end
 
 H.report("roofs_gen2")
