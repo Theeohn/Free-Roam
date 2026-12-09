@@ -1622,6 +1622,104 @@ function M.install()
     local Field = optional("src.core.game3.field")
     if res and Field and type(Field.executeFieldMove) == "function" then Field.executeFieldMove(res) end
   end
+  -- ------- achievements (lib/achievements, 1.2.0) -------------------------
+  Arm.flyDeparting = Arm.departing
+  -- the game's own FLY setting off: Town Map Tourist reads the next map
+  -- entered as where it went (the seam doesn't run while FLY's animation
+  -- plays, so it is told here)
+  do
+    local Field = optional("src.core.game3.field")
+    if Field and type(Field.flyTo) == "function" and not rawget(Field, "freeRoamAchFly") then
+      local innerFlyTo = Field.flyTo
+      Field.flyTo = function(...)
+        if V.ach and V.ach.flyStarted then V.try("gen3.ach_fly", V.ach.flyStarted) end
+        return innerFlyTo(...)
+      end
+      rawset(Field, "freeRoamAchFly", true)
+    end
+  end
+  local Perms = optional("src.world.gen2.Permissions")
+  Arm.isWater = function(cx, cy)
+    if not (Collision and type(Collision.isWater) == "function") then return false end
+    if not Collision.inBounds(cx, cy) then return false end
+    local ok, yes = pcall(Collision.isWater, cx, cy)
+    return ok and yes == true
+  end
+  -- Fortree City's palm crowns (Ruby / Sapphire / Emerald): roof perches
+  -- (lib/perch_gba lists them, wide enough to stand on), but a tree, not a
+  -- building -- no rooftop for the achievements
+  local TREE_TOPS = {}
+  for _, id in ipairs({ 548, 549, 550, 584, 585, 586, 592, 593, 594 }) do TREE_TOPS[id] = true end
+  Arm.treeTop = function(cx, cy)
+    local mapDef = Collision and Collision._mapDef
+    local layout = mapDef and mapDef.midLayout
+    if not (layout and type(layout.midAt) == "function") then return false end
+    local fam, npri = perchFamily()
+    if fam ~= "rs" and fam ~= "emerald" then return false end
+    local mid = layout:midAt(cx, cy)
+    local pri, sec = pairNames(mapDef.pair or layout.pair)
+    if not (mid and pri) then return false end
+    return (mid < npri and pri or sec) == "fortree" and TREE_TOPS[mid] == true
+  end
+  -- every GBA rock perch is one small round rock, whole in one cell
+  Arm.rockKind = function(cx, cy)
+    if Arm.perchKind(cx, cy) == "rock" then return "single", cx, cy, 1 end
+    return nil
+  end
+  local CONN_DIRS = { north = "north", up = "north", south = "south", down = "south",
+    east = "east", right = "east", west = "west", left = "west" }
+  Arm.reach = function()
+    if not (Collision and type(Collision.isWalkable) == "function") then return nil end
+    local W, H = Collision._widthCells, Collision._heightCells
+    if not (tonumber(W) and tonumber(H) and W > 0 and H > 0) then return nil end
+    local function cls(cx, cy)
+      if not Collision.inBounds(cx, cy) then return nil end
+      local okW, water = pcall(Collision.isWater, cx, cy)
+      if okW and water then return "water" end
+      local okL, land = pcall(Collision.isWalkable, cx, cy)
+      if okL and land then return "land" end
+      -- a ledge (not walkable on foot, but jumped down): ground all the same
+      if Perms and type(Perms.isLedge) == "function" and type(Collision.cell) == "function" then
+        local okC, coll = pcall(Collision.cell, cx, cy)
+        if okC and coll ~= nil then
+          local okG, ledge = pcall(Perms.isLedge, coll)
+          if okG and ledge then return "land" end
+        end
+      end
+      if type(Collision.warpAt) == "function" then
+        local okP, wp = pcall(Collision.warpAt, cx, cy)
+        if okP and wp then return "land" end
+      end
+      return nil
+    end
+    local seeds = {}
+    for key in pairs(Collision._warps or {}) do
+      if tonumber(key) then seeds[#seeds + 1] = { key % 1024, math.floor(key / 1024) } end
+    end
+    local def = MapMod and type(MapMod.currentDef) == "function" and MapMod.currentDef() or nil
+    local Conn = optional("src.core.game3.connections")
+    if def and Conn and type(Conn.each) == "function" then
+      local okE, list = pcall(Conn.each, def)
+      for _, c in ipairs(okE and list or {}) do
+        local d = CONN_DIRS[tostring(c.dir or ""):lower()]
+        if d then seeds[#seeds + 1] = { edge = d } end
+      end
+    end
+    return { W = W, H = H, cls = cls, seeds = seeds }
+  end
+  Arm.learns = function(species, move)
+    local Pokemon = optional("src.core.game3.pokemon")
+    local sp = tonumber(species)
+    if not (Pokemon and sp and type(Pokemon.canLearnTmItem) == "function") then return nil end
+    if not Pokemon._tmhm and type(Pokemon.install) == "function" then pcall(Pokemon.install, Pokemon._cache) end
+    local rows = Pokemon._tmhm and Pokemon._tmhm.learnsets
+    if type(rows) ~= "table" or rows[sp] == nil then return nil end
+    -- HM02 FLY is item 340, HM03 SURF item 341
+    local ok, yes = pcall(Pokemon.canLearnTmItem, sp, move == "FLY" and 340 or 341)
+    if not ok then return nil end
+    return yes == true
+  end
+
   V.flightArm = Arm
 
   -- nothing lands while airborne, nobody is talked to from the sky, and no
@@ -1741,7 +1839,7 @@ function M.install()
     pendingHeading = nil
     liveGame = game
     if F then
-      V.try("gen3.flight_frame", F.frame)
+      V.try("gen3.flight_frame", F.frame, input)
       if F.airborne() then
         -- every native gate runs with the d-pad blanked; once native reaches
         -- the pad read (no menu, script, warp or message) the frame is ours

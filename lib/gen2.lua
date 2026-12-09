@@ -1014,6 +1014,56 @@ function M.install()
     end
     return v
   end
+  -- The top of a tall radio tower (1.2.0): Goldenrod's Radio Tower, its
+  -- tall left section -- the two cells of its antenna row, over a shaft of
+  -- windows at least five cells deep. Its shorter right section (three
+  -- cells of shaft) and the shaft's face never count. Read from the tiles
+  -- alone (the same in Gold, Silver and Crystal), so the tower is a perch
+  -- wherever a map draws one.
+  local TOWER_TOP = { ["2e565030"] = true, ["42433353"] = true }
+  local TOWER_SHAFT = { ["50215026"] = true, ["1d532653"] = true }
+  local TOWER_DEPTH = 5
+  local function cellTiles(map, cx, cy)
+    local a, b = map:tileAt(cx * 2, cy * 2), map:tileAt(cx * 2 + 1, cy * 2)
+    local c, d = map:tileAt(cx * 2, cy * 2 + 1), map:tileAt(cx * 2 + 1, cy * 2 + 1)
+    if not (a and b and c and d) then return nil end
+    return string.format("%02x%02x%02x%02x", a, b, c, d)
+  end
+  local towerCache = setmetatable({}, { __mode = "k" })
+  local function towerTop(map, cx, cy)
+    if type(map.tileAt) ~= "function" then return false end
+    local hit = towerCache[map]
+    if not hit then hit = {}; towerCache[map] = hit end
+    local key = cy * 4096 + cx
+    local v = hit[key]
+    if v == nil then
+      v = TOWER_TOP[cellTiles(map, cx, cy) or ""] == true
+      if v then
+        for d = 1, TOWER_DEPTH do
+          if not (map:inBounds(cx, cy + d) and TOWER_SHAFT[cellTiles(map, cx, cy + d) or ""]) then
+            v = false
+            break
+          end
+        end
+      end
+      hit[key] = v
+    end
+    return v
+  end
+  Arm.towerTop = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    return map ~= nil and map:inBounds(cx, cy) and towerTop(map, cx, cy) or false
+  end
+  -- perched: the tower's top is a roof of its own -- never a step onto the
+  -- building beside it, nor from that building's roof onto the tower
+  Arm.perchStep = function(fx, fy, tx, ty)
+    local w = worldNow()
+    local map = w and w.map
+    if not (map and fx and tx) then return true end
+    if not (map:inBounds(fx, fy) and map:inBounds(tx, ty)) then return true end
+    return towerTop(map, fx, fy) == towerTop(map, tx, ty)
+  end
   Arm.perchKind = function(cx, cy)
     local w = worldNow()
     local map = w and w.map
@@ -1023,6 +1073,7 @@ function M.install()
     if map:isWalkable(cx, cy) then return nil end
     if boulderAt(map, cx, cy) then return "rock" end
     if Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(coll) then return nil end
+    if towerTop(map, cx, cy) then return "roof" end
     local roofs = roofsOf(w, map)
     if roofs[cy * (roofs.W or 0) + cx] then return "roof" end
     return nil
@@ -1408,6 +1459,101 @@ function M.install()
       if w and w.exitMenusFade and not w.mapSetup then pcall(w.exitMenusFade, w) end
     end
   end
+  -- ------- achievements (lib/achievements, 1.2.0) -------------------------
+  Arm.flyDeparting = Arm.departing
+  -- the game's own FLY setting off (the town map's pick, or FLY's own
+  -- spawn): Town Map Tourist reads the next map entered as where it went.
+  -- (The seam doesn't run while FLY's animation plays, so it is told here.)
+  if World and type(World.flyTo) == "function" and not rawget(World, "freeRoamAchFly") then
+    local innerFlyTo = World.flyTo
+    function World:flyTo(...)
+      if V.ach and V.ach.flyStarted then V.try("gen2.ach_fly", V.ach.flyStarted) end
+      return innerFlyTo(self, ...)
+    end
+    rawset(World, "freeRoamAchFly", true)
+  end
+  local function waterColl(coll)
+    if not (Permissions and coll ~= nil) then return false end
+    if type(Permissions.isWater) == "function" then
+      local ok, yes = pcall(Permissions.isWater, coll)
+      if ok and yes then return true end
+    end
+    if type(Permissions.surfable) == "function" then
+      local ok, kind = pcall(Permissions.surfable, coll)
+      if ok and kind == "water" then return true end
+    end
+    return false
+  end
+  Arm.isWater = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    if not (map and map:inBounds(cx, cy)) then return false end
+    local ok, coll = pcall(map.cellCollision, map, cx, cy)
+    return ok and (coll == COLL_BUOY or waterColl(coll))
+  end
+  -- the kind of rock a "rock" perch is: "buoy" (the four small stones in one
+  -- cell, out in the water) or "boulder" (one round boulder over a block),
+  -- and for a boulder the top-left cell of its block
+  Arm.rockKind = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    if not (map and map:inBounds(cx, cy)) then return nil end
+    if map:cellCollision(cx, cy) == COLL_BUOY then return "buoy" end
+    if not map:isWalkable(cx, cy) and boulderAt(map, cx, cy) then
+      return "boulder", cx - cx % 2, cy - cy % 2, 2
+    end
+    return nil
+  end
+  local EDGE_OF = { north = "north", south = "south", east = "east", west = "west" }
+  Arm.reach = function()
+    local w = worldNow()
+    local map = w and w.map
+    if not map then return nil end
+    local W, H = map.widthCells, map.heightCells
+    if not (tonumber(W) and tonumber(H)) then return nil end
+    local P = Permissions
+    local function is(name, coll)
+      local f = P and P[name]
+      if type(f) ~= "function" then return false end
+      local ok, yes = pcall(f, coll)
+      return ok and yes ~= nil and yes ~= false
+    end
+    local function cls(cx, cy)
+      if not map:inBounds(cx, cy) then return nil end
+      local ok, coll = pcall(map.cellCollision, map, cx, cy)
+      if not ok or coll == nil then return nil end
+      if coll == COLL_BUOY then return nil end
+      if waterColl(coll) or is("isWhirlpool", coll) or is("isWaterfall", coll) then return "water" end
+      if map:isWalkable(cx, cy) then return "land" end
+      if is("isCutTree", coll) or is("ledgeFacings", coll) or is("isWarpCollision", coll) then return "land" end
+      return nil
+    end
+    local seeds = {}
+    for _, wp in ipairs(map.warps or {}) do
+      if tonumber(wp.x) and tonumber(wp.y) then seeds[#seeds + 1] = { wp.x, wp.y } end
+    end
+    for dir, c in pairs(map.connections or {}) do
+      if c and EDGE_OF[dir] then seeds[#seeds + 1] = { edge = dir } end
+    end
+    return { W = W, H = H, cls = cls, seeds = seeds }
+  end
+  Arm.learns = function(species, move)
+    local w = worldNow()
+    local game = w and w.game
+    local data = game and game.data
+    local def = data and data.pokemon and data.pokemon[species]
+    if type(def) ~= "table" then return nil end
+    local num = move == "FLY" and 19 or 57
+    for _, m in ipairs(def.tmhm or {}) do
+      if m == move or tonumber(m) == num then return true end
+    end
+    for _, e in ipairs(def.learnset or def.learnsetLevel or {}) do
+      local m = type(e) == "table" and (e.move or e[2]) or nil
+      if m == move or tonumber(m) == num then return true end
+    end
+    return false
+  end
+
   V.flightArm = Arm
 
   -- nothing lands while airborne, and nobody is talked to from the sky
@@ -1471,7 +1617,7 @@ function M.install()
     V.followPace = nil         -- (the same, for the free follower)
     liveWorld = self
     if F then
-      V.try("gen2.flight_frame", F.frame)
+      V.try("gen2.flight_frame", F.frame, self.game and self.game.input)
       if F.airborne() then
         -- the native loop runs (scripts, people, the menu drain) with no
         -- step; the flight moves the body once the world is idle

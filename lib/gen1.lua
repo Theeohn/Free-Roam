@@ -900,6 +900,74 @@ function M.install()
       stack:pop()
     end
   end
+  -- ------- achievements (lib/achievements, 1.2.0) -------------------------
+  --
+  -- The game's own FLY departing (its bird sweeping the player away), never
+  -- Teleport or Dig (Arm.departing also counts those).
+  Arm.flyDeparting = function()
+    local ow = owNow()
+    return ow ~= nil and ow.flyAnim ~= nil
+  end
+  Arm.isWater = function(cx, cy)
+    local ow = owNow()
+    local map = ow and ow.map
+    if not (map and map:inBounds(cx, cy)) then return false end
+    return tileSays(map, "isWaterCell", cx, cy)
+  end
+  -- Red / Blue / Yellow have no rocks in their water
+  Arm.rockKind = function() return nil end
+  -- The map's ground for a reachability walk: "water", "land" (walkable, a
+  -- ledge, a door or warp, a tree CUT clears) or nil (a wall), and where
+  -- play enters it: every warp and every edge with a connection.
+  local EDGE = { north = true, south = true, east = true, west = true }
+  Arm.reach = function()
+    local ow = owNow()
+    local map = ow and ow.map
+    if not map then return nil end
+    local W, H = map.widthCells, map.heightCells
+    if not (tonumber(W) and tonumber(H)) then return nil end
+    local ts = map.def and map.def.tileset
+    local function cls(cx, cy)
+      if not map:inBounds(cx, cy) then return nil end
+      if tileSays(map, "isWaterCell", cx, cy) then return "water" end
+      if map:isWalkableCell(cx, cy) then return "land" end
+      local okT, tile = pcall(map.cellTile, map, cx, cy)
+      if okT and tile ~= nil then
+        if ledgeTile(ow, tile) then return "land" end
+        if (ts == "OVERWORLD" and tile == 0x3d) or (ts == "GYM" and tile == 0x50) then return "land" end
+      end
+      if tileSays(map, "isDoorTileCell", cx, cy) or tileSays(map, "isWarpTileCell", cx, cy) then return "land" end
+      return nil
+    end
+    local seeds = {}
+    for _, w in ipairs((map.def and map.def.warps) or {}) do
+      if tonumber(w.x) and tonumber(w.y) then seeds[#seeds + 1] = { w.x, w.y } end
+    end
+    local conns = map.def and map.def.connections
+    if type(conns) == "table" then
+      for dir, c in pairs(conns) do
+        if c and EDGE[dir] then seeds[#seeds + 1] = { edge = dir } end
+      end
+    end
+    return { W = W, H = H, cls = cls, seeds = seeds }
+  end
+  -- can this species learn `move` ("FLY" / "SURF") by TM / HM or level?
+  -- nil when the game has no record of it
+  Arm.learns = function(species, move)
+    local Game = gameOf()
+    local def = Game and Game.data and Game.data.pokemon and Game.data.pokemon[species]
+    if type(def) ~= "table" then return nil end
+    local num = move == "FLY" and 19 or 57
+    for _, m in ipairs(def.tmhm or {}) do
+      if m == move or tonumber(m) == num then return true end
+    end
+    for _, e in ipairs(def.learnset or {}) do
+      local m = type(e) == "table" and (e.move or e[2]) or nil
+      if m == move or tonumber(m) == num then return true end
+    end
+    return false
+  end
+
   V.flightArm = Arm
 
   -- nothing lands while airborne: the seam step's arrival, a trainer's eyes
@@ -929,6 +997,8 @@ function M.install()
     local innerFlyTo = OverworldState.flyTo
     if type(innerFlyTo) == "function" then
       function OverworldState:flyTo(...)
+        -- (Town Map Tourist: the next map entered is where FLY went)
+        if V.ach and V.ach.flyStarted then V.try("gen1.ach_fly", V.ach.flyStarted) end
         if F and F.airborne() then F.abort("fly") end
         return innerFlyTo(self, ...)
       end
@@ -951,7 +1021,7 @@ function M.install()
       V.followPace = nil         -- (the same, for the free follower)
       liveOw = self
       if F then
-        V.try("gen1.flight_frame", F.frame)
+        V.try("gen1.flight_frame", F.frame, gameOf().input)
         if F.airborne() then
           local ok, err = pcall(flightFrame, self)
           if not ok then V.warn("gen1.flight", err); F.abort("failed") end

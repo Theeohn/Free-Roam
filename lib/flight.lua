@@ -117,6 +117,10 @@ local function emit(name, payload)
   if type(ev) == "table" and type(ev.emit) == "function" then
     pcall(ev.emit, ev, "mod." .. tostring(mod.id or "Free-Roam") .. "." .. name, payload)
   end
+  -- (Free Roam's own achievements, lib/achievements: told directly, so they
+  -- never depend on the event bus's order)
+  local ach = V.ach
+  if ach and ach.on then V.try("ach." .. name, ach.on, name, payload) end
 end
 
 -- ------- the altitude, the bob and the mount's grow -------------------------
@@ -263,6 +267,16 @@ function F.perchAllows(cx, cy)
   local P = S.perch
   if not P then return nil end
   if F.wallWalk() then return true end
+  -- an arm may keep two perches of one kind apart (Gen 2: a radio tower's
+  -- top and the roof of the building beside it)
+  local A0 = arm()
+  if A0 and A0.perchStep then
+    local okC, fx, fy = pcall(A0.cell)
+    if okC and fx then
+      local okS, yes = pcall(A0.perchStep, fx, fy, cx, cy)
+      if okS and yes == false then return false end
+    end
+  end
   if F.perchKind(cx, cy) == P.kind then return true end
   if P.kind == "top" then
     local A = arm()
@@ -636,6 +650,8 @@ function F.tick(input)
     S.x, S.z = bx, bz
   end
   S.wasBusy = false
+  -- one airborne frame with the world idle (lib/achievements)
+  if V.ach and V.ach.airTick then V.try("ach.air", V.ach.airTick) end
 
   if pressed(input, "start") and A.openMenu then
     V.try("flight.menu", A.openMenu)
@@ -1642,8 +1658,9 @@ local function perchFrame()
   F.keepHidden()
 end
 
-function F.frame()
+function F.frame(input)
   V.try("flight.surf", surfFrame)
+  if V.ach and V.ach.frame then V.try("ach.frame", V.ach.frame, input) end
   V.try("flight.veto", F.vetoTouchBattles)
   F.restoreAfterSave()
   if S.perch and S.phase == "idle" then V.try("flight.perch", perchFrame) end
