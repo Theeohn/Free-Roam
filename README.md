@@ -28,10 +28,10 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.1.6.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.2.0.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.1.6.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.2.0.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -383,6 +383,76 @@ on a roof or rock;
 `reason` is `landed`, `perched`, `fly` (the game's own Fly took over),
 `warp`, `failed`, or the engine event that ended it.
 
+## Achievements
+
+New in 1.2.0. With **Recomp Achievements**
+([ElvieBlooms/recomp_achievements](https://github.com/ElvieBlooms/recomp_achievements))
+installed too, Free Roam adds 16 achievements of its own, in their own
+**FREE ROAM** tab of the TROPHIES menu. Without Recomp Achievements nothing
+changes: Free Roam doesn't need it.
+
+| Achievement | What to do | Games |
+| --- | --- | --- |
+| **Absolute Peak** | Land on the tallest building: Silph Co. Tower (Red / Blue / Yellow: its roof; FireRed / LeafGreen: its glass dome only), Goldenrod Radio Tower (its tall left section), Devon Corp Tower (its raised centre only) | all |
+| **Get Down From There!** | Land on a building's rooftop | all |
+| **Rooftop Regular** | Land on 25 different roofs in one game | all |
+| **Masked Menace** | Land on 50 different roofs in one game | all |
+| **Fine, Stay Up There** | Save on a roof or rock | all |
+| **Splashdown** | Land on open water from a flight and surf on your Pokémon's back | all |
+| **Nice View Up Here** | Fly for 5 minutes without landing once | all |
+| **Tourist Trap** | Fly over the Safari Zone without landing (60 cells of it, one flight) | the GBA games |
+| **Town Map Tourist** | Fly to every town using the MAP flight | all |
+| **Sightseer** | Fly around in every town in one region, in FLIGHT | all |
+| **They Can Fly Now?** | Fly around in FLIGHT on a Pokémon that can't normally learn Fly | all |
+| **They Can Swim Now?** | Surf around on a Pokémon that can't normally learn Surf | all |
+| **Slow and Steady** | Play for 10 minutes with TRUE PACE on | all |
+| **Perfect Balance** | Walk along 10 of the four-stone buoys in the water in one stay | Gold / Silver / Crystal |
+| **Aura Farming** | Land on a single rock with nothing but water around it | Gold / Silver / Crystal, Ruby / Sapphire / Emerald |
+| **The Forbidden Zone** | Fly over, and surf in, an area normal play can't reach (any two places, any time apart) | all |
+
+How each is judged:
+
+- **Absolute Peak** counts these cells only: Saffron City 16-23 x 10-11 (Red /
+  Blue / Yellow), Goldenrod City 4-5 x 4 (Gold / Silver / Crystal), Saffron
+  City 32-34 x 17-20 (FireRed / LeafGreen) and Rustboro City 10-13 x 7-9
+  (Ruby / Sapphire / Emerald). The sides of Silph Co. (FireRed / LeafGreen)
+  and Devon Corp are still roofs to land on; they just aren't the peak. The
+  row above Silph Co.'s dome is the street behind the building, so it's
+  ground, not roof. Landing on the peak counts, and so does walking onto it
+  along the roof (from Silph Co.'s side onto its dome, say).
+- **Different roofs** are told apart by the whole roof: landing twice on one
+  building counts once, wherever on it you land. The roofs you've landed on
+  are kept in your save. Fortree City's palm trees can be landed on, but
+  they're trees, not rooftops, so they don't count.
+- **Town Map Tourist** counts the towns the game's own FLY takes you to (MAP
+  at the FLIGHT / MAP question, or FLY in the air), never a Teleport, a walk
+  or a warp: Kanto's 11 on Red / Blue / Yellow (Indigo Plateau included),
+  Johto's 10 and Kanto's 10 on Gold / Silver / Crystal, Kanto's 11 and the
+  seven Sevii Islands on FireRed / LeafGreen, Hoenn's 16 on Ruby / Sapphire
+  / Emerald. **Sightseer** counts the same towns flown over in FLIGHT, and
+  one whole region is enough (Johto or Kanto; Kanto or the Sevii Islands).
+- **Around** (They Can Fly / Swim Now?) is five seconds in the air or on the
+  water. "Can't normally learn it" is read from the game's own TM / HM and
+  level-up data for that species, so a Pokémon given FLY or SURF by a cheat,
+  or by a mod like QoL Comp, counts; MAP's FLY never does.
+- **Slow and Steady** counts only while TRUE PACE is on, and after the START
+  menu it waits until you've actually moved again.
+- **Perfect Balance**: the buoys are Johto's water cells of four small
+  stones (Routes 26, 27, 32, 34, 40, 41, Cherrygrove, Olivine, Cianwood).
+  Land on one and walk along the line.
+- **Aura Farming**: a GBA small round rock, or a Johto round boulder, with
+  water on every side. Red / Blue / Yellow and FireRed / LeafGreen have no
+  rock you can land on out at sea (their sea rocks are the pointed kind), so
+  it isn't on their lists.
+- **The Forbidden Zone**: out of bounds is ground or water on the map you're
+  on that can't be reached on foot, by Surf, by Cut or down a ledge from
+  where play enters the map (its warps and its connected edges). Both
+  halves are kept in your save, so they can come any time apart.
+
+Achievement records are kept by Recomp Achievements under the provider id
+`free-roam`. Free Roam keeps the roofs and towns it has counted in its own
+save data, so they rewind and travel with your save.
+
 ## Things to know
 
 - The **smooth scroll** holds the player steady by drawing the frame in
@@ -446,6 +516,10 @@ on a roof or rock;
 - Flight was built and tested headlessly against the engine's own code and
   the companion mods listed here, but has not yet been play-tested on a real
   game. Reports are welcome.
+- **Goldenrod's Radio Tower** (Gold / Silver / Crystal, 1.2.0): the top of
+  its tall left section can be landed on, as a roof of its own. You can't
+  walk from it onto the roof of the building beside it. Its shorter right
+  section stays off.
 
 ## Credits
 

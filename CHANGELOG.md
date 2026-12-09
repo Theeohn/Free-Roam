@@ -3,6 +3,92 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.2.0] - 2026-12-08
+
+### Added
+- **Achievements**, with Recomp Achievements installed
+  (github.com/ElvieBlooms/recomp_achievements, an optional dependency: without
+  it nothing changes). 16 of them, in their own FREE ROAM tab: Absolute
+  Peak, Get Down From There!, Rooftop Regular, Masked Menace, Fine, Stay Up
+  There, Splashdown, Nice View Up Here, Tourist Trap (the GBA games), Town
+  Map Tourist, Sightseer, They Can Fly Now?, They Can Swim Now?, Slow and
+  Steady, Perfect Balance (Gold / Silver / Crystal), Aura Farming (Gold /
+  Silver / Crystal, Ruby / Sapphire / Emerald) and The Forbidden Zone. See
+  README, Achievements. New module `lib/achievements.lua`. Free Roam
+  connects as the provider `free-roam` and keeps the roofs and towns it has
+  counted in its own save data (`mod.save`), so they rewind with the save.
+- **Gold / Silver / Crystal: the top of Goldenrod's Radio Tower can be
+  landed on.** The two cells of its tall left section's antenna row (4-5 x
+  4), read from the tiles (the same on all three games); its shorter right
+  section and its face of windows stay off. It's a roof of its own: no step
+  from it onto the roof of the building beside it (a new, optional
+  `perchStep` in an arm's flight adapter, which `F.perchAllows` asks).
+- Arm adapters gained `flyDeparting`, `isWater`, `rockKind`, `reach`,
+  `learns` and (Gen 3) `treeTop` (what the achievements read), and
+  `F.frame` now takes the pad. Each arm's FLY (`OverworldState:flyTo`,
+  Gen 2's `World:flyTo`, Gen 3's `Field.flyTo`) tells the achievements as
+  it sets off.
+
+### Fixed (before release, from a bug scan of the achievements)
+- Town Map Tourist never counted on Red / Blue / Yellow: the engine runs no
+  overworld frame while FLY fades and its bird flies, so the departure was
+  never seen. FLY is now caught where it starts, on every generation, and
+  the next map entered within half a minute is where it went.
+- Slow and Steady started counting again after the START menu when the
+  game moved the player (a warp, a script, a map's setup); now only a
+  direction the player holds does it.
+- The Forbidden Zone (Gen 3) counted ground below a ledge as out of bounds:
+  ledges are now ground for the walk that decides what can be reached.
+- A map whose entrances couldn't be read was worked out again every frame
+  in the air or on the water; once per map now.
+- Connected after a save was already loaded, progress waited for the next
+  load: it's synced at once.
+- Absolute Peak counted only a landing: walking onto the peak along the
+  roof (Silph Co.'s side onto its dome) counts too.
+- Fortree City's palm crowns counted as rooftops (Get Down From There!,
+  Rooftop Regular, Masked Menace): trees now, never a building.
+- A new game now resets the achievements' flight, FLY and surf state, as
+  a loaded one did.
+
+### Performance (a review of the achievements' hot paths)
+- Flying made ~450 bytes of garbage a frame: every airborne frame rebuilt
+  the set of the game's towns, read the game's version through `require`
+  and normalised the map's name with `gsub`. Map names, the game's family,
+  the town sets and the Safari Zone test are now worked out once and kept:
+  the achievements' share of a flying frame is ~4 bytes and ~0.6 us
+  (Gen 1's real flight, tests/ach_gc.lua).
+- The out-of-bounds walk built a direction table per cell and a hash for
+  what it reached: 3.9 MB of garbage and ~4 ms for a 100 x 100 map. Now
+  flat arrays reused from map to map, the four neighbours as offsets:
+  0.6 KB and ~0.5 ms, once per map.
+- A roof's flood fill (once per landing): 229 KB down to 16.5 KB, cells
+  packed into numbers instead of a table each.
+- luacheck (the project's .luacheckrc): clean again (an unused helper, a
+  shadowed upvalue).
+- Free Roam's own per-frame paths were measured too and need nothing: the
+  walk, smooth scroll, flight and ride draw make 0-30 bytes a frame; the
+  free follower's update costs what the engine's own does (the bench's
+  64-byte gap is its fresh `{}` per call, which LuaJIT sinks on the
+  engine's path and not through a wrap -- the game's table is never new).
+
+### Checked
+- Absolute Peak's roofs on each game's real map, through the real arms:
+  Silph Co. on Red / Blue / Yellow's Saffron (all 16 cells of its roof, by
+  the engine's own ROOF palette group; a real takeoff and landing unlocks
+  it); the Radio Tower on Gold / Silver / Crystal; Devon Corp's centre on
+  Ruby, Sapphire and Emerald's Rustboro and Silph Co.'s glass dome on
+  FireRed / LeafGreen's Saffron, both by lib/perch_gba's lists, their sides
+  roofs but not the peak (tests/flight_gen1.lua, roofs_gen2.lua,
+  flight_gen3.lua, with tests/peak_data.lua from pokered, pokeemerald and
+  pokeruby).
+- Every achievement's rule (tests/achievements.lua, 107 checks), the list
+  against Recomp Achievements' own registry; enough roofs for Masked Menace
+  on every game (counted from the disassemblies by Free Roam's own rules:
+  Red / Blue 93, Crystal over 144, Ruby 135, Emerald 148, FireRed 149); and
+  Free Roam booted beside
+  Recomp Achievements 2.9.1 through the engine's loader on all three
+  generations: 16 registered, no warnings.
+
 ## [1.1.6] - 2026-12-07
 
 ### Fixed

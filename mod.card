@@ -1,7 +1,7 @@
 -- Sharing metadata.  Read by tooling and the manager detail pane; never by
 -- the loader's merge.
 return {
-  summary = "Walk, cycle, surf (on your own Pokemon) and fly in any direction on the overhead map in Gen 1, 2 and 3, with your follower Pokemon walking free behind you.",
+  summary = "Walk, cycle, surf (on your own Pokemon) and fly in any direction on the overhead map in Gen 1, 2 and 3, with your follower Pokemon walking free behind you, and 16 achievements with Recomp Achievements.",
   author = "Theeohn",
   contact = "",
   tags = { "movement", "overworld", "controller", "quality-of-life", "followers", "flight", "fly" },
@@ -43,6 +43,8 @@ return {
       "flight speed: 1.69 px a frame (about 15% under the bicycle's, a tile every 9.5 frames), A held for a burst; the shadow sits 7 px up the tile, where the player lands",
       "no saving in the air: SAVE on the START menu says Land first to save the game! while flying, and any other save waits until you land; a save on a roof or rock records the nearest real ground (within 24 tiles)",
       "exports.flight (airborne, phase, mount, altitude, perch), exports.isFlying, events mod.Free-Roam.flight_takeoff / flight_landed / flight_perch_left",
+      "ACHIEVEMENTS (1.2.0, with Recomp Achievements installed): 16 achievements in their own FREE ROAM tab -- Absolute Peak (land on Silph Co., Goldenrod's Radio Tower or Devon Corp, per game), Get Down From There!, Rooftop Regular, Masked Menace, Fine, Stay Up There, Splashdown, Nice View Up Here, Tourist Trap, Town Map Tourist, Sightseer, They Can Fly Now?, They Can Swim Now?, Slow and Steady, Perfect Balance, Aura Farming, The Forbidden Zone; without Recomp Achievements nothing changes",
+      "Gold / Silver / Crystal: the top of Goldenrod's Radio Tower (its tall left section) can be landed on, a roof of its own",
     },
     known = {
       "Gen 3 bicycle still steps a tile at a time (any direction works, as a zig-zag)",

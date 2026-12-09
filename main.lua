@@ -214,6 +214,11 @@ if type(live) == "table" and live.generation == V.generation and live.armModule 
     local okF, errF = pcall(V.flight.install)
     if not okF then V.warn("flight install", errF) end
   end
+  -- (the achievements' framework was reloaded too: connect to the new one)
+  if V.ach then
+    V.ach._use(nil, nil)
+    V.try("achievements install", V.ach.install)
+  end
 else
   local ok, err = pcall(arm.install, V)
   if not ok then
@@ -229,6 +234,16 @@ else
   elseif V.flight then
     V.warn("flight install", "this generation's arm did not install; FLIGHT is off")
     V.flight = nil
+  end
+
+  -- Free Roam's own achievements (1.2.0), when Recomp Achievements is
+  -- installed (lib/achievements; nothing at all without it)
+  local okAch, achOrErr = pcall(V.require, "achievements")
+  if okAch then
+    V.ach = achOrErr
+    V.try("achievements install", V.ach.install)
+  else
+    V.warn("achievements load", achOrErr)
   end
 
   -- the phone d-pad as an 8-way / 360 heading (TOUCHPAD option)
@@ -247,7 +262,7 @@ else
 end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.1.6"
+mod.exports.version = "1.2.0"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()
@@ -302,4 +317,5 @@ mod.exports._internal = {
   warnings = V.warnings,
   followers = arm.followers,
   flight = V.flight,
+  achievements = V.ach,
 }
