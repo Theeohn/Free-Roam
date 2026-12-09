@@ -25,6 +25,42 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
   under you, part of it in the water, you sitting on its back. See
   [Surf ride](#surf-ride).
 
+## Pairs best with
+
+Free Roam needs none of these. Each one it finds, it works with:
+
+- **[Recomp Achievements](https://github.com/ElvieBlooms/recomp_achievements)**
+  gives Free Roam its own **FREE ROAM** tab of 28 achievements, for roofs,
+  flight, surfing and riding (see [Achievements](#achievements)).
+- The follower mods put a Pokémon behind you. Free Roam walks it off the
+  grid with you, and its talk gains **Ride** (and **Fly**, when it can use
+  FLY) so you can ride it (see [Riding](#riding)). Their art also draws the
+  Pokémon you fly and surf on.
+  - **[Vivid Worlds OG](https://github.com/poooooby/vivid-worlds-og)**
+    (Gen 1 / 2): Ride and Fly join its own follower menu.
+  - **[Vivid Worlds](https://github.com/poooooby/wilds-of-hoenn)** (Gen 3):
+    Ride and Fly join its own follower menu, and its true-to-size HG/SS art
+    is what you ride, fly and surf on.
+  - **[Untamed Tohjo](https://github.com/goldenroddeptstore/untamed-tohjo)**
+    (Gen 1 / 2): a Fly / Ride menu follows its own talk.
+  - **[Untamed Advanced](https://github.com/goldenroddeptstore/Untamed-Advanced)**
+    (Gen 3): a Fly / Ride menu follows its own talk.
+
+Also from Wooble:
+
+- **[WoobleDex](https://github.com/poooooby/national_dex_gen3)** (the
+  National Dex mod): every generation's Pokémon to catch, so the
+  riding achievements' newer species, like Bouffalant and Mudsdale, can
+  be found. Free Roam's size checks come from its Pokédex
+  heights.
+- **[WoobleSpritePack](https://github.com/poooooby/g9-battle-sprites-gen3)**
+  (battle sprites): modern battle sprites for every species.
+- **[WoobleView](https://github.com/poooooby/gen3-hd-sprites)** (HD
+  sprites): true-to-size HD battles.
+- **[WoobleSpawns](https://github.com/poooooby/g1r_modern_spawns)** (modern
+  spawns): modern encounter tables, so Pokémon from every generation turn
+  up in the wild to ride, fly and surf on.
+
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag

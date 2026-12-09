@@ -40,6 +40,10 @@ Version headings match `manifest.json`'s `version`.
   Hooves, Rhyhorn Racing and Oh No, Not Again.... See README, Achievements.
 - README: the species too small to ride (485), to fly you (395) and to surf
   you (261), by generation, with heights.
+- README: **Pairs best with**, with links: Recomp Achievements, the four
+  follower mods (Vivid Worlds OG, Vivid Worlds, Untamed Tohjo, Untamed
+  Advanced), and Wooble's WoobleDex, WoobleSpritePack, WoobleView and
+  WoobleSpawns.
 - `mod.exports.ride` gained `carries(mon, kind)` and `canCarryFly(mon)`.
 
 ### Changed
