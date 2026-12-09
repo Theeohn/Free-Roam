@@ -3,6 +3,98 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.3.0] - 2026-12-09
+
+### Added
+- **TRUE SPECIES** option (ON to start): a Pokémon too small to carry you
+  can't. Under 3'00" it can't be ridden; under 2'06" it can't fly you, in
+  FLIGHT or with the game's own FLY to the town map (its party menu has no
+  FLY row); under 2'00" it can't surf you (no SURF row, and at the water the
+  game asks another Pokémon that knows Surf, or nobody). The game's own FLY
+  and SURF users go through `fieldmove.eligibility`, so a mod's way in is
+  held to the same sizes. OFF: any size carries you. New `lib/size.lua`,
+  `F.eligible`.
+- **Heights for all 1,025 species**, Generations I to IX, from National Dex
+  (Gen 3)'s `art_heights.lua` (MIT); its first 386 match pret's. They
+  replace 1.2.1's Wilds of Hoenn art-size fallback past #386. The game's own
+  Pokédex still comes first. A made-up species with no height at all counts
+  as big enough for everything.
+- **Where you can ride.** Caves and the wilderness keep you on, through
+  their mouths and back out. Going through a building's door gets you off,
+  and Ride isn't offered inside, except in **Pokémon-friendly buildings**,
+  where you ride in, around and out (never fly): Pokémon Centers, Marts and
+  department stores, gatehouses, Day Cares, Moomoo Farm's barn, Olivine
+  Lighthouse, the Power Plant, the Pokémon Leagues, Gyms and the Fighting
+  Dojo, battle facilities and link rooms, Fan Clubs, the Safari Zone's
+  houses, contest halls, labs, Pokémon schools, Pokémon Tower, the Pokémon
+  Mansion, the volunteer house, the Dragon Shrine, the Underground Paths,
+  the villains' hideouts, Johto's towers and the Ruins of Alph, Mt. Pyre and
+  Secret Bases. Ships, harbors and stations aren't. The game's own map tag
+  decides outdoors, cave or building (each arm's new `mapClass`); a
+  building's name decides whether it's friendly. New `lib/places.lua`. The
+  follower's Fly row now shows outdoors only, and the game's own FLY gets
+  you off your follower's back.
+- **12 riding achievements** (28 in all), new `lib/ach_ride.lua`: Bull in a
+  China Shop, Who's Blocking Now?, Rock and Roll, No Pets Allowed, Where It
+  Belongs, Whale Watching, Ride Pager, Big Enough, Victory Lap, Heavy
+  Hooves, Rhyhorn Racing and Oh No, Not Again.... See README, Achievements.
+- README: the species too small to ride (485), to fly you (395) and to surf
+  you (261), by generation, with heights.
+- `mod.exports.ride` gained `carries(mon, kind)` and `canCarryFly(mon)`.
+
+### Changed
+- **FLIGHT follows the party menu's FLY rules**, from the follower's Fly and
+  the party menu alike. A Pokémon carries you if it knows FLY, or if the game
+  grants it FLY without the move (a mod's HM-without-teaching, through
+  `fieldmove.eligibility`) and its species can learn FLY. Gen 1 now asks
+  about the follower alone, so another party member that knows FLY can no
+  longer answer for it. New `F.canCarryFly`.
+- A door no longer always gets you off: only a building's that isn't
+  Pokémon-friendly does (see above).
+
+### Checked
+- Every map of Red, Crystal, Emerald and FireRed sorted into outdoors, cave,
+  friendly building and other building from pret's map data, and read
+  through by hand. The tests drive each riding achievement, the doors, the
+  sizes and TRUE SPECIES; a riding frame with the achievements allocates
+  about 2 bytes.
+
+## [1.2.1] - 2026-12-09
+
+### Added
+- **Riding**: ride the Pokémon that follows you. With a follower mod
+  installed (compatibility only, no dependency), pressing A on your follower
+  offers **Ride**, plus **Fly** above it when the Pokémon can use FLY and
+  FLIGHT is on. Vivid Worlds OG's and Wilds of Hoenn's own follower menus
+  gain the rows at their top. With Untamed Advanced, Untamed Tohjo or any
+  other follower mod, a small Fly / Ride / Cancel menu follows the mod's
+  own talk. See README, Riding. New modules `lib/ride.lua` and
+  `lib/ride_data.lua`.
+- Riding walks at 1.2× the walking pace (the free walk at 1.2 px a frame,
+  and the grid's own step at 13 frames through `movement.speed`; the
+  bicycle and the water are left alone). It's drawn the way the surf ride
+  is, with the player seated by whatever draws the player (Emerald Lens and
+  the like), and the follower out of sight under you. B while standing
+  still gets you off; a door, the bicycle, Surf, a flight, a blackout or a
+  loaded game also does.
+- Only Pokémon 3 feet tall or more can be ridden: the game's own Pokédex
+  height first, then the national Pokédex heights for #001–386 (pret's
+  pokeemerald), then Wilds of Hoenn's true-to-size overworld scale (MIT)
+  past #386. 177 of the first 386 species are too small; README lists them.
+- Arm adapters gained `dexHeightIn`, `national`, `canFly`, `fieldIdle`,
+  `fieldChoice`, `fieldText`, `biking` and `surfing`. `lib/flight` gained
+  the ground ride (`F.groundRide`, `F.drawGroundRide`, `F.seated`,
+  `F.flyFrom`, `F.followerMon`). `mod.exports.ride` offers `riding`,
+  `rideable`, `start` and `stop`.
+
+### Checked
+- Wilds of Hoenn's and Vivid Worlds OG's real `follower_interaction.lua`,
+  driven as a player drives them: the rows appear only when they apply, a
+  small Pokémon's menu is unchanged, and their own rows still work.
+- The real Gen 3 free walk's pace on a ride is exactly 1.2× the walk's. The
+  three arms' Pokédex reads match the engine's own data shapes (Gen 3 looks
+  up the species id, as its Pokédex screen does).
+
 ## [1.2.0] - 2026-12-08
 
 ### Added

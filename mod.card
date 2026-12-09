@@ -1,10 +1,10 @@
 -- Sharing metadata.  Read by tooling and the manager detail pane; never by
 -- the loader's merge.
 return {
-  summary = "Walk, cycle, surf (on your own Pokemon) and fly in any direction on the overhead map in Gen 1, 2 and 3, with your follower Pokemon walking free behind you, and 16 achievements with Recomp Achievements.",
+  summary = "Walk, cycle, surf (on your own Pokemon) and fly in any direction on the overhead map in Gen 1, 2 and 3, with your follower Pokemon walking free behind you (and rideable, with a follower mod), and 28 achievements with Recomp Achievements.",
   author = "Theeohn",
   contact = "",
-  tags = { "movement", "overworld", "controller", "quality-of-life", "followers", "flight", "fly" },
+  tags = { "movement", "overworld", "controller", "quality-of-life", "followers", "flight", "fly", "ride" },
   differences = {
     changed = {
       "overworld walking, running, surfing and diving (and cycling on Gen 1/2) move smoothly in any direction instead of one tile at a time; keys and d-pad give eight directions, a left stick a full 360",
@@ -15,6 +15,7 @@ return {
       "ice, currents, spinners, slides, waterfalls and whirlpools are entered through the game's own tile step and run tile by tile as normal",
       "a follower Pokemon walks the player's real path off the grid, at the player's speed, one tile behind, in any direction and around curves; never through a wall, never through the player on a turn, carried across map edges without a jump; stop on top of it and it steps round to the player's back (one tile behind their facing)",
       "followers of Yellow, Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo and Untamed Advanced (GBC, HG/SS or PMD art) all walk free: facing from the real heading (four directions, held steady on diagonals), walk cycle on distance, a large sprite's spacing pointed along the real heading at the length the mod settles on, eased so big and long Pokemon glide and settle with no push and pull (any size, any pace), drawn steady with the player",
+      "with a follower mod (Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo, Untamed Advanced or another), pressing A on the follower offers Ride (and Fly above it, when it can use FLY): ride on its back at 1.2x the walk, B standing still to get off; any Pokemon 3 feet tall or more; FLIGHT follows the party menu's FLY rule (knows FLY, or a mod grants it and it can learn FLY) and needs 2'06\", the surf ride 2'00\" (Pokedex heights, all 1,025 species)",
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
@@ -43,7 +44,9 @@ return {
       "flight speed: 1.69 px a frame (about 15% under the bicycle's, a tile every 9.5 frames), A held for a burst; the shadow sits 7 px up the tile, where the player lands",
       "no saving in the air: SAVE on the START menu says Land first to save the game! while flying, and any other save waits until you land; a save on a roof or rock records the nearest real ground (within 24 tiles)",
       "exports.flight (airborne, phase, mount, altitude, perch), exports.isFlying, events mod.Free-Roam.flight_takeoff / flight_landed / flight_perch_left",
-      "ACHIEVEMENTS (1.2.0, with Recomp Achievements installed): 16 achievements in their own FREE ROAM tab -- Absolute Peak (land on Silph Co., Goldenrod's Radio Tower or Devon Corp, per game), Get Down From There!, Rooftop Regular, Masked Menace, Fine, Stay Up There, Splashdown, Nice View Up Here, Tourist Trap, Town Map Tourist, Sightseer, They Can Fly Now?, They Can Swim Now?, Slow and Steady, Perfect Balance, Aura Farming, The Forbidden Zone; without Recomp Achievements nothing changes",
+      "TRUE SPECIES: ON / OFF (ON to start) -- ON: a Pokemon under 3'00\" can't be ridden, under 2'06\" can't fly you (FLIGHT or the game's own FLY), under 2'00\" can't surf you; OFF: any size carries you",
+      "riding goes through cave mouths and into Pokemon-friendly buildings (Pokemon Centers, Marts, department stores, gatehouses, Day Cares, the Leagues, Gyms, battle facilities and more); any other building's door gets you off",
+      "ACHIEVEMENTS (1.2.0, with Recomp Achievements installed): 28 achievements in their own FREE ROAM tab, 12 of them for riding (1.3.0: Bull in a China Shop, Who's Blocking Now?, Rock and Roll, No Pets Allowed, Where It Belongs, Whale Watching, Ride Pager, Big Enough, Victory Lap, Heavy Hooves, Rhyhorn Racing, Oh No, Not Again...), and -- Absolute Peak (land on Silph Co., Goldenrod's Radio Tower or Devon Corp, per game), Get Down From There!, Rooftop Regular, Masked Menace, Fine, Stay Up There, Splashdown, Nice View Up Here, Tourist Trap, Town Map Tourist, Sightseer, They Can Fly Now?, They Can Swim Now?, Slow and Steady, Perfect Balance, Aura Farming, The Forbidden Zone; without Recomp Achievements nothing changes",
       "Gold / Silver / Crystal: the top of Goldenrod's Radio Tower (its tall left section) can be landed on, a roof of its own",
     },
     known = {

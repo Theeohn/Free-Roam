@@ -93,6 +93,10 @@ mod.options:define({
   -- surfing, the Pokemon you surf on is drawn under you (lib/flight's surf
   -- ride); OFF keeps the game's own surf sprite
   { key = "surf",      label = "SURF RIDE",     type = "toggle", default = true },
+  -- (1.3.0) the Pokedex heights count: a Pokemon under 3'00" can't be
+  -- ridden, under 2'06" can't fly you (FLIGHT, or the game's own FLY), under
+  -- 2'00" can't surf you (lib/size); OFF: any size carries you
+  { key = "trueSpecies", label = "TRUE SPECIES", type = "toggle", default = true },
 })
 
 -- ------- logging
@@ -214,6 +218,8 @@ if type(live) == "table" and live.generation == V.generation and live.armModule 
     local okF, errF = pcall(V.flight.install)
     if not okF then V.warn("flight install", errF) end
   end
+  -- RIDE's hooks and events are made again on this load's mod
+  if V.ride then V.try("ride install", V.ride.install) end
   -- (the achievements' framework was reloaded too: connect to the new one)
   if V.ach then
     V.ach._use(nil, nil)
@@ -234,6 +240,18 @@ else
   elseif V.flight then
     V.warn("flight install", "this generation's arm did not install; FLIGHT is off")
     V.flight = nil
+  end
+
+  -- RIDE (1.2.1): riding the follower, offered in the follower mods' own
+  -- talk (lib/ride; nothing at all without a follower to ride)
+  if V.flight then
+    local okRide, rideOrErr = pcall(V.require, "ride")
+    if okRide then
+      V.ride = rideOrErr
+      V.try("ride install", V.ride.install)
+    else
+      V.warn("ride load", rideOrErr)
+    end
   end
 
   -- Free Roam's own achievements (1.2.0), when Recomp Achievements is
@@ -262,7 +280,7 @@ else
 end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.2.0"
+mod.exports.version = "1.3.0"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()
@@ -304,6 +322,23 @@ mod.exports.flight = {
     return S and S.perch and S.perch.kind or nil
   end,
 }
+-- RIDE (1.2.1): on the follower's back, and whether a Pokemon can carry the
+-- player at all (3 feet or taller: lib/ride)
+mod.exports.ride = {
+  riding = function() return V.ride ~= nil and V.ride.riding() end,
+  rideable = function(mon) if not V.ride then return false end return V.ride.rideable(mon) end,
+  start = function(mon) if not V.ride then return false end return V.ride.start(mon) end,
+  stop = function() if V.ride then V.ride.stop("dismount") end end,
+  -- (1.3.0) big enough to carry the player: kind "ride" (3'00"), "fly"
+  -- (2'06") or "surf" (2'00"); and FLIGHT's whole rule (FLY, and the size)
+  carries = function(mon, kind)
+    if not V.flight then return false end
+    local Z = V.flight.size()
+    if not Z then return true end
+    return Z.carries(mon, kind)
+  end,
+  canCarryFly = function(mon) if not V.flight then return false end return V.flight.canCarryFly(mon) end,
+}
 -- (the Free Fly family's name for the same question, for mods that ask it)
 mod.exports.isFlying = mod.exports.flight.airborne
 
@@ -318,4 +353,5 @@ mod.exports._internal = {
   followers = arm.followers,
   flight = V.flight,
   achievements = V.ach,
+  ride = V.ride,
 }

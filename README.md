@@ -68,10 +68,11 @@ In the Mod Manager (`F10`) → **Free Roam** → **OPTIONS**.
 | `FOLLOWER` | FREE / GRID | FREE: a follower Pokémon walks your real path off the grid, in any direction. GRID: it steps tile by tile behind you, as in 0.5.24. |
 | `FLIGHT` | ON / OFF | ON: FLY from the party menu asks FLIGHT (fly freely over the overworld, see [Flight](#flight)) or MAP (the game's own FLY). OFF: FLY is the game's own town map, as always, and none of Flight's features run. |
 | `SURF RIDE` | ON / OFF | ON: while surfing, the Pokémon you surf on is drawn under you (see [Surf ride](#surf-ride)). OFF: the game's own surf sprite, as always. |
+| `TRUE SPECIES` | ON / OFF | ON: a Pokémon too small to carry you can't: under 3'00" it can't be ridden, under 2'06" it can't fly you (FLIGHT or the game's own FLY), under 2'00" it can't surf you (see [Who can carry you](#who-can-carry-you)). OFF: any size carries you. |
 
 `FREE ROAM`, `STICK 360` and `KEY DIAGONALS` start ON; `TOUCHPAD` starts on
-360; `TRUE PACE` starts OFF; `FOLLOWER` starts on FREE; `FLIGHT` and
-`SURF RIDE` start ON. Menus and everything else still read the d-pad the normal way.
+360; `TRUE PACE` starts OFF; `FOLLOWER` starts on FREE; `FLIGHT`,
+`SURF RIDE` and `TRUE SPECIES` start ON. Menus and everything else still read the d-pad the normal way.
 
 ## How it works
 
@@ -383,11 +384,171 @@ on a roof or rock;
 `reason` is `landed`, `perched`, `fly` (the game's own Fly took over),
 `warp`, `failed`, or the engine event that ended it.
 
+## Riding
+
+New in 1.2.1. With a follower mod installed (Vivid Worlds OG, Wilds of
+Hoenn, Untamed Tohjo, Untamed Advanced, or another that puts a Pokémon
+behind you), you can ride the Pokémon that follows you. None of them is
+needed: Free Roam finds each by its public exports and adds to what it
+already does. Without one, nothing changes.
+
+Face your follower and press **A**, as you always would:
+
+- **Vivid Worlds OG** (Gen 1 / 2) and **Wilds of Hoenn** (Gen 3): their own
+  follower menu (Interact / Role / Recall / Cancel) gains **Ride** at its
+  top, and **Fly** above that when the Pokémon can use FLY.
+- **Untamed Advanced**, **Untamed Tohjo**, and any other follower mod: after
+  the mod's own talk, a small menu asks **Fly / Ride / Cancel** (only the
+  rows that apply).
+
+**Ride** puts you on its back. You walk as you always do, with the grid's
+rules (walls, grass, ledges, encounters, trainers), at **1.2× the walking
+pace**, with or without the running shoes. The Pokémon is drawn under you,
+walking its own walk, with you seated on its back exactly as on the surf
+ride, so Emerald Lens and other player-sprite mods ride along. While you
+ride, the follower is out of sight because it's under you. **B** while
+standing still gets you off, and the follower steps back in beside you. The
+bicycle, Surf, taking off, the game's own FLY, a blackout or a loaded game
+also gets you off.
+
+**Fly** takes off in FLIGHT on that Pokémon straight away, after the
+game's own checks (its badge, outdoors). It appears only outdoors, with
+FLIGHT on, and only for a Pokémon that could carry you from the party menu
+(below).
+
+### Where you can ride
+
+Outdoors and in the wilderness (caves, forests, tunnels) you ride freely,
+through cave mouths and back out. Most buildings are off-limits: going
+through a building's door gets you off, and Ride isn't offered inside.
+**Pokémon-friendly buildings** are the exception. You can ride in through
+their doors, around inside and back out, though never fly:
+
+- Pokémon Centers, Poké Marts and the department stores (Celadon,
+  Goldenrod, Lilycove), every floor, elevator and roof
+- route gatehouses, Day Cares, Moomoo Farm's barn (not the farmhouse),
+  Olivine Lighthouse and the Power Plant
+- the Pokémon Leagues: Indigo Plateau, the Elite Four's rooms, the
+  Champion's room, the Hall of Fame, and Ever Grande's League building
+- Gyms and the Fighting Dojo
+- battle facilities and link rooms: the Battle Tower, the Battle Frontier
+  and Battle Tents, the Trainer Tower, Trainer Hill, the Trainer House, the
+  Trade Center, Colosseum, Union Room and Record Corner
+- Pokémon Fan Clubs, the Safari Zone's houses and office, the contest
+  halls, the Pokémon labs (Oak's, Elm's, Birch's, Cinnabar's), the Pokémon
+  schools, Pokémon Tower, the Pokémon Mansion, the volunteer Pokémon house
+  and the Dragon Shrine
+- the Underground Paths, Goldenrod Underground, the port passages, and the
+  villains' hideouts
+- Sprout Tower, Tin Tower, Burned Tower, the Ruins of Alph, Mt. Pyre, and
+  Secret Bases
+
+Homes, shops other than Marts, offices (Silph Co., Devon Corp., the Radio
+Tower), Game Corners, museums, the Trick House, ships (the S.S. Anne, the
+Fast Ship, the S.S. Tidal), harbors and stations are not. Free Roam reads
+whether a map is outdoors, a cave or a building from the game itself (Gen 1:
+its tileset; Gen 2: its environment; Gen 3: its map type), and tells a
+friendly building by its name, so a mod's new building named like these
+counts too.
+
+### Who can carry you
+
+FLIGHT follows the party menu's own FLY rules, from the follower's menu or
+the party menu alike. A Pokémon can carry you if it **knows FLY**, or if the
+game grants it FLY without the move (a mod that lets HMs be used without
+teaching them, through the engine's `fieldmove.eligibility`) **and its
+species can learn FLY**. So a mod like that never puts a Rattata in the sky.
+The badge and the outdoors check run at takeoff, as on the party menu.
+
+With **TRUE SPECIES** on (the default), size counts too, by the Pokédex
+height:
+
+| | at least | too small |
+|---|---|---|
+| **Ride** (on foot) | 3'00" | Ride isn't offered |
+| **Fly** (FLIGHT, and the game's own FLY to the town map) | 2'06" | no FLY row on its party menu at all |
+| **Surf** (the game's own Surf, and the surf ride) | 2'00" | no SURF row; at the water, the game asks another Pokémon that knows Surf, or nobody |
+
+With TRUE SPECIES off, any Pokémon carries you, whatever its size.
+
+The height comes from the game's own Pokédex entry first (so a Pokédex or
+species mod's numbers count), then from the national Pokédex heights built
+into Free Roam for all 1,025 species, Generations I to IX. It's compared as
+the Pokédex prints it, to the inch (0.6 m is 2'00", 0.9 m is 2'11"). A
+made-up species with no Pokédex number and no height counts as big enough
+for everything. The follower art mods only scale their art and record no
+real heights, so the Pokédex heights are what counts.
+
+### Too small, with TRUE SPECIES on
+
+#### Can't be ridden (under 3'00"): 485 species
+
+**Generation I (58):** Bulbasaur 2'04", Charmander 2'00", Squirtle 1'08", Caterpie 1'00", Metapod 2'04", Weedle 1'00", Kakuna 2'00", Pidgey 1'00", Rattata 1'00", Raticate 2'04", Spearow 1'00", Pikachu 1'04", Raichu 2'07", Sandshrew 2'00", Nidoran♀ 1'04", Nidorina 2'07", Nidoran♂ 1'08", Nidorino 2'11", Clefairy 2'00", Vulpix 2'00", Jigglypuff 1'08", Zubat 2'07", Oddish 1'08", Gloom 2'07", Paras 1'00", Diglett 0'08", Dugtrio 2'04", Meowth 1'04", Psyduck 2'07", Mankey 1'08", Growlithe 2'04", Poliwag 2'00", Abra 2'11", Machop 2'07", Bellsprout 2'04", Tentacool 2'11", Geodude 1'04", Magnemite 1'00", Farfetch'd 2'07", Grimer 2'11", Shellder 1'00", Krabby 1'04", Voltorb 1'08", Exeggcute 1'04", Cubone 1'04", Koffing 2'00", Horsea 1'04", Goldeen 2'00", Staryu 2'07", Magikarp 2'11", Ditto 1'00", Eevee 1'00", Jolteon 2'07", Flareon 2'11", Porygon 2'07", Omanyte 1'04", Kabuto 1'08", Mew 1'04".
+
+**Generation II (52):** Chikorita 2'11", Cyndaquil 1'08", Quilava 2'11", Totodile 2'00", Sentret 2'07", Hoothoot 2'04", Spinarak 1'08", Chinchou 1'08", Pichu 1'00", Cleffa 1'00", Igglybuff 1'00", Togepi 1'00", Togetic 2'00", Natu 0'08", Mareep 2'00", Flaaffy 2'07", Bellossom 1'04", Marill 1'04", Azumarill 2'07", Hoppip 1'04", Skiploom 2'00", Jumpluff 2'07", Aipom 2'07", Sunkern 1'00", Sunflora 2'07", Wooper 1'04", Espeon 2'11", Murkrow 1'08", Misdreavus 2'04", Unown 1'08", Pineco 2'00", Snubbull 2'00", Qwilfish 1'08", Shuckle 2'00", Sneasel 2'11", Teddiursa 2'00", Slugma 2'04", Magcargo 2'07", Swinub 1'04", Corsola 2'00", Remoraid 2'00", Octillery 2'11", Delibird 2'11", Houndour 2'00", Phanpy 1'08", Porygon2 2'00", Tyrogue 2'04", Smoochum 1'04", Elekid 2'00", Magby 2'04", Larvitar 2'00", Celebi 2'00".
+
+**Generation III (67):** Treecko 1'08", Grovyle 2'11", Torchic 1'04", Combusken 2'11", Mudkip 1'04", Marshtomp 2'04", Poochyena 1'08", Zigzagoon 1'04", Linoone 1'08", Wurmple 1'00", Silcoon 2'00", Cascoon 2'04", Lotad 1'08", Seedot 1'08", Taillow 1'00", Swellow 2'04", Wingull 2'00", Ralts 1'04", Kirlia 2'07", Surskit 1'08", Masquerain 2'07", Shroomish 1'04", Slakoth 2'07", Nincada 1'08", Ninjask 2'07", Shedinja 2'07", Whismur 2'00", Azurill 0'08", Skitty 2'00", Sableye 1'08", Mawile 2'00", Aron 1'04", Lairon 2'11", Meditite 2'00", Electrike 2'00", Plusle 1'04", Minun 1'04", Volbeat 2'04", Illumise 2'00", Roselia 1'00", Gulpin 1'04", Carvanha 2'07", Numel 2'04", Torkoal 1'08", Spoink 2'04", Grumpig 2'11", Trapinch 2'04", Cacnea 1'04", Swablu 1'04", Barboach 1'04", Whiscash 2'11", Corphish 2'00", Baltoy 1'08", Anorith 2'04", Feebas 2'00", Castform 1'00", Shuppet 2'00", Duskull 2'07", Chimecho 2'00", Wynaut 2'00", Snorunt 2'04", Spheal 2'07", Clamperl 1'04", Luvdisc 2'00", Bagon 2'00", Beldum 2'00", Jirachi 1'00".
+
+**Generation IV (53):** Turtwig 1'04", Chimchar 1'08", Monferno 2'11", Piplup 1'04", Prinplup 2'07", Starly 1'00", Staravia 2'00", Bidoof 1'08", Kricketot 1'00", Shinx 1'08", Luxio 2'11", Budew 0'08", Roserade 2'11", Cranidos 2'11", Shieldon 1'08", Burmy 0'08", Wormadam 1'08", Mothim 2'11", Combee 1'00", Pachirisu 1'04", Buizel 2'04", Cherubi 1'04", Cherrim 1'08", Shellos 1'00", Gastrodon 2'11", Drifloon 1'04", Buneary 1'04", Mismagius 2'11", Honchkrow 2'11", Glameow 1'08", Chingling 0'08", Stunky 1'04", Bronzor 1'08", Bonsly 1'08", Mime Jr. 2'00", Happiny 2'00", Chatot 1'08", Gible 2'04", Munchlax 2'00", Riolu 2'04", Hippopotas 2'07", Skorupi 2'07", Croagunk 2'04", Finneon 1'04", Glaceon 2'07", Porygon-Z 2'11", Rotom 1'00", Uxie 1'00", Mesprit 1'00", Azelf 1'00", Phione 1'04", Manaphy 1'00", Shaymin 0'08".
+
+**Generation V (76):** Victini 1'04", Snivy 2'00", Servine 2'07", Tepig 1'08", Oshawott 1'08", Dewott 2'07", Patrat 1'08", Lillipup 1'04", Herdier 2'11", Purrloin 1'04", Pansage 2'00", Pansear 2'00", Panpour 2'00", Munna 2'00", Pidove 1'00", Tranquill 2'00", Blitzle 2'07", Roggenrola 1'04", Boldore 2'11", Woobat 1'04", Swoobat 2'11", Drilbur 1'00", Excadrill 2'04", Timburr 2'00", Tympole 1'08", Palpitoad 2'07", Sewaddle 1'00", Swadloon 1'08", Venipede 1'04", Cottonee 1'00", Whimsicott 2'04", Petilil 1'08", Sandile 2'04", Darumaka 2'00", Dwebble 1'00", Scraggy 2'00", Yamask 1'08", Tirtouga 2'04", Archen 1'08", Trubbish 2'00", Zorua 2'04", Minccino 1'04", Cinccino 1'08", Gothita 1'04", Gothorita 2'04", Solosis 1'00", Duosion 2'00", Ducklett 1'08", Vanillite 1'04", Deerling 2'00", Emolga 1'04", Karrablast 1'08", Foongus 0'08", Amoonguss 2'00", Joltik 0'04", Galvantula 2'07", Ferroseed 2'00", Klink 1'00", Klang 2'00", Klinklang 2'00", Tynamo 0'08", Elgyem 1'08", Litwick 1'00", Lampent 2'00", Axew 2'00", Cubchoo 1'08", Shelmet 1'04", Accelgor 2'07", Stunfisk 2'04", Mienfoo 2'11", Pawniard 1'08", Rufflet 1'08", Vullaby 1'08", Durant 1'00", Deino 2'07", Meloetta 2'00".
+
+**Generation VI (41):** Chespin 1'04", Quilladin 2'04", Fennekin 1'04", Froakie 1'00", Frogadier 2'00", Bunnelby 1'04", Fletchling 1'00", Fletchinder 2'04", Scatterbug 1'00", Spewpa 1'00", Litleo 2'00", Flabébé 0'04", Floette 0'08", Skiddo 2'11", Pancham 2'00", Espurr 1'00", Meowstic 2'00", Honedge 2'07", Doublade 2'07", Spritzee 0'08", Aromatisse 2'07", Swirlix 1'04", Slurpuff 2'07", Inkay 1'04", Binacle 1'08", Skrelp 1'08", Clauncher 1'08", Helioptile 1'08", Tyrunt 2'07", Hawlucha 2'07", Dedenne 0'08", Carbink 1'00", Goomy 1'00", Sliggoo 2'07", Klefki 0'08", Phantump 1'04", Pumpkaboo 1'04", Gourgeist 2'11", Noibat 1'08", Diancie 2'04", Hoopa 1'08".
+
+**Generation VII (45):** Rowlet 1'00", Dartrix 2'04", Litten 1'04", Torracat 2'04", Popplio 1'04", Brionne 2'00", Pikipek 1'00", Trumbeak 2'00", Yungoos 1'04", Gumshoos 2'04", Grubbin 1'04", Charjabug 1'08", Crabrawler 2'00", Oricorio 2'00", Cutiefly 0'04", Ribombee 0'08", Rockruff 1'08", Lycanroc 2'07", Wishiwashi 0'08", Mareanie 1'04", Toxapex 2'04", Dewpider 1'00", Fomantis 1'00", Lurantis 2'11", Morelull 0'08", Salandit 2'00", Stufful 1'08", Bounsweet 1'00", Steenee 2'04", Comfey 0'04", Wimpod 1'08", Sandygast 1'08", Pyukumuku 1'00", Minior 1'00", Komala 1'04", Togedemaru 1'00", Mimikyu 0'08", Bruxish 2'11", Jangmo-o 2'00", Cosmog 0'08", Cosmoem 0'04", Kartana 1'00", Marshadow 2'04", Poipole 2'00", Meltan 0'08".
+
+**Generation VIII (44):** Grookey 1'00", Thwackey 2'04", Scorbunny 1'00", Raboot 2'00", Sobble 1'00", Drizzile 2'04", Skwovet 1'00", Greedent 2'00", Rookidee 0'08", Corvisquire 2'07", Blipbug 1'04", Dottler 1'04", Orbeetle 1'04", Nickit 2'00", Gossifleur 1'04", Eldegoss 1'08", Wooloo 2'00", Chewtle 1'00", Yamper 1'00", Rolycoly 1'00", Applin 0'08", Flapple 1'00", Appletun 1'04", Cramorant 2'07", Arrokuda 1'08", Toxel 1'04", Sizzlipede 2'04", Clobbopus 2'00", Sinistea 0'04", Polteageist 0'08", Hatenna 1'04", Hattrem 2'00", Impidimp 1'04", Morgrem 2'07", Perrserker 2'07", Sirfetch'd 2'07", Milcery 0'08", Alcremie 1'00", Pincurchin 1'00", Snom 1'00", Indeedee 2'11", Morpeko 1'00", Dreepy 1'08", Kubfu 2'00".
+
+**Generation IX (49):** Sprigatito 1'04", Floragato 2'11", Fuecoco 1'04", Quaxly 1'08", Lechonk 1'08", Tarountula 1'00", Nymble 0'08", Pawmi 1'00", Pawmo 1'04", Pawmot 2'11", Tandemaus 1'00", Maushold 1'00", Fidough 1'00", Dachsbun 1'08", Smoliv 1'00", Dolliv 2'00", Squawkabilly 2'00", Nacli 1'04", Naclstack 2'00", Charcadet 2'00", Tadbulb 1'00", Wattrel 1'04", Maschiff 1'08", Shroodle 0'08", Grafaiai 2'04", Bramblin 2'00", Toedscool 2'11", Capsakid 1'00", Scovillain 2'11", Rellor 0'08", Rabsca 1'00", Flittle 0'08", Tinkatink 1'04", Tinkatuff 2'04", Tinkaton 2'04", Glimmet 2'04", Greavard 2'00", Tatsugiri 1'00", Iron Treads 2'11", Iron Bundle 2'00", Frigibax 1'08", Arctibax 2'07", Gimmighoul 1'00", Chi-Yu 1'04", Dipplin 1'04", Poltchageist 0'04", Sinistcha 0'08", Terapagos 0'08", Pecharunt 1'00".
+
+#### Can't fly you (under 2'06"): 395 species
+
+Neither in FLIGHT nor with the game's own FLY to the town map.
+
+**Generation I (42):** Bulbasaur 2'04", Charmander 2'00", Squirtle 1'08", Caterpie 1'00", Metapod 2'04", Weedle 1'00", Kakuna 2'00", Pidgey 1'00", Rattata 1'00", Raticate 2'04", Spearow 1'00", Pikachu 1'04", Sandshrew 2'00", Nidoran♀ 1'04", Nidoran♂ 1'08", Clefairy 2'00", Vulpix 2'00", Jigglypuff 1'08", Oddish 1'08", Paras 1'00", Diglett 0'08", Dugtrio 2'04", Meowth 1'04", Mankey 1'08", Growlithe 2'04", Poliwag 2'00", Bellsprout 2'04", Geodude 1'04", Magnemite 1'00", Shellder 1'00", Krabby 1'04", Voltorb 1'08", Exeggcute 1'04", Cubone 1'04", Koffing 2'00", Horsea 1'04", Goldeen 2'00", Ditto 1'00", Eevee 1'00", Omanyte 1'04", Kabuto 1'08", Mew 1'04".
+
+**Generation II (39):** Cyndaquil 1'08", Totodile 2'00", Hoothoot 2'04", Spinarak 1'08", Chinchou 1'08", Pichu 1'00", Cleffa 1'00", Igglybuff 1'00", Togepi 1'00", Togetic 2'00", Natu 0'08", Mareep 2'00", Bellossom 1'04", Marill 1'04", Hoppip 1'04", Skiploom 2'00", Sunkern 1'00", Wooper 1'04", Murkrow 1'08", Misdreavus 2'04", Unown 1'08", Pineco 2'00", Snubbull 2'00", Qwilfish 1'08", Shuckle 2'00", Teddiursa 2'00", Slugma 2'04", Swinub 1'04", Corsola 2'00", Remoraid 2'00", Houndour 2'00", Phanpy 1'08", Porygon2 2'00", Tyrogue 2'04", Smoochum 1'04", Elekid 2'00", Magby 2'04", Larvitar 2'00", Celebi 2'00".
+
+**Generation III (54):** Treecko 1'08", Torchic 1'04", Mudkip 1'04", Marshtomp 2'04", Poochyena 1'08", Zigzagoon 1'04", Linoone 1'08", Wurmple 1'00", Silcoon 2'00", Cascoon 2'04", Lotad 1'08", Seedot 1'08", Taillow 1'00", Swellow 2'04", Wingull 2'00", Ralts 1'04", Surskit 1'08", Shroomish 1'04", Nincada 1'08", Whismur 2'00", Azurill 0'08", Skitty 2'00", Sableye 1'08", Mawile 2'00", Aron 1'04", Meditite 2'00", Electrike 2'00", Plusle 1'04", Minun 1'04", Volbeat 2'04", Illumise 2'00", Roselia 1'00", Gulpin 1'04", Numel 2'04", Torkoal 1'08", Spoink 2'04", Trapinch 2'04", Cacnea 1'04", Swablu 1'04", Barboach 1'04", Corphish 2'00", Baltoy 1'08", Anorith 2'04", Feebas 2'00", Castform 1'00", Shuppet 2'00", Chimecho 2'00", Wynaut 2'00", Snorunt 2'04", Clamperl 1'04", Luvdisc 2'00", Bagon 2'00", Beldum 2'00", Jirachi 1'00".
+
+**Generation IV (40):** Turtwig 1'04", Chimchar 1'08", Piplup 1'04", Starly 1'00", Staravia 2'00", Bidoof 1'08", Kricketot 1'00", Shinx 1'08", Budew 0'08", Shieldon 1'08", Burmy 0'08", Wormadam 1'08", Combee 1'00", Pachirisu 1'04", Buizel 2'04", Cherubi 1'04", Cherrim 1'08", Shellos 1'00", Drifloon 1'04", Buneary 1'04", Glameow 1'08", Chingling 0'08", Stunky 1'04", Bronzor 1'08", Bonsly 1'08", Mime Jr. 2'00", Happiny 2'00", Chatot 1'08", Gible 2'04", Munchlax 2'00", Riolu 2'04", Croagunk 2'04", Finneon 1'04", Rotom 1'00", Uxie 1'00", Mesprit 1'00", Azelf 1'00", Phione 1'04", Manaphy 1'00", Shaymin 0'08".
+
+**Generation V (65):** Victini 1'04", Snivy 2'00", Tepig 1'08", Oshawott 1'08", Patrat 1'08", Lillipup 1'04", Purrloin 1'04", Pansage 2'00", Pansear 2'00", Panpour 2'00", Munna 2'00", Pidove 1'00", Tranquill 2'00", Roggenrola 1'04", Woobat 1'04", Drilbur 1'00", Excadrill 2'04", Timburr 2'00", Tympole 1'08", Sewaddle 1'00", Swadloon 1'08", Venipede 1'04", Cottonee 1'00", Whimsicott 2'04", Petilil 1'08", Sandile 2'04", Darumaka 2'00", Dwebble 1'00", Scraggy 2'00", Yamask 1'08", Tirtouga 2'04", Archen 1'08", Trubbish 2'00", Zorua 2'04", Minccino 1'04", Cinccino 1'08", Gothita 1'04", Gothorita 2'04", Solosis 1'00", Duosion 2'00", Ducklett 1'08", Vanillite 1'04", Deerling 2'00", Emolga 1'04", Karrablast 1'08", Foongus 0'08", Amoonguss 2'00", Joltik 0'04", Ferroseed 2'00", Klink 1'00", Klang 2'00", Klinklang 2'00", Tynamo 0'08", Elgyem 1'08", Litwick 1'00", Lampent 2'00", Axew 2'00", Cubchoo 1'08", Shelmet 1'04", Stunfisk 2'04", Pawniard 1'08", Rufflet 1'08", Vullaby 1'08", Durant 1'00", Meloetta 2'00".
+
+**Generation VI (32):** Chespin 1'04", Quilladin 2'04", Fennekin 1'04", Froakie 1'00", Frogadier 2'00", Bunnelby 1'04", Fletchling 1'00", Fletchinder 2'04", Scatterbug 1'00", Spewpa 1'00", Litleo 2'00", Flabébé 0'04", Floette 0'08", Pancham 2'00", Espurr 1'00", Meowstic 2'00", Spritzee 0'08", Swirlix 1'04", Inkay 1'04", Binacle 1'08", Skrelp 1'08", Clauncher 1'08", Helioptile 1'08", Dedenne 0'08", Carbink 1'00", Goomy 1'00", Klefki 0'08", Phantump 1'04", Pumpkaboo 1'04", Noibat 1'08", Diancie 2'04", Hoopa 1'08".
+
+**Generation VII (42):** Rowlet 1'00", Dartrix 2'04", Litten 1'04", Torracat 2'04", Popplio 1'04", Brionne 2'00", Pikipek 1'00", Trumbeak 2'00", Yungoos 1'04", Gumshoos 2'04", Grubbin 1'04", Charjabug 1'08", Crabrawler 2'00", Oricorio 2'00", Cutiefly 0'04", Ribombee 0'08", Rockruff 1'08", Wishiwashi 0'08", Mareanie 1'04", Toxapex 2'04", Dewpider 1'00", Fomantis 1'00", Morelull 0'08", Salandit 2'00", Stufful 1'08", Bounsweet 1'00", Steenee 2'04", Comfey 0'04", Wimpod 1'08", Sandygast 1'08", Pyukumuku 1'00", Minior 1'00", Komala 1'04", Togedemaru 1'00", Mimikyu 0'08", Jangmo-o 2'00", Cosmog 0'08", Cosmoem 0'04", Kartana 1'00", Marshadow 2'04", Poipole 2'00", Meltan 0'08".
+
+**Generation VIII (38):** Grookey 1'00", Thwackey 2'04", Scorbunny 1'00", Raboot 2'00", Sobble 1'00", Drizzile 2'04", Skwovet 1'00", Greedent 2'00", Rookidee 0'08", Blipbug 1'04", Dottler 1'04", Orbeetle 1'04", Nickit 2'00", Gossifleur 1'04", Eldegoss 1'08", Wooloo 2'00", Chewtle 1'00", Yamper 1'00", Rolycoly 1'00", Applin 0'08", Flapple 1'00", Appletun 1'04", Arrokuda 1'08", Toxel 1'04", Sizzlipede 2'04", Clobbopus 2'00", Sinistea 0'04", Polteageist 0'08", Hatenna 1'04", Hattrem 2'00", Impidimp 1'04", Milcery 0'08", Alcremie 1'00", Pincurchin 1'00", Snom 1'00", Morpeko 1'00", Dreepy 1'08", Kubfu 2'00".
+
+**Generation IX (43):** Sprigatito 1'04", Fuecoco 1'04", Quaxly 1'08", Lechonk 1'08", Tarountula 1'00", Nymble 0'08", Pawmi 1'00", Pawmo 1'04", Tandemaus 1'00", Maushold 1'00", Fidough 1'00", Dachsbun 1'08", Smoliv 1'00", Dolliv 2'00", Squawkabilly 2'00", Nacli 1'04", Naclstack 2'00", Charcadet 2'00", Tadbulb 1'00", Wattrel 1'04", Maschiff 1'08", Shroodle 0'08", Grafaiai 2'04", Bramblin 2'00", Capsakid 1'00", Rellor 0'08", Rabsca 1'00", Flittle 0'08", Tinkatink 1'04", Tinkatuff 2'04", Tinkaton 2'04", Glimmet 2'04", Greavard 2'00", Tatsugiri 1'00", Iron Bundle 2'00", Frigibax 1'08", Gimmighoul 1'00", Chi-Yu 1'04", Dipplin 1'04", Poltchageist 0'04", Sinistcha 0'08", Terapagos 0'08", Pecharunt 1'00".
+
+#### Can't surf you (under 2'00"): 261 species
+
+**Generation I (28):** Squirtle 1'08", Caterpie 1'00", Weedle 1'00", Pidgey 1'00", Rattata 1'00", Spearow 1'00", Pikachu 1'04", Nidoran♀ 1'04", Nidoran♂ 1'08", Jigglypuff 1'08", Oddish 1'08", Paras 1'00", Diglett 0'08", Meowth 1'04", Mankey 1'08", Geodude 1'04", Magnemite 1'00", Shellder 1'00", Krabby 1'04", Voltorb 1'08", Exeggcute 1'04", Cubone 1'04", Horsea 1'04", Ditto 1'00", Eevee 1'00", Omanyte 1'04", Kabuto 1'08", Mew 1'04".
+
+**Generation II (19):** Cyndaquil 1'08", Spinarak 1'08", Chinchou 1'08", Pichu 1'00", Cleffa 1'00", Igglybuff 1'00", Togepi 1'00", Natu 0'08", Bellossom 1'04", Marill 1'04", Hoppip 1'04", Sunkern 1'00", Wooper 1'04", Murkrow 1'08", Unown 1'08", Qwilfish 1'08", Swinub 1'04", Phanpy 1'08", Smoochum 1'04".
+
+**Generation III (29):** Treecko 1'08", Torchic 1'04", Mudkip 1'04", Poochyena 1'08", Zigzagoon 1'04", Linoone 1'08", Wurmple 1'00", Lotad 1'08", Seedot 1'08", Taillow 1'00", Ralts 1'04", Surskit 1'08", Shroomish 1'04", Nincada 1'08", Azurill 0'08", Sableye 1'08", Aron 1'04", Plusle 1'04", Minun 1'04", Roselia 1'00", Gulpin 1'04", Torkoal 1'08", Cacnea 1'04", Swablu 1'04", Barboach 1'04", Baltoy 1'08", Castform 1'00", Clamperl 1'04", Jirachi 1'00".
+
+**Generation IV (32):** Turtwig 1'04", Chimchar 1'08", Piplup 1'04", Starly 1'00", Bidoof 1'08", Kricketot 1'00", Shinx 1'08", Budew 0'08", Shieldon 1'08", Burmy 0'08", Wormadam 1'08", Combee 1'00", Pachirisu 1'04", Cherubi 1'04", Cherrim 1'08", Shellos 1'00", Drifloon 1'04", Buneary 1'04", Glameow 1'08", Chingling 0'08", Stunky 1'04", Bronzor 1'08", Bonsly 1'08", Chatot 1'08", Finneon 1'04", Rotom 1'00", Uxie 1'00", Mesprit 1'00", Azelf 1'00", Phione 1'04", Manaphy 1'00", Shaymin 0'08".
+
+**Generation V (39):** Victini 1'04", Tepig 1'08", Oshawott 1'08", Patrat 1'08", Lillipup 1'04", Purrloin 1'04", Pidove 1'00", Roggenrola 1'04", Woobat 1'04", Drilbur 1'00", Tympole 1'08", Sewaddle 1'00", Swadloon 1'08", Venipede 1'04", Cottonee 1'00", Petilil 1'08", Dwebble 1'00", Yamask 1'08", Archen 1'08", Minccino 1'04", Cinccino 1'08", Gothita 1'04", Solosis 1'00", Ducklett 1'08", Vanillite 1'04", Emolga 1'04", Karrablast 1'08", Foongus 0'08", Joltik 0'04", Klink 1'00", Tynamo 0'08", Elgyem 1'08", Litwick 1'00", Cubchoo 1'08", Shelmet 1'04", Pawniard 1'08", Rufflet 1'08", Vullaby 1'08", Durant 1'00".
+
+**Generation VI (25):** Chespin 1'04", Fennekin 1'04", Froakie 1'00", Bunnelby 1'04", Fletchling 1'00", Scatterbug 1'00", Spewpa 1'00", Flabébé 0'04", Floette 0'08", Espurr 1'00", Spritzee 0'08", Swirlix 1'04", Inkay 1'04", Binacle 1'08", Skrelp 1'08", Clauncher 1'08", Helioptile 1'08", Dedenne 0'08", Carbink 1'00", Goomy 1'00", Klefki 0'08", Phantump 1'04", Pumpkaboo 1'04", Noibat 1'08", Hoopa 1'08".
+
+**Generation VII (29):** Rowlet 1'00", Litten 1'04", Popplio 1'04", Pikipek 1'00", Yungoos 1'04", Grubbin 1'04", Charjabug 1'08", Cutiefly 0'04", Ribombee 0'08", Rockruff 1'08", Wishiwashi 0'08", Mareanie 1'04", Dewpider 1'00", Fomantis 1'00", Morelull 0'08", Stufful 1'08", Bounsweet 1'00", Comfey 0'04", Wimpod 1'08", Sandygast 1'08", Pyukumuku 1'00", Minior 1'00", Komala 1'04", Togedemaru 1'00", Mimikyu 0'08", Cosmog 0'08", Cosmoem 0'04", Kartana 1'00", Meltan 0'08".
+
+**Generation VIII (28):** Grookey 1'00", Scorbunny 1'00", Sobble 1'00", Skwovet 1'00", Rookidee 0'08", Blipbug 1'04", Dottler 1'04", Orbeetle 1'04", Gossifleur 1'04", Eldegoss 1'08", Chewtle 1'00", Yamper 1'00", Rolycoly 1'00", Applin 0'08", Flapple 1'00", Appletun 1'04", Arrokuda 1'08", Toxel 1'04", Sinistea 0'04", Polteageist 0'08", Hatenna 1'04", Impidimp 1'04", Milcery 0'08", Alcremie 1'00", Pincurchin 1'00", Snom 1'00", Morpeko 1'00", Dreepy 1'08".
+
+**Generation IX (32):** Sprigatito 1'04", Fuecoco 1'04", Quaxly 1'08", Lechonk 1'08", Tarountula 1'00", Nymble 0'08", Pawmi 1'00", Pawmo 1'04", Tandemaus 1'00", Maushold 1'00", Fidough 1'00", Dachsbun 1'08", Smoliv 1'00", Nacli 1'04", Tadbulb 1'00", Wattrel 1'04", Maschiff 1'08", Shroodle 0'08", Capsakid 1'00", Rellor 0'08", Rabsca 1'00", Flittle 0'08", Tinkatink 1'04", Tatsugiri 1'00", Frigibax 1'08", Gimmighoul 1'00", Chi-Yu 1'04", Dipplin 1'04", Poltchageist 0'04", Sinistcha 0'08", Terapagos 0'08", Pecharunt 1'00".
+
 ## Achievements
 
 New in 1.2.0. With **Recomp Achievements**
 ([ElvieBlooms/recomp_achievements](https://github.com/ElvieBlooms/recomp_achievements))
-installed too, Free Roam adds 16 achievements of its own, in their own
+installed too, Free Roam adds 28 achievements of its own (12 of them for
+riding, new in 1.3.0), in their own
 **FREE ROAM** tab of the TROPHIES menu. Without Recomp Achievements nothing
 changes: Free Roam doesn't need it.
 
@@ -409,6 +570,27 @@ changes: Free Roam doesn't need it.
 | **Perfect Balance** | Walk along 10 of the four-stone buoys in the water in one stay | Gold / Silver / Crystal |
 | **Aura Farming** | Land on a single rock with nothing but water around it | Gold / Silver / Crystal, Ruby / Sapphire / Emerald |
 | **The Forbidden Zone** | Fly over, and surf in, an area normal play can't reach (any two places, any time apart) | all |
+
+Riding (1.3.0):
+
+| Achievement | What to do | Games |
+| --- | --- | --- |
+| **Bull in a China Shop** | Ride a Tauros, Miltank or Bouffalant inside a Poké Mart or department store (Celadon, Goldenrod, Lilycove) | all |
+| **Who's Blocking Now?** | Ride a Snorlax over the spot where the sleeping Snorlax blocked the way (Routes 12 and 16; Gold / Silver / Crystal: outside Diglett's Cave in Vermilion) | Red / Blue / Yellow, Gold / Silver / Crystal, FireRed / LeafGreen |
+| **Rock and Roll** | Ride an Onix or Steelix through Rock Tunnel (Gold / Silver / Crystal: or Union Cave; Ruby / Sapphire / Emerald: Granite Cave) | all |
+| **No Pets Allowed** | Ride an Arcanine inside a Pokémon Center | all |
+| **Where It Belongs** | Fly on Ho-Oh over Ecruteak City or on Lugia over the Whirl Islands (Route 41); Ruby / Sapphire / Emerald: on Rayquaza over Sky Pillar (Route 131) | Gold / Silver / Crystal, Ruby / Sapphire / Emerald |
+| **Whale Watching** | Surf on a Wailord | all |
+| **Ride Pager** | Ride a Tauros or Machamp, surf on a Lapras or Sharpedo, and fly on a Charizard (in FLIGHT), in any order | all |
+| **Big Enough** | Ride a Pokémon shorter than 3'6" | all |
+| **Victory Lap** | Ride your Pokémon 10 tiles from the Champion's room into the Hall of Fame, without getting off (the Hall of Fame's own walk is scripted and counts) | all |
+| **Heavy Hooves** | Ride a Camerupt or Mudsdale on Mt. Chimney's summit | Ruby / Sapphire / Emerald |
+| **Rhyhorn Racing** | Ride a Rhyhorn the full length of a route without stopping: in at one end and out the far end, never standing still for more than about ¾ of a second | all |
+| **Oh No, Not Again...** | Ride into a Pokémon Center with a massive follower (taller than 20 feet) 5 times | all |
+
+Species are told by national Pokédex number, so with National Dex (Gen 3)
+installed, its Pokémon count wherever they turn up. Inside counts only once
+you've moved a step on its back.
 
 How each is judged:
 
@@ -556,6 +738,11 @@ save data, so they rewind and travel with your save.
   (Flight reads its GBC atlas and palettes from its own folder) and
   [Untamed Advanced](https://github.com/goldenroddeptstore/Untamed-Advanced)
   (drawn through its own sprite code).
+- **Wooble**: the size checks' national Pokédex heights (1–1,025) come
+  from [National Dex (Gen 3)](https://github.com/poooooby/national_dex_gen3)'s
+  `data/art_heights.lua` (MIT; PokeAPI data), copied into
+  `lib/ride_data.lua`. Its first 386 agree with
+  [pret/pokeemerald](https://github.com/pret/pokeemerald)'s.
 - **ElvieBlooms**: [Emerald Lens](https://github.com/ElvieBlooms/emerald_lens),
   whose player looks ride along.
 - **goofwear**: [GameShark Compatibility](https://github.com/goofwear/gameshark),
