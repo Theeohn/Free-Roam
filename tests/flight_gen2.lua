@@ -912,4 +912,42 @@ do
   V.ach = nil
 end
 
+-- ---- RIDE's arm (1.2.1) -----------------------------------------------------------
+do
+  local A = V.flightArm
+  game.data = game.data or {}
+  game.data.gen2Pokedex = { entries = { ONIX = { dex = 95, height = 2810 }, NATU = { dex = 177, height = 8 },
+    MAREEP = { dex = 179, heightM = 0.6 } } }
+  check(A.dexHeightIn({ species = "ONIX" }) == 346 and A.national({ species = "ONIX" }) == 95, "gen2: Onix's Pokedex height and number")
+  check(A.dexHeightIn({ species = "NATU" }) == 8, "gen2: Natu's, 0'08\"")
+  check(math.abs(A.dexHeightIn({ species = "MAREEP" }) - 23.6) < 0.1, "gen2: a metric Pokedex too")
+  check(A.canFly(mon) == true and A.canFly({ species = "ONIX", moves = {} }) == false, "gen2: FLY known, or not")
+  check(type(A.fieldIdle()) == "boolean", "gen2: field idle answers")
+  local okC, opened = pcall(A.fieldChoice, { "Fly", "Ride", "Cancel" }, function() end)
+  check(okC and opened == true, "gen2: the game's own script menu opens", opened)
+  check(type(A.biking()) == "boolean" and type(A.surfing()) == "boolean", "gen2: bike / surf answer")
+end
+
+-- ---- 1.3.0: FLIGHT's carrier, the party menu's own rule -----------------------------
+do
+  local A = V.flightArm
+  local FM = require("src.world.gen2.FieldMoves")
+  local real = FM.partyMoveUser
+  local grant = true
+  FM.partyMoveUser = function(party, move) if grant and move == "FLY" then return party[1] end return real(party, move) end
+  game.data.pokemon = game.data.pokemon or {}
+  game.data.gen2Pokedex = game.data.gen2Pokedex or { entries = {} }
+  game.data.pokemon.FEAROW = { dex = 22, tmhm = { "FLY" } }
+  game.data.pokemon.TEDDIURSA = { dex = 216, tmhm = { "SURF" } }
+  game.data.gen2Pokedex.entries.FEAROW = { dex = 22, height = 311 }
+  game.data.gen2Pokedex.entries.TEDDIURSA = { dex = 216, height = 200 }
+  check(A.canFly({ species = "FEAROW", moves = {} }) == "mod" and F.canCarryFly({ species = "FEAROW", moves = {} }) == true,
+    "gen2: a mod grants FLY to Fearow (it can learn it): carries")
+  local ok, why = F.canCarryFly({ species = "TEDDIURSA", moves = {} })
+  check(not ok and why == "learn", "gen2: granted to Teddiursa, which can't learn FLY: no", why)
+  grant = false
+  check(A.canFly({ species = "FEAROW", moves = {} }) == false, "gen2: nothing granting it: no")
+  FM.partyMoveUser = real
+end
+
 H.report("flight_gen2")

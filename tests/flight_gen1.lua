@@ -966,4 +966,78 @@ do
   V.ach = nil
 end
 
+-- ---- RIDE's arm (1.2.1): the Pokedex height, FLY, the field's own menu ------------
+do
+  local A = V.flightArm
+  game.data.pokemon.ONIX = { name = "ONIX", dex = 95, dexEntry = { heightFt = 28, heightIn = 10 } }
+  game.data.pokemon.ABRA = { name = "ABRA", dex = 63, dexEntry = { heightFt = 2, heightIn = 11 } }
+  check(A.dexHeightIn({ species = "ONIX" }) == 346 and A.national({ species = "ONIX" }) == 95, "gen1: Onix's Pokedex height and number")
+  check(A.dexHeightIn({ species = "ABRA" }) == 35, "gen1: Abra's, 2'11\"")
+  check(A.dexHeightIn({ species = "PIDGEOT" }) == nil, "gen1: no entry: nothing")
+  check(A.canFly(mon) == true and A.canFly({ species = "ONIX", moves = {} }) == false, "gen1: FLY known, or not")
+  check(type(A.fieldIdle()) == "boolean", "gen1: field idle answers")
+  local okC, opened = pcall(A.fieldChoice, { "Fly", "Ride", "Cancel" }, function() end)
+  check(okC and opened == true, "gen1: the game's own list menu opens", opened)
+  check(type(A.biking()) == "boolean" and type(A.surfing()) == "boolean", "gen1: bike / surf answer")
+end
+
+-- ---- 1.3.0: who can carry the player in FLIGHT (the party menu's rule) and on the water
+do
+  local A = V.flightArm
+  local Runtime = require("src.mods.Runtime")
+  local realWants, realCall = Runtime.wantsHook, Runtime.call
+  local grant = false
+  Runtime.wantsHook = function(name) if name == "fieldmove.eligibility" then return grant end return realWants(name) end
+  Runtime.call = function(name, vanilla, ...)
+    if name == "fieldmove.eligibility" then
+      local _, ctx = ...
+      return ctx.party[1]          -- a mod's HM-without-teaching: anyone it's asked about
+    end
+    return realCall(name, vanilla, ...)
+  end
+  game.data.pokemon.FEAROW = { name = "FEAROW", dex = 22, tmhm = { "FLY" } }
+  game.data.pokemon.RATTATA = { name = "RATTATA", dex = 19, tmhm = {} }
+  game.data.pokemon.PIDGEY = { name = "PIDGEY", dex = 16, tmhm = { "FLY" } }
+  local fearow = { species = "FEAROW", moves = {}, hp = 50 }
+  local rattata = { species = "RATTATA", moves = {}, hp = 50 }
+  local pidgey = { species = "PIDGEY", moves = { { id = "FLY" } }, hp = 30 }
+  check(F.canCarryFly(mon) == true, "knows FLY, 4'11\": carries")
+  local ok, why = F.canCarryFly(fearow)
+  check(not ok and why == "move", "no FLY and no mod granting it: no", why)
+  grant = true
+  check(A.canFly(fearow) == "mod" and F.canCarryFly(fearow) == true, "a mod grants FLY, and Fearow can learn it: carries")
+  ok, why = F.canCarryFly(rattata)
+  check(not ok and why == "learn", "a mod grants FLY, but Rattata can't learn it: no", why)
+  grant = false
+  ok, why = F.canCarryFly(pidgey)
+  check(not ok and why == "small", "Pidgey knows FLY but is 1'00\": no", why)
+  check(F.canCarryFly(rattata, true) == false, "a FLY row shown for a non-learner (a mod's menu): still no")
+  -- its party menu row: FLIGHT for the carrier, the game's own FLY for Pidgey
+  local submenu = mod.hookFns["ui.party.submenu"]
+  local function flyRowOf(m)
+    local rows = submenu(function(_, items) return items end, game, { { id = "FLY", label = "FLY", move = "FLY" } }, m, { battle = false })
+    return rows[1]
+  end
+  local carrier, small = flyRowOf(mon), flyRowOf(pidgey)
+  check(carrier ~= nil and carrier.onSelect ~= nil and small == nil,
+    "the party menu: FLIGHT for Pidgeot; TRUE SPECIES: no FLY row at all for Pidgey")
+  opts.trueSpecies = false
+  local small2 = flyRowOf(pidgey)
+  check(small2 ~= nil and small2.onSelect ~= nil and F.canCarryFly(pidgey) == true,
+    "TRUE SPECIES off: Pidgey's FLY is back, and carries the player in FLIGHT")
+  opts.trueSpecies = nil
+  -- the game's own FLY / SURF users (fieldmove.eligibility): never a small one
+  local fearow2 = { species = "FEAROW", moves = { { id = "FLY" } }, hp = 50 }
+  check(F.eligible(pidgey, "FLY", { party = { pidgey, fearow2 } }) == fearow2,
+    "the game's FLY user: Pidgey passed over for Fearow, who knows FLY too")
+  check(F.eligible(pidgey, "FLY", { party = { pidgey } }) == nil, "...and nobody, when only Pidgey knows it")
+  check(F.eligible(mon, "FLY", { party = { mon } }) == mon, "Pidgeot: itself")
+  -- on the water: under 2 feet, the game's own surf sprite
+  check(F.bigEnough({ species = "PIDGEOT" }, "surf") == true, "Pidgeot can carry on the water")
+  game.data.pokemon.HORSEA = { name = "HORSEA", dex = 116 }
+  check(F.bigEnough({ species = "HORSEA" }, "surf") == false, "Horsea (1'04\") can't")
+  check(F.bigEnough({ species = "NOBODY" }, "surf") == true, "nothing known of it: as before (it carries)")
+  Runtime.wantsHook, Runtime.call = realWants, realCall
+end
+
 H.report("flight_gen1")

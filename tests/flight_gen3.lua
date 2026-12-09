@@ -1165,4 +1165,61 @@ do
   V.ach = nil
 end
 
+-- ---- RIDE's arm (1.2.1) -----------------------------------------------------------
+do
+  local A = V.flightArm
+  local realDex = package.loaded["src.core.game3.pokedex_data"]
+  package.loaded["src.core.game3.pokedex_data"] = { getEntry = function(sp)
+    return ({ [95] = { heightDm = 88 }, [63] = { heightDm = 9 } })[sp] or { heightDm = 0 } end }
+  check(math.abs(A.dexHeightIn({ species = 95 }) - 346.5) < 0.5, "gen3: Onix's Pokedex height (by species id)")
+  check(math.abs(A.dexHeightIn({ species = 63 }) - 35.4) < 0.1, "gen3: Abra's")
+  check(A.dexHeightIn({ species = 7 }) == nil, "gen3: no entry: nothing")
+  package.loaded["src.core.game3.pokedex_data"] = realDex
+  check(A.canFly({ species = 18, moves = { { id = "MOVE_FLY" } } }) == true, "gen3: FLY known")
+  check(type(A.fieldIdle()) == "boolean", "gen3: field idle answers")
+  local Choice = require("src.ui.game3.choice")
+  local got = "none"
+  local okC, opened = pcall(A.fieldChoice, { "Fly", "Ride", "Cancel" }, function(i) got = i end)
+  check(okC and opened == true and Choice.active and #Choice.options == 3, "gen3: the game's own choice opens")
+  Choice.cursor = 2
+  Choice.confirm()
+  check(got == 2, "gen3: its second row is Ride (1-based)", got)
+  pcall(A.fieldChoice, { "Ride", "Cancel" }, function(i) got = i end)
+  Choice.cancel()
+  check(got == nil, "gen3: B is nothing", got)
+  check(type(A.biking()) == "boolean" and type(A.surfing()) == "boolean", "gen3: bike / surf answer")
+end
+
+-- ---- RIDE on the real free walk: 1.2x the walk's pace ----------------------------
+do
+  local R = V.require("ride")
+  V.ride = R
+  R.install()
+  local Col = require("src.core.game3.collision")
+  local saved = { Col.canEnter, Col.isWalkable, Col.inBounds, Col.behavior }
+  Col.inBounds = function(cx, cy) return cx >= 0 and cy >= 0 and cx < 60 and cy < 20 end
+  Col.isWalkable = function() return true end
+  Col.canEnter = function() return true, nil end
+  Col.behavior = Col.behavior or function() return 0 end
+  local function paceNow()
+    hold({})
+    for _ = 1, 30 do frame() end
+    Player.cellX, Player.cellY, Player.px, Player.py, Player.moving = 30, 5, 480, 80, false
+    hold({ "left" })
+    V.followPace = nil
+    for _ = 1, 3 do frame() end
+    local p = V.followPace
+    hold({})
+    for _ = 1, 30 do frame() end
+    return p
+  end
+  local okW, walk = pcall(paceNow)
+  F.groundRide.on, F.groundRide.art = true, {}
+  local okR, ride = pcall(paceNow)
+  F.groundRide.on, F.groundRide.art = false, nil
+  Col.canEnter, Col.isWalkable, Col.inBounds, Col.behavior = saved[1], saved[2], saved[3], saved[4]
+  check(okW and okR and walk and ride and math.abs(ride / walk - 1.2) < 1e-6,
+    "Gen 3: on its back the free walk's pace is 1.2x the walk's", tostring(walk) .. " / " .. tostring(ride))
+end
+
 H.report("flight_gen3")

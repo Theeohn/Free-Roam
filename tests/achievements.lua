@@ -102,9 +102,9 @@ for _, fam in ipairs({ "gen1", "gen2", "frlg", "rse" }) do
   local defs = Ach.definitions(fam)
   local byId = {}
   for _, d in ipairs(defs) do byId[d.id] = d end
-  local all = #defs == 16
+  local all = #defs == 28
   for _, id in ipairs(IDS) do if not byId[id] then all = false end end
-  check(all, fam .. ": all 16 achievements, once each", #defs)
+  check(all, fam .. ": all 28 achievements (16, and 12 for riding), once each", #defs)
   local tidy = true
   for _, d in ipairs(defs) do
     if #d.title > 32 or #d.description > 160 or d.description:find("[<>]") or d.points < 0 or d.points > 100
