@@ -3,6 +3,33 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.3.1] - 2026-12-09
+
+### Changed
+- **Riding on foot sits you on its back, not its head**, on HG/SS and PMD
+  art (Vivid Worlds, Vivid Worlds OG). The seat is read from each Pokémon's
+  own walking art, once per direction, the way the surf ride finds its
+  waterline, so it works the same with any player-sprite mod (Emerald Lens
+  and the like):
+  - Side on, you sit on its back, the top edge of its body behind its head,
+    a little toward its tail. If you'd still cover its head, the seat moves
+    back while there's body under you. A Pokémon with no back clear of its
+    head carries you behind it, its head in front.
+  - Coming toward you, you sit behind it, with your head showing over its
+    head.
+  - Going away, you sit over its back, lower than its head.
+  GBC and GBA follower art (Vivid Worlds OG's GBC style, Untamed Tohjo,
+  Untamed Advanced) and party icons keep 1.3.0's seat. Flying and the surf
+  ride are unchanged. New `F.rideSeat`, `F.measureRideSeat`.
+
+### Checked
+- Every species and every direction of the art the follower mods draw,
+  each at its own mod's species scale: 1,214 HG/SS sheets in Vivid Worlds
+  and in Vivid Worlds OG, and 975 PMD walk sheets in Vivid Worlds. No seat
+  leaves the rider floating, hidden, or over its head
+  (`tools/seat_audit.py`, in the source). The mod's seat maths gives the
+  same seats as the audit on 616 real frames.
+
 ## [1.3.0] - 2026-12-09
 
 ### Added

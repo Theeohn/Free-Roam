@@ -440,8 +440,13 @@ Face your follower and press **A**, as you always would:
 **Ride** puts you on its back. You walk as you always do, with the grid's
 rules (walls, grass, ledges, encounters, trainers), at **1.2× the walking
 pace**, with or without the running shoes. The Pokémon is drawn under you,
-walking its own walk, with you seated on its back exactly as on the surf
-ride, so Emerald Lens and other player-sprite mods ride along. While you
+walking its own walk, with you seated on its back, so Emerald Lens and
+other player-sprite mods ride along. On HG/SS and PMD art, where you sit is
+read from that Pokémon's own art. Side on, you sit on its back behind its
+head, a little toward its tail, or behind it if it has no back clear of its
+head. Coming toward you, you sit behind it with your head over its head.
+Going away, you sit over its back. GBC and GBA follower art keeps a simple
+seat on top. While you
 ride, the follower is out of sight because it's under you. **B** while
 standing still gets you off, and the follower steps back in beside you. The
 bicycle, Surf, taking off, the game's own FLY, a blackout or a loaded game
