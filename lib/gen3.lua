@@ -1868,6 +1868,58 @@ function M.install()
     return nil
   end
 
+  -- (1.3.2) the player as drawn on a Pokemon's back: its on-foot sprite,
+  -- read off the game's own sprite record (OwSprites.get -- whatever a
+  -- player-sprite mod such as Emerald Lens put there, or the game's look;
+  -- no mod is needed). Its standing frame per heading (the walk sheet's
+  -- first three: down, up, left; right is left mirrored), with its feet
+  -- where the game draws them (the frame's bottom, less the rows a mod
+  -- hangs below the feet, drawOffY). For lib/flight's ride seats.
+  local RIDER_FRAME = { down = 0, up = 1, left = 2, right = 2 }
+  local function riderRecord()
+    if not (OwSpritesMod and type(OwSpritesMod.get) == "function") then return nil end
+    local id = surfRiderId()
+    if id == nil then return nil end
+    local ok, rec = pcall(OwSpritesMod.get, id)
+    if not (ok and type(rec) == "table") then return nil end
+    return rec, id
+  end
+  Arm.riderKey = function()
+    local rec, id = riderRecord()
+    if not rec then return nil end
+    -- (the record and its art: a new look is a new key)
+    return tostring(id) .. ":" .. tostring(rec.imageData or rec.image or rec)
+  end
+  Arm.riderFrame = function(facing)
+    local rec = riderRecord()
+    local data = rec and rec.imageData
+    local w, h = rec and tonumber(rec.width), rec and tonumber(rec.height)
+    if not (data and w and h and type(data.getPixel) == "function") then return nil end
+    local fi = RIDER_FRAME[facing] or 0
+    local n = tonumber(rec.frameCount)
+    if n and fi >= n then fi = 0 end
+    local okD, dw, dh = pcall(data.getDimensions, data)
+    if not okD or (fi + 1) * h > dh or w > dw then return nil end
+    local rows, y0, y1 = {}, nil, nil
+    for y = 0, h - 1 do
+      local row = nil
+      for x = 0, w - 1 do
+        local _, _, _, a = data:getPixel(x, fi * h + y)
+        if a > 0 then
+          row = row or {}
+          row[facing == "right" and (w - 1 - x) or x] = true
+        end
+      end
+      if row then
+        rows[y] = row
+        y0 = y0 or y
+        y1 = y
+      end
+    end
+    if not y0 then return nil end
+    return { rows = rows, y0 = y0, y1 = y1, feet = h - (tonumber(rec.drawOffY) or 0), cx = w / 2 }
+  end
+
   local function rideWrap(owner, key, flag, playerArgs)
     if not (F and owner and type(owner[key]) == "function") or owner[flag] then return end
     local base = owner[key]
@@ -2182,7 +2234,11 @@ function M.install()
       local seenActor = GenFollower.actor
       GenFollower.actor = function(...)
         if F.followersAway() then return nil end
-        return seenActor(...)
+        local a = seenActor(...)
+        -- (1.3.2) out with you on a roof: drawn over it, as you are (the
+        -- engine makes this actor anew every frame)
+        if type(a) == "table" and F.perched() then a.oamPriority = 1 end
+        return a
       end
     end
     GenFollower.freeRoamFlightHook = true

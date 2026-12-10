@@ -169,20 +169,21 @@ end
 -- step, so the bicycle, Gen 3's running shoes and any movement.speed mod are
 -- slowed from whatever pace they set, never restated:
 --
---   walking (16 frames a cell, or slower)   x 16/27 -> exactly 27 frames a
---     cell, 16 px every 27 frames
---   running (a pace faster than the walk:   x 2/3   -> the running shoes' 8
---     Gen 3's shoes, a run-button mod)          frames become exactly 12,
---                                                4 px every 3 frames
+--   walking (16 frames a cell, or slower)   x 2/3   -> exactly 24 frames a
+--     cell, 2 px every 3 frames
+--   running (a pace faster than the walk:   x 8/11  -> the running shoes' 8
+--     Gen 3's shoes, a run-button mod)          frames become exactly 11,
+--                                                16 px every 11 frames
 --
 -- (0.5.2-0.5.22: 2/3 for both, 24 and 12; 0.5.23: 26 and 13; an earlier
--- 0.5.24: 28 and 14.) Both are whole numbers of frames a cell, so every
+-- 0.5.24: 28 and 14; 0.5.24-1.3.1: 27 and 12; 1.3.2: 24 and 11, a little
+-- quicker.) Both are whole numbers of frames a cell, so every
 -- landing falls on the same frame of the step. The whole-pixel position the
 -- engine and other mods read still moves 0 or 1 pixel a frame walking and 1
 -- or 2 running; the smooth scroll carries the fraction. The bicycle and
 -- surf are never slowed: on Gen 2 and 3 those are the engine's own steps.
-C.TRUE_PACE_WALK = 16 / 27
-C.TRUE_PACE_RUN = 2 / 3
+C.TRUE_PACE_WALK = 2 / 3
+C.TRUE_PACE_RUN = 8 / 11
 C.TRUE_PACE = C.TRUE_PACE_WALK   -- the walking factor, under its old name
 
 -- the walk's own step length; any on-foot step shorter than this is a run
@@ -217,7 +218,7 @@ end
 -- within that rounding dust of a whole number back onto it keeps the beat
 -- exact. Anything genuinely fractional is far outside the window: at TRUE
 -- PACE the nearest a straight walk or run comes to a whole number without
--- being one is 1/27 of a pixel, five orders above it.
+-- being one is 1/11 of a pixel, five orders above it.
 local DUST = 1e-7
 function C.tidy(v)
   local r = math.floor(v + 0.5)
@@ -235,7 +236,7 @@ end
 -- each, on all three generations, without ever moving the player:
 --
 --   1. Timing. The player no longer enters a cell every step length: a
---      straight TRUE PACE walk takes 27 frames, a diagonal cuts corners. So
+--      straight TRUE PACE walk takes 24 frames, a diagonal cuts corners. So
 --      each step the engine starts is retimed, from how far it really goes
 --      (Emerald and the other GBA games walk straight to the goal, up to two
 --      cells at once in HALF the step length: a lunge) and how the player is

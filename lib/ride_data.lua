@@ -138,4 +138,11 @@ P.NAMES = table.concat({
   "SINISTCHA,OKIDOGI,MUNKIDORI,FEZANDIPITI,OGERPON,ARCHALUDON,HYDRAPPLE,GOUGING_FIRE,RAGING_BOLT,",
   "IRON_BOULDER,IRON_CROWN,TERAPAGOS,PECHARUNT",
 })
+-- (1.3.2) WoobleDex's Generation X (v1.23.0+): #1026-1034, its own Pokedex
+-- heights (data/gen12/species: dexEntry.height, decimetres), for a game
+-- whose own Pokedex can't be read for them
+P.GEN_X = { [1026] = 3, [1027] = 8, [1028] = 16, [1029] = 4, [1030] = 9, [1031] = 17,
+  [1032] = 3, [1033] = 9, [1034] = 15 }
+for nat, dm in pairs(P.GEN_X) do P.heightDm[nat] = dm end
+
 return P

@@ -915,7 +915,7 @@ function M.untamedAdvanced()
   local function owned()
     if not (M.free() and actor.active) then return false end
     -- FLIGHT: hidden and left to its own code until the player lands
-    if (V.followersAway and V.followersAway()) or (V.aloft and V.aloft()) then return false end
+    if V.followersAway and V.followersAway() then return false end
     if actor.invisible or actor.ballGfx or actor.visible == false then return false end
     if A and (actor.act == A.EXIT or actor.act == A.ENTER) then return false end
     local F = E.Follower

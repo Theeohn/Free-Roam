@@ -211,6 +211,24 @@ local function presentationArt(rr, wants)
 end
 M._presentationArt = presentationArt
 
+-- (1.3.2) the size gen3-hd-sprites draws a follower mod's renderer at,
+-- against its sheet (its Species Sizes factor; 1 without it): PMD art says
+-- so itself (hdScale), HG/SS art by its drawn width over its frame's
+local function rendererScale(rr)
+  if type(rr) ~= "table" then return 1 end
+  if type(rr.hdScale) == "function" then
+    local ok, k = pcall(rr.hdScale, rr)
+    if ok and tonumber(k) and k > 0 then return r2(k) end
+  end
+  if type(rr.visualWidth) == "function" and type(rr.frameWidth) == "function" then
+    local okV, vw = pcall(rr.visualWidth, rr)
+    local okF, fw = pcall(rr.frameWidth, rr)
+    if okV and okF and tonumber(vw) and tonumber(fw) and fw > 0 then return r2(vw / fw) end
+  end
+  return 1
+end
+M.rendererScale = rendererScale
+
 -- ========================================================================
 -- Source: Wilds of Hoenn (Gen 3) -- HG/SS or PMD, its own FlyMount
 -- ========================================================================
@@ -349,6 +367,41 @@ local function wildsOfHoenn(game, mon)
     local rr = self.r
     return rr:draw(tileX, tileY, camX, camY, facing, self.pose or "stand")
   end
+  function art:hdScale() return rendererScale(self.r) end
+
+  -- (1.3.2) PMD art animates itself: how many frames its walk (or fly) has
+  -- and which one shows now (0-based), so the rider can follow each; and a
+  -- way to show any one of them for measuring, its clock put back after
+  local function pmdEntry(self)
+    local rr = self.r
+    if not rr.isPmd or type(rr.info) ~= "table" then return nil end
+    local anim = (rr.info[self.pmdAnim] and self.pmdAnim) or (rr.info.walk and "walk") or rr.anim
+    local entry = rr.info[anim]
+    if type(entry) ~= "table" or type(entry.durations) ~= "table" or #entry.durations == 0 then return nil end
+    return entry, anim
+  end
+  function art:frameInfo()
+    local entry = pmdEntry(self)
+    if not entry then return nil end
+    local rr = self.r
+    local at = type(rr.frameAt) == "function" and rr.frameAt(entry.durations, rr.clock) or 0
+    return #entry.durations, at
+  end
+  function art:showFrame(c)
+    local rr = self.r
+    local entry = pmdEntry(self)
+    if not entry then error("no PMD frames", 0) end
+    local t = 0
+    for i = 1, c do t = t + (tonumber(entry.durations[i]) or 0) end
+    -- (its next tick, advanceAs, adds one)
+    -- (the very animation its tick plays: advanceAs restarts any other)
+    rr.anim = (rr.info[self.pmdAnim] and self.pmdAnim) or (rr.info.walk and "walk") or rr.anim
+    rr.clock = t - 1
+  end
+  function art:clockState() return { self.r.anim, self.r.clock } end
+  function art:restoreClock(st)
+    if type(st) == "table" then self.r.anim, self.r.clock = st[1], st[2] end
+  end
 
   return art
 end
@@ -471,6 +524,7 @@ local function vividWorldsOg(game, mon)
   function art:draw(tileX, tileY, camX, camY, facing)
     return self.r:draw(tileX, tileY, camX, camY, facing, self.pose or "stand")
   end
+  function art:hdScale() return rendererScale(self.r) end
   return art
 end
 
