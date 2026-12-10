@@ -280,7 +280,7 @@ else
 end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.3.1"
+mod.exports.version = "1.3.2"
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()

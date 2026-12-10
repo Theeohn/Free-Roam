@@ -3,6 +3,124 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.3.2] - 2026-12-09
+
+### Fixed
+- **Riding sits you on the Pokémon in every direction.** On a round or
+  floating Pokémon like Haunter you floated over it walking down, sat on top
+  of its head walking left, and hung about a tile behind and above it walking
+  right. Now:
+  - You're always sunk into the body under you, never perched on its outline
+    or floating. With a bobbing walk (PMD art animates itself) you sit on the
+    part of the body every frame has.
+  - Side on, the seat moves toward the tail by at most a quarter of the
+    body or 8 px, and only while most of you still has body under you, so
+    you never hang off the back edge.
+  - Coming toward you, you sit behind it with your head and shoulders over
+    its head, and your lower edge hidden behind its body all the way across,
+    so there's no gap where its outline dips (ears, spikes, a round head). If
+    its outline is too uneven for that, or it's narrower than you, you sit on
+    it as when going away.
+  - Stray specks of art apart from the body (a sparkle, a detached hand)
+    no longer count as body.
+  - **On every step of its walk.** HG/SS, GBC, GBA and icon art walk on
+    the shared beat, and the seat now fits the body all of its walk frames
+    share, each lined up by the body shift the rider already follows. Before,
+    it fitted the standing frame only, so a swinging leg or wing could leave
+    you over a gap.
+  - **PMD art: the rider follows its frames.** PMD art animates itself, and
+    before, the rider held still while its walk bobbed and swayed under you
+    (a Furret bounds about 8 px). Now each frame's sideways and up/down move
+    is measured, and the rider moves with the body on the frame it shows.
+  - Seated behind (coming toward you), your head shows over its outline on
+    every frame, not only some, and your lower edge stays hidden on every
+    frame. Where both can't hold, you sit on it instead.
+  - **Seated as you're drawn, whatever your look.** The seat used to assume
+    the game's own player: 22 px tall on Gen 3 and a 16x16 Game Boy sprite
+    on Gen 1/2, 10 px across at the hips, its feet on the bottom of its
+    frame. Emerald Lens's looks don't fit that. Its NDS-sized looks are 19
+    to 30 px tall and up to 28 px across, on all 11 games, with a row or two
+    of space under their feet. A Game Boy player is also drawn 4 px above its
+    tile. So a short look seated behind a Pokémon could have its head hidden,
+    and riders sat a few pixels high. Now the rider is measured off the art
+    really drawn: while the ride draws the player, the image drawn for it is
+    noted (whoever supplied it), read once off screen, and mapped back onto
+    the ride's tile. That gives its height, its hips where the seat cuts it
+    (the solid run through its middle, not hair or a hand at its side), and
+    the space under its feet, and it's seated for that body. On Gen 3 the
+    game's sprite record gives a first measure before the first draw. A new
+    look, or a changed look option, gets a new seat. Emerald Lens isn't
+    needed: the game's own player and any other player-sprite mod are read
+    the same way, and nothing is drawn differently. The surf ride and flight
+    lower the rider by the space under its feet too.
+- **What Free Roam reads off a Pokémon's art is measured again until the art
+  is there.** Vivid Worlds loads one sheet a frame and builds imported
+  Explorers of Sky art (Gen I-IV PMD) in the background. A first look could
+  find nothing, and 1.3.1 kept that for the whole ride, surf or flight: the
+  seat by height alone, the rider jittering on the wing beat, the surf
+  waterline guessed. Each is now tried again every 12 frames, up to 30
+  times, and kept once found.
+- **Your follower comes back out when you land on a roof, a rock or a
+  clifftop**, as after any landing, drawn over the roof with you (Gen 3
+  roofs draw over the field). It used to stay in its Poké Ball until you
+  came down.
+- **Landing on water from a flight no longer flashes the game's own surf
+  sprite.** The surf ride now takes over on the frame you touch the water,
+  not the next, and the Pokémon you'll surf on has its art loaded on the way
+  down.
+
+### Changed
+- **TRUE PACE is a little quicker**: a tile takes 24 frames walking (was 27)
+  and 11 running (was 12), still whole frames a tile so every step lands on
+  the same frame.
+- **The mod's description is two sentences**, so it no longer fills the mod
+  settings page.
+
+### Compatibility
+- Checked against WoobleDex 1.23.0, WoobleSpritePack 1.11.0, WoobleView
+  0.18.2, WoobleSpawns 0.21.1, WoobOS 0.34.0, Vivid Worlds 2.2.0 (PMD
+  import), Vivid Worlds: OG 1.3.0 and Emerald Lens 1.3.1. Nothing they
+  publish that Free Roam uses has changed.
+- **WoobleDex's Generation X** (#1026-1034: Browt, Pombon, Gecqua and their
+  evolutions) have their Pokédex heights for TRUE SPECIES where the game's
+  own Pokédex can't be read for them. Before, they counted as big enough for
+  everything.
+- Emerald Lens's wall-bump animation glitch is on Emerald Lens's side (its
+  author is looking into it; entering or leaving a map clears it). Free Roam
+  changes nothing there.
+
+### Checked
+- `tools/seat_audit.py` (new, in the source) runs the mod's own seat code
+  (through `tests/seat_audit.lua`) on Wooble's art, every frame of every
+  walk, all four directions. It checks that the rider touches the body,
+  stays over it and shifts at most 8 px, and when seated behind, that its
+  lower edge is hidden and its head shows on every frame. 14,448 seats in all:
+  - Vivid Worlds 2.2.0: every HG/SS sheet (standing and both walk frames)
+    and every PMD walk sheet it ships, every frame.
+  - Vivid Worlds: OG 1.3.0: every HG/SS sheet, standing and both walk
+    frames, with the Gen 1/2 rider.
+  - Gen I-IV PMD (#1-493): Vivid Worlds 2.2.0 builds this from your own
+    Explorers of Sky ROM, so it isn't in its download. PMDCollab's
+    SpriteCollab sheets of the same Pokémon stood in, placed the way Vivid
+    Worlds places PMD art.
+
+  - The Gen 3 runs were repeated with Emerald Lens looks as the rider
+    (`--rider`): the game's own player, Ash (the smallest), Kris HG/SS and
+    PKathalon (the widest), Brendan HG/SS (the tallest) and Hilda HG/SS (a
+    ponytail that swings out), each measured the way the game measures it.
+    The Gen 1/2 runs (Vivid Worlds: OG) were repeated with the same NDS-sized
+    looks, which Emerald Lens offers on Red to Crystal too.
+
+  Every Pokémon tall enough to ride passes with the game's own player and
+  every look tried, on both families of games, with two exceptions. Furret and Eelektrik, facing right
+  with the narrower looks, have 4 of the rider's 10 edge columns on their
+  thin, wavy body on 2-3 of their 8-9 walk frames: touching, but under the
+  audit's half-the-edge bar. The seats still flagged otherwise are tiny
+  Pokémon far under TRUE SPECIES' 3'00", narrower than the rider: Unown (all
+  forms), Bronzor, Klink, Azurill, Tynamo, Joltik, Blipbug, Kartana.
+- New `tests/seat.lua` (62 checks, no engine needed), including the
+  drawn-rider capture through a stand-in love.graphics.
+
 ## [1.3.1] - 2026-12-09
 
 ### Changed

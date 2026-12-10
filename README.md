@@ -100,7 +100,7 @@ In the Mod Manager (`F10`) → **Free Roam** → **OPTIONS**.
 | `STICK 360` | ON / OFF | ON: the left stick moves you in any direction. OFF: the stick acts like a d-pad (eight directions, or four with KEY DIAGONALS off). |
 | `KEY DIAGONALS` | ON / OFF | ON: holding two directions on the keys or d-pad walks a true diagonal. OFF: keys and d-pad go four ways only, but you still move freely between tiles rather than snapping to the grid. |
 | `TOUCHPAD` | DEFAULT / DIAGONAL / 360 | The on-screen d-pad on phones and tablets. DEFAULT: the game's own four directions. DIAGONAL: your thumb's angle picks one of eight directions. 360: you walk exactly where your thumb points, like a stick. Speed never depends on how far you push. |
-| `TRUE PACE` | OFF / ON | ON: walking and running are slower than the game's own pace (a tile takes 27 frames walking instead of 16, and 12 running instead of 8). The bicycle and surfing keep their normal speed. |
+| `TRUE PACE` | OFF / ON | ON: walking and running are slower than the game's own pace (a tile takes 24 frames walking instead of 16, and 11 running instead of 8). The bicycle and surfing keep their normal speed. |
 | `FOLLOWER` | FREE / GRID | FREE: a follower Pokémon walks your real path off the grid, in any direction. GRID: it steps tile by tile behind you, as in 0.5.24. |
 | `FLIGHT` | ON / OFF | ON: FLY from the party menu asks FLIGHT (fly freely over the overworld, see [Flight](#flight)) or MAP (the game's own FLY). OFF: FLY is the game's own town map, as always, and none of Flight's features run. |
 | `SURF RIDE` | ON / OFF | ON: while surfing, the Pokémon you surf on is drawn under you (see [Surf ride](#surf-ride)). OFF: the game's own surf sprite, as always. |
@@ -287,8 +287,8 @@ mesa that you can't walk onto, and walk around up there:
   GameShark's WALL WALK on you can walk off.
 - Choose FLY to take off again, or MAP to fly to a town.
 - Nothing on the ground reaches you up there: no trainers, no wild battles,
-  no talking to people below. Your follower waits out of sight until you're
-  back on the ground.
+  no talking to people below. Your follower comes back out beside you up
+  there, just as it does after any landing, drawn over the roof with you.
 - **Saving on a roof or a rock** records you on the nearest real ground
   (up to 24 tiles away) that the game itself lets you stand on, even with
   GameShark's WALL WALK on. So a save is always one the game can load as
@@ -441,12 +441,21 @@ Face your follower and press **A**, as you always would:
 rules (walls, grass, ledges, encounters, trainers), at **1.2× the walking
 pace**, with or without the running shoes. The Pokémon is drawn under you,
 walking its own walk, with you seated on its back, so Emerald Lens and
-other player-sprite mods ride along. On HG/SS and PMD art, where you sit is
-read from that Pokémon's own art. Side on, you sit on its back behind its
-head, a little toward its tail, or behind it if it has no back clear of its
-head. Coming toward you, you sit behind it with your head over its head.
-Going away, you sit over its back. GBC and GBA follower art keeps a simple
-seat on top. While you
+other player-sprite mods ride along. Where you sit is read from that
+Pokémon's own art (HG/SS, PMD, GBC, GBA or its party icon), as it's drawn,
+WoobleView's sizes included, and you're always sunk into its body, never
+floating over it. Side on, you sit on its back, a little toward its tail
+but never off its rear edge. Going away, you sit over the middle of its
+back. Coming toward you, you sit behind it with your head and shoulders
+over its head, your lower edge hidden behind its body all the way across.
+If its outline is too uneven for that, or it's narrower than you, you sit
+on it as going away. You stay on its body through every step of its walk:
+on HG/SS, GBC and GBA art the seat fits the body all its walk frames share,
+and on PMD art, which animates itself, you move with its body frame by
+frame. You're seated as you're drawn: your sprite's own height, hips and feet
+are read off the art the game really draws for you, on every game, so
+Emerald Lens's looks (Game Boy or NDS-sized), any other player-sprite mod's,
+or the game's own all sit right. While you
 ride, the follower is out of sight because it's under you. **B** while
 standing still gets you off, and the follower steps back in beside you. The
 bicycle, Surf, taking off, the game's own FLY, a blackout or a loaded game
