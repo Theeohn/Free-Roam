@@ -126,7 +126,7 @@ end
 
 -- the governor's step timing (0.5.24 rebuilt): every heading, speed, travel
 if C.followerStepFrames then
-  for _, sp in ipairs({ 16 / 27, 2 / 3 * 2, 1, 2 }) do
+  for _, sp in ipairs({ 2 / 3, 16 / 11, 1, 2 }) do
     for a = 0, 355, 15 do
       local h = C.newFollowHint()
       C.setFollowHint(h, 23.4, 41.7, math.cos(math.rad(a)) * sp, math.sin(math.rad(a)) * sp)

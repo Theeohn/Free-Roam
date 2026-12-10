@@ -1222,58 +1222,6 @@ do
     "Gen 3: on its back the free walk's pace is 1.2x the walk's", tostring(walk) .. " / " .. tostring(ride))
 end
 
--- ---- 1.3.1: the ground ride's seat, on the Pokemon's own silhouette --------------
-do
-  -- a silhouette: rows[y] = { [x] = true } for each opaque px of the boxes
-  local function shape(boxes)
-    local rows, y0, y1 = {}, nil, nil
-    for _, b in ipairs(boxes) do
-      for y = b[2], b[4] do
-        rows[y] = rows[y] or {}
-        for x = b[1], b[3] do rows[y][x] = true end
-        y0 = (y0 and math.min(y0, y)) or y
-        y1 = (y1 and math.max(y1, y)) or y
-      end
-    end
-    return rows, y0, y1
-  end
-  -- feet on row 100, centre column 50
-  -- an upright Pokemon facing left: a head up front (x 40-49, rows 70-79),
-  -- its body below and behind (x 40-61, rows 80-99)
-  local rows, y0, y1 = shape({ { 40, 70, 49, 79 }, { 40, 80, 61, 99 } })
-  local side = F.rideSeat(rows, y0, y1, "left", 100, 50)
-  check(side and side.seatH < 30 * 0.7 and side.seatH >= 30 * F.RIDE_SEAT_MIN,
-    "an upright one, side on: the seat is its back, not its head", side and side.seatH)
-  check(side.dx > 0 and not side.behind, "...shifted toward the tail (facing left: to the right), drawn over it", side.dx)
-  local right = F.rideSeat(rows, y0, y1, "right", 100, 50)
-  check(right.dx <= 0 or right.dx < side.dx, "facing right, the seat shifts the other way")
-  local down = F.rideSeat(rows, y0, y1, "down", 100, 50)
-  check(down.behind and down.topC == 30, "coming toward you: the rider behind it, its top known")
-  local up = F.rideSeat(rows, y0, y1, "up", 100, 50)
-  check(not up.behind and up.seatH < down.seatH, "going away: over its back, lower than coming toward you")
-  -- a four-legged one facing left: a head up front, a long flat back
-  rows, y0, y1 = shape({ { 20, 72, 29, 81 }, { 20, 82, 79, 91 }, { 22, 92, 25, 99 }, { 74, 92, 77, 99 } })
-  local quad = F.rideSeat(rows, y0, y1, "left", 100, 50)
-  check(quad.seatH >= 16 and quad.seatH <= 19, "a four-legged one: the seat on its back line", quad.seatH)
-  check(F.rideSeat({}, nil, nil, "left", 100, 50) == nil, "nothing drawn: nothing measured")
-  -- a narrow upright one, side on: no back clear of its head, so the rider
-  -- sits behind it, its head in front
-  rows, y0, y1 = shape({ { 46, 66, 53, 75 }, { 46, 76, 53, 99 } })
-  local narrow = F.rideSeat(rows, y0, y1, "left", 100, 50)
-  local r0 = math.floor(50 + narrow.dx - F.RIDER_W / 2)
-  local over = math.min(r0 + F.RIDER_W - 1, 49) - math.max(r0, 46) + 1
-  check(narrow.behind == true or over < F.RIDE_HEAD_OVER,
-    "a narrow upright one side on: never over its head (seated back off it, or behind it)", narrow.dx)
-  -- a long one: the seat moves back off its head while there's body under it
-  rows, y0, y1 = shape({ { 30, 70, 41, 81 }, { 30, 82, 79, 99 } })
-  local long = F.rideSeat(rows, y0, y1, "left", 100, 50)
-  check(not long.behind and long.dx > 0 and 50 + long.dx - F.RIDER_W / 2 > 41,
-    "a long one: seated clear of its head, on its back", long.dx)
-  check(F.RIDE_SEAT_STYLES.hgss and F.RIDE_SEAT_STYLES.pmd and not F.RIDE_SEAT_STYLES.gbc
-    and not F.RIDE_SEAT_STYLES.gba and not F.RIDE_SEAT_STYLES.icon,
-    "HG/SS and PMD art seated on its back; GBC / GBA sprites and icons as in 1.3.0")
-  local fb = F.rideSeatOf(32, "down")
-  check(fb.behind and F.rideSeatOf(32, "left").dx > 0, "unmeasured art: the same poses from its height")
-end
+-- (the ground ride's seat, a pure function of the art's silhouette: tests/seat.lua)
 
 H.report("flight_gen3")

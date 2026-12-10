@@ -82,8 +82,8 @@ if C.followerGovernor then
     getPlayer = function() return pl end, steadyFacing = true })
   local x = 70
   measure("follower governor (per frame)", function()
-    x = x + 16 / 27; pl.px = math.floor(x)
-    C.setFollowHint(hint, x + 8, 56, 16 / 27, 0); gov()
+    x = x + 2 / 3; pl.px = math.floor(x)
+    C.setFollowHint(hint, x + 8, 56, 2 / 3, 0); gov()
   end)
 elseif C.paceFollowerUpdate and C.followerFrames then
   local hint = C.newFollowHint()

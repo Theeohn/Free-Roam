@@ -7,7 +7,7 @@
 package.path = "./?.lua;./?/init.lua;" .. package.path
 love = love or require("tests.love_stub")
 local dir, mode = assert(arg[1]), arg[2] or "pacerun"
-local speeds = { pacewalk = 16 / 27, pacerun = 16 / 12, walk = 1, run = 2 }
+local speeds = { pacewalk = 2 / 3, pacerun = 16 / 11, walk = 1, run = 2 }
 local native = (mode == "pacerun" or mode == "run") and 8 or 16
 -- the older pacerun was 12 (0.5.22) / 13 / 14 frames: the speed is the same for every version here
 local speed = speeds[mode]

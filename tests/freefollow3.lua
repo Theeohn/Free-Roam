@@ -9,7 +9,7 @@
 package.path = "./?.lua;./?/init.lua;" .. package.path
 love = love or require("tests.love_stub")
 local dir, mode = assert(arg[1]), arg[2] or "walk"
-local speeds = { walk = 1, run = 2, pacewalk = 16 / 27, pacerun = 4 / 3 }
+local speeds = { walk = 1, run = 2, pacewalk = 2 / 3, pacerun = 16 / 11 }
 local natives = { walk = 1, run = 2, pacewalk = 1, pacerun = 2 }
 local speed = speeds[mode]
 
