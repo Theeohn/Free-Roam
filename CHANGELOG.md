@@ -3,6 +3,34 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.3.4] - 2026-12-12
+
+### Fixed
+- **Bridges can be landed on.** Crystal's Route 32 bridge and others like it
+  were refused. On the GBA games, landing on or saving over a bridge now puts
+  you on the deck, not under it.
+- **Ledge hops carry your mount.** Hopping a ledge while riding, the
+  Pokémon now rises and falls with you instead of staying on the ground.
+- **Riding never cuts your trainer off at the waist.** On the ground you're
+  drawn whole and in front of your mount in every direction, your feet where
+  the old trim line was. Tall grass is no longer laid over you while mounted.
+- **A mount with nothing to draw no longer leaves half a trainer.** Wilds of
+  Hoenn's PMD style has no sheets for older Pokémon until you import your own
+  Explorers of Sky ROM. Until a mount can be drawn, the next follower mod, or
+  the party icon, carries you.
+- **Fishing while flying looks right.** The rod is held where you sit and the
+  line lands on the water cell the game is fishing, below. With player-sprite
+  mods' cast frames, you're no longer pushed back or drawn without legs,
+  in the air or on foot (checked on Gold / Silver / Crystal). Angler's Cove
+  isn't required.
+
+### Changed
+- **Followers while surfing or diving:** only a Pokémon that knows or can
+  learn SURF keeps following, and never the one you're surfing on. Untamed
+  Advanced still hides its follower on water, as that mod always does.
+- **The free follower walks about 1.4 tiles back** (22 px, was 16), and
+  talking reaches it at that distance.
+
 ## [1.3.2] - 2026-12-09
 
 ### Fixed

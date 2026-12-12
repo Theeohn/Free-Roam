@@ -13,7 +13,7 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 - **Bike, running shoes and Surf:** work at their usual speed, and so do other
   mods that change walking speed.
 - **Your follower Pokémon walks free too:** it follows the exact path you
-  walked, at your speed, one tile behind, in any direction and around any
+  walked, at your speed, about 1.4 tiles behind, in any direction and around any
   curve: Yellow's Pikachu, and the companions of Vivid Worlds OG, Wilds of
   Hoenn (Vivid Worlds), Untamed Tohjo and Untamed Advanced, with GBC, HG/SS
   or PMD art.
@@ -64,10 +64,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.2.0.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.3.4.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.2.0.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.3.4.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -125,8 +125,8 @@ and touching dry land steps you off as usual.
 ### Followers
 
 A follower Pokémon walks the path you really walked. The mod keeps a short
-trail of where you have been and keeps the follower on it, one tile of path
-behind you. When the trail gets longer, the follower moves along it by the
+trail of where you have been and keeps the follower on it, about 1.4 tiles
+of path behind you, and pressing A facing it reaches it there. When the trail gets longer, the follower moves along it by the
 same amount, so it walks at your speed, through the same curves and never
 through a wall. Turn back the way you came and the loop you made is cut out
 of its path. It stops while you walk over it, then follows on the other side
@@ -371,6 +371,10 @@ under you in place of the game's own surf sprite (Gen 1 / Gen 2) or surf
 blob (Gen 3), with you sitting on its back, the same way you ride it in the
 air:
 
+- **Followers on the water:** a follower that knows or can learn SURF keeps
+  following while you surf or dive; any other waits out of sight until you're
+  ashore, as does the Pokémon you're surfing on. Untamed Advanced hides its
+  follower on water itself.
 - **In the water:** if its follower mod has **water sprites** for it (an
   HG/SS or GBC swimming sheet, else its hovering one; Wilds of Hoenn's PMD
   art cut at its own waterline), it uses them and sits on the water exactly
@@ -443,13 +447,10 @@ pace**, with or without the running shoes. The Pokémon is drawn under you,
 walking its own walk, with you seated on its back, so Emerald Lens and
 other player-sprite mods ride along. Where you sit is read from that
 Pokémon's own art (HG/SS, PMD, GBC, GBA or its party icon), as it's drawn,
-WoobleView's sizes included, and you're always sunk into its body, never
-floating over it. Side on, you sit on its back, a little toward its tail
-but never off its rear edge. Going away, you sit over the middle of its
-back. Coming toward you, you sit behind it with your head and shoulders
-over its head, your lower edge hidden behind its body all the way across.
-If its outline is too uneven for that, or it's narrower than you, you sit
-on it as going away. You stay on its body through every step of its walk:
+WoobleView's sizes included. You're always drawn whole and in front of it,
+whichever way you face, never cut off at the waist or hidden behind its
+head, and tall grass isn't laid over you. Your feet rest on its back, so it
+shows beneath you. You stay on its body through every step of its walk:
 on HG/SS, GBC and GBA art the seat fits the body all its walk frames share,
 and on PMD art, which animates itself, you move with its body frame by
 frame. You're seated as you're drawn: your sprite's own height, hips and feet
