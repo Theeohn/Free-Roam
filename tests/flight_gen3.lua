@@ -1224,4 +1224,42 @@ end
 
 -- (the ground ride's seat, a pure function of the art's silhouette: tests/seat.lua)
 
+-- ---- 1.3.4: Hoenn's bridges ----------------------------------------------------------------
+do
+  local MB = require("src.core.game3.mb")
+  local A = V.flightArm
+  local elev = {}
+  local layout = { width = 20, height = 20, midAt = function() return 1 end,
+    elevAt = function(_, x, y) return elev[x .. "," .. y] or 3 end }
+  local keepDef, keepSurf = Collision._mapDef, Player.surfing
+  Collision._mapDef = { pair = "General__Petalburg", midLayout = layout }
+  Player.surfing = false
+  local keepBeh, keepWalk, keepWater = Collision.behavior, Collision.isWalkable, Collision.isWater
+  Collision.behavior = function(x, y) return behaviours[x .. "," .. y] or 0 end
+  Collision.isWalkable = function() return true end
+  Collision.isWater = function() return false end
+  -- a deck of elevation-15 cells between two ramps at elevation 4
+  for x = 5, 9 do elev[x .. ",5"] = 15 end
+  elev["4,5"], elev["10,5"] = 4, 4
+  Player.currentElevation, Player.elevation = 0, 0
+  A.land(7, 5, "right")
+  check(Player.currentElevation == 4 and Player.elevation == 4, "1.3.4: landing on a bridge deck takes the deck's height",
+    tostring(Player.currentElevation))
+  check(A.landable(7, 5) == true, "1.3.4: the deck is landable")
+  behaviours["12,5"], elev["12,5"] = MB.id("BRIDGE_OVER_OCEAN"), 1
+  check(A.landable(12, 5) == false, "1.3.4: a bridge's underside (elevation 1) is for surfers")
+  elev["12,5"] = 4
+  check(A.landable(12, 5) == true, "1.3.4: the same bridge tile at deck height is landable")
+  behaviours["12,5"] = nil
+  Collision._mapDef, Player.surfing = keepDef, keepSurf
+  Collision.behavior, Collision.isWalkable, Collision.isWater = keepBeh, keepWalk, keepWater
+end
+
+
+-- ---- 1.3.4: mounted in tall grass, your grass cover isn't drawn ----------------------------
+do
+  local Effects = require("src.core.game3.field_effects")
+  check(Effects.freeRoamRideGrassHook == true, "the grass cover is hooked")
+end
+
 H.report("flight_gen3")

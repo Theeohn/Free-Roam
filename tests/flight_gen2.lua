@@ -950,4 +950,70 @@ do
   FM.partyMoveUser = real
 end
 
+-- ---- 1.3.4: Johto's bridges, ledge hops, the cast -------------------------------------------
+do
+  local A = V.flightArm
+  local keepMap, keepNpcs = w.map, w.npcs
+  w.map, w.npcs = newMap("ROUTE_29"), {}
+  local warpHere = nil
+  w.map.warpAt = function(_, cx, cy) return (warpHere == cx .. "," .. cy) and {} or nil end
+  tileCodes["5,5"] = 0x72
+  check(A.landable(5, 5) == true, "1.3.4: Route 32's bridge (COLL_LADDER, no warp) is landable")
+  warpHere = "5,5"
+  check(A.landable(5, 5) == false, "1.3.4: a real ladder is not")
+  warpHere = nil
+  tileCodes["5,5"] = 0x71
+  check(A.landable(5, 5) == false, "1.3.4: a door that walks you down is not")
+  tileCodes["5,5"] = nil
+  local kj, ky, kf = p.jumping, p.spriteYOffset, p.fishing
+  p.jumping, p.spriteYOffset = true, -12
+  check(F.hop() == -12, "1.3.4: a ledge hop lifts the mount with the rider")
+  p.jumping, p.spriteYOffset = nil, 1
+  check(F.hop() == 0, "1.3.4: the fishing bite's bob is no hop")
+  p.fishing, p.facing = true, "left"
+  local c = A.cast()
+  check(c and c.facing == "left" and c.cx == p.cellX - 1 and c.cy == p.cellY, "1.3.4: the cast is at the cell faced")
+  p.jumping, p.spriteYOffset, p.fishing = kj, ky, kf
+  check(A.cast() == nil or p.fishing, "1.3.4: no cast while not fishing")
+  w.map, w.npcs = keepMap, keepNpcs
+end
+
+
+-- ---- 1.3.4: mounted in tall grass, the grass isn't laid over you --------------------------
+do
+  local writes, store = {}, { inGrass = true }
+  local me = setmetatable({}, { __index = store, __newindex = function(_, k, v)
+    if k == "inGrass" then writes[#writes + 1] = v end
+    store[k] = v end })
+  local world = setmetatable({ player = me }, { __index = World })
+  world:drawPersonEntry({ entity = me })
+  check(#writes == 0, "on foot, tall grass covers your feet")
+  local keep = { F.groundRide.on, F.groundRide.art, F.state.phase }
+  F.groundRide.on, F.groundRide.art, F.state.phase = true, {}, "idle"
+  world:drawPersonEntry({ entity = me })
+  check(writes[1] == false and store.inGrass == true, "mounted, it doesn't; the game still has you in grass")
+  F.groundRide.on, F.groundRide.art, F.state.phase = keep[1], keep[2], keep[3]
+end
+
+-- ---- 1.3.4: a mount with nothing to draw is stood in for ----------------------------------
+do
+  local G, had = love.graphics, {}
+  for _, k in ipairs({ "draw", "push", "pop", "setColorMask", "getColorMask" }) do had[k] = G[k] end
+  G.draw, G.push, G.pop = function() end, function() end, function() end
+  G.setColorMask, G.getColorMask = function() end, function() return true, true, true, true end
+  local ready = false
+  local own = { index = 1, draw = function() if ready then love.graphics.draw() end end }
+  local icon = { index = 2, draw = function() love.graphics.draw() end }
+  local resolve = F.Mount.resolve
+  F.Mount.resolve = function(_, _, _, skip) if skip == 1 then return icon, 2 end end
+  local holder = { art = own, geo = {} }
+  F.standIn(holder, {}, "fly", 0, 0, 0, 0, "down", 0)
+  check(holder.art == icon and holder.want == own, "nothing to draw yet: the next source carries you")
+  ready = true
+  F.standIn(holder, {}, "fly", 0, 0, 0, 0, "down", 1)
+  check(holder.art == own and holder.want == nil, "and hands over once the mount's own art is there")
+  F.Mount.resolve = resolve
+  for k, v in pairs(had) do G[k] = v end
+end
+
 H.report("flight_gen2")

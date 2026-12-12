@@ -702,7 +702,29 @@ do
   check(F.surfRiding() and F.state.surf.mon == lapras, "surfing: the ride is the game's own surfer (LAPRAS)",
     F.state.surf.mon and F.state.surf.mon.species)
   check(F.state.surf.art ~= nil, "its art resolved (the same sources as a flight)")
-  check(not F.followersAway(), "surfing on another than the follower (the lead): the follower stays")
+  -- (1.3.4) on the water a follower comes along only if it knows SURF or
+  -- can be taught it, and isn't the one under you
+  check(F.followersAway(), "surfing: a follower that can't learn SURF is put away")
+  game.save.party = { seel, lapras, mon }     -- LAPRAS picked for the ride
+  p.surfing = false
+  frame()
+  Game.save.party = { seel, lapras, mon }
+  F.submenu(game, { { label = "SURF", action = "surf", move = "SURF" } }, lapras, {})
+  p.surfing = true
+  frame()
+  if F.state.surf.mon == lapras then
+    check(not F.followersAway(), "surfing on LAPRAS, SEEL leading: SEEL knows SURF and follows")
+  end
+  local pidgeyDef = game.data.pokemon and game.data.pokemon[mon.species]
+  if pidgeyDef then
+    local keep = pidgeyDef.tmhm
+    pidgeyDef.tmhm = { "SURF" }
+    check(F.canSurfMon(mon), "a species that can be taught SURF counts")
+    pidgeyDef.tmhm = { "FLY" }
+    check(not F.canSurfMon(mon), "one that can't be doesn't")
+    pidgeyDef.tmhm = keep
+  end
+  check(F.canSurfMon(seel) and not F.canSurfMon({ species = "SEEL", egg = true }), "knowing SURF counts, an egg never")
   -- surfing on the follower's own Pokemon (the lead, no follower mod): it is
   -- under the player, so it doesn't follow too
   game.save.party = { lapras, seel }
@@ -710,7 +732,7 @@ do
   frame()
   p.surfing = true
   frame()
-  check(F.surfRiding() and F.state.surf.mon == lapras and F.state.surf.hidFollower == true and F.followersAway(),
+  check(F.surfRiding() and F.state.surf.mon == lapras and F.followersAway(),
     "surfing on the follower's own Pokemon: the follower out of sight")
   do
     local NPC = require("src.world.NPC")
@@ -721,7 +743,7 @@ do
     check(n == 0, "the follower isn't drawn while it is the one surfed on")
     p.surfing = false
     frame()
-    check(not F.followersAway() and F.state.surf.hidFollower ~= true, "ashore: the follower is back")
+    check(not F.followersAway(), "ashore: the follower is back")
   end
   game.save.party = { mon, lapras, seel }
   p.surfing = true
