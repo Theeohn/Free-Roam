@@ -108,8 +108,19 @@ function F.aloft() return S.phase ~= "idle" or S.perch ~= nil end
 -- or under you on the ground ride. (1.3.2: on a roof, a rock or a clifftop
 -- it's back out with you, as after any landing; 1.3.1 kept it in its ball
 -- until you came down.)
+-- (1.3.4) on or under the water, whatever draws the surfing (the ride, the
+-- game's own sprite, a player-sprite mod). A follower comes with you there
+-- only if it knows SURF or can be taught it, and it isn't the Pokemon you
+-- are surfing on (surfFrame decides: S.waterAway)
+function F.swimming()
+  local A = V.flightArm
+  if not (A and A.surfing) or V.option("enabled", true) == false then return false end
+  local ok, yes = pcall(A.surfing)
+  return ok and yes == true
+end
+function F.waterHides() return F.swimming() and S.waterAway ~= false end
 function F.followersAway()
-  return S.phase ~= "idle" or (S.surf ~= nil and S.surf.hidFollower == true) or RD.on
+  return S.phase ~= "idle" or RD.on or F.waterHides()
 end
 function F.visible() return S.phase ~= "idle" or S.surf.on or (RD.on and RD.art ~= nil) end
 -- the player sits on a Pokemon's back on the ground (the surf ride or the
@@ -950,6 +961,81 @@ local function drawMount(G, art, px, py, camX, camY, fx, fy, A, s, facing)
   G.setColor(r, g, b, a)
 end
 
+-- (1.3.4) A mount with nothing to draw must never cost the rider: the seat
+-- cuts the player's sprite where the mount's back covers it, so a mount that
+-- draws nothing (Wilds of Hoenn's PMD style for a species whose sheets were
+-- never built from the player's ROM, or a sheet still loading) left half a
+-- trainer. Each new art is drawn once unseen; while it has nothing to show,
+-- the next source (another follower mod, else the party icon) carries you.
+local mountDraws, mountPrevDraw = 0, nil
+local function countDraw(...)
+  mountDraws = mountDraws + 1
+  return mountPrevDraw(...)
+end
+
+-- does `art` put anything on screen? (nothing is painted: the colour mask is off)
+function F.artShows(art, px, py, camX, camY, facing, clock)
+  if art.shown then return true end
+  local G = love and love.graphics
+  if not (G and G.draw and G.setColorMask and G.getColorMask and G.push and G.pop) then return true end
+  if art.tick then pcall(art.tick, art, clock or 0) end
+  local r, g, b, a = G.getColorMask()
+  G.setColorMask(false, false, false, false)
+  G.push()
+  mountDraws, mountPrevDraw = 0, G.draw
+  G.draw = countDraw
+  local ok = pcall(art.draw, art, px, py, camX, camY, facing)
+  G.draw = mountPrevDraw
+  G.pop()
+  G.setColorMask(r, g, b, a)
+  if ok and mountDraws > 0 then art.shown = true end
+  return art.shown == true
+end
+
+-- `holder` is a ride's state ({ art, geo }). Its own art, else whoever stands
+-- in for it until it can be drawn
+function F.standIn(holder, mon, mode, px, py, camX, camY, facing, clock)
+  local want = holder.want
+  if want and holder.art ~= holder.standing then
+    want, holder.want, holder.standing = nil, nil, nil  -- (resolved afresh)
+  end
+  local first = want or holder.art
+  if not first then return end
+  if F.artShows(first, px, py, camX, camY, facing, clock) then
+    if want then
+      holder.art, holder.geo, holder.want, holder.standing = first, {}, nil, nil
+    end
+    return
+  end
+  if want then return end
+  local index = first.index
+  while index do
+    local art, i = Mount.resolve(V.generation or 1, S.game, mon, index)
+    if not art then break end
+    if art.mode and mode then V.try("flight.stand_in_mode", art.mode, art, mode) end
+    if F.artShows(art, px, py, camX, camY, facing, clock) then
+      holder.art, holder.geo, holder.want, holder.standing = art, {}, first, art
+      return
+    end
+    index = i
+  end
+end
+
+-- (1.3.4) how far the game is drawing the player above (negative) their tile
+-- right now: a ledge hop's arc. Gen 3 moves the drawn position itself, so
+-- its arm has nothing to say
+function F.hop()
+  local A = arm()
+  if not (A and A.hop) then return 0 end
+  local ok, v = pcall(A.hop)
+  return ok and floor(tonumber(v) or 0) or 0
+end
+
+local function castLine(c, rx, ry, wx, wy)
+  local ok, err = pcall(F.drawCast, c, rx, ry, wx, wy)
+  if not ok then V.warnOnce("flight.cast_line", err) end
+end
+
 -- The ride, drawn where the player is drawn. `px, py` is the player's ground
 -- tile (its whole-pixel top-left, world px); `camX, camY` what the sprite
 -- draw subtracts to reach the current coordinates; `drawRider(dx, dy)` draws
@@ -958,7 +1044,30 @@ end
 function F.drawRide(px, py, camX, camY, drawRider)
   local G = love and love.graphics
   -- (1.3.2) the rider's own art, seen as it's drawn (F.watchRider)
-  if G and (S.phase ~= "idle" or SR.on or (RD.on and RD.art)) then
+  -- (1.3.4) a cast isn't the seated pose: the seat keeps its standing shape
+  local Ac = arm()
+  local c = nil
+  if Ac and Ac.cast then
+    local okC, v = pcall(Ac.cast)
+    c = okC and v or nil
+  end
+  if G then
+    local holder = (S.phase ~= "idle" and S) or (SR.on and SR) or (RD.on and RD) or nil
+    if holder and holder.art then
+      local facing = S.facing or "down"
+      if holder ~= S then
+        local A0 = arm()
+        if A0 and A0.facing then
+          local okF, f = pcall(A0.facing)
+          if okF and f then facing = f end
+        end
+      end
+      local mode = (holder == S and "fly") or (holder == SR and "surf") or nil
+      F.standIn(holder, holder.mon, mode, px, py, camX, camY, facing, holder.clock)
+      if holder == S and S.art then S.artIndex = S.art.index end
+    end
+  end
+  if G and not c and (S.phase ~= "idle" or SR.on or (RD.on and RD.art)) then
     local facing = S.facing or "down"
     if S.phase == "idle" then
       local A0 = arm()
@@ -967,7 +1076,7 @@ function F.drawRide(px, py, camX, camY, drawRider)
         if okF and f then facing = f end
       end
     end
-    drawRider = F.watchRider(drawRider, facing, floor(px - camX) + CELL / 2, floor(py - camY) + CELL)
+    drawRider = F.watchRider(drawRider, facing, floor(px - camX) + CELL / 2, floor(py - camY) + CELL + F.hop())
   end
   if G and S.phase == "idle" and SR.on then return F.drawSurfRide(px, py, camX, camY, drawRider) end
   if G and S.phase == "idle" and RD.on and RD.art then return F.drawGroundRide(px, py, camX, camY, drawRider) end
@@ -1008,16 +1117,10 @@ function F.drawRide(px, py, camX, camY, drawRider)
     h, seatX, seatY = geo.h, geo.seatX, geo.seatY
   end
   drawShadow(lx, ly, min(28, max(10, h * 0.8)) * max(0.5, s))
-  if art then
-    -- the mount on its tile A px up, grown about its feet
-    G.push()
-    local ok, err = pcall(drawMount, G, art, px, py, camX, camY, lx + CELL / 2, ly + CELL - A, A, s, facing)
-    G.pop()
-    if not ok then artFailed(err) end
-  end
   -- the rider: seated on its back, its lowest rows sunk into it
   local shiftX, seatH = Mount.seatOf(h, seatX, seatY, s)
-  local sink = floor(Mount.SINK * s + 0.5)
+  -- (nothing under you to sink into: the whole of you shows)
+  local sink = art and floor(Mount.SINK * s + 0.5) or 0
   -- A whole, plus a whole seat offset: every pixel the mount moves, the
   -- rider moves too -- and with the body inside the art when its second
   -- wing frame sits lower (F.riderShift)
@@ -1025,8 +1128,29 @@ function F.drawRide(px, py, camX, camY, drawRider)
   local clipY = ly + CELL - lift - sink
   local Rs = F.riderShape(facing)
   local pad = Rs and floor(Rs.pad * s + 0.5) or 0
-  if sink <= 0 then return drawRider(shiftX, pad - lift) end
-  return withClip(clipY, drawRider, shiftX, pad - lift)
+  -- (1.3.4) casting from the air: the line runs from the rider down to the
+  -- water cell the game fishes, behind the mount when you face away
+  local wx, wy = nil, nil
+  if c and c.cx then
+    wx, wy = lx + c.cx * CELL + CELL / 2 - floor(px), ly + c.cy * CELL + CELL / 2 - floor(py)
+  end
+  local away = wx ~= nil and c.facing == "up"
+  if away then castLine(c, lx + shiftX, ly + pad - lift, wx, wy) end
+  if art then
+    -- the mount on its tile A px up, grown about its feet
+    G.push()
+    local ok, err = pcall(drawMount, G, art, px, py, camX, camY, lx + CELL / 2, ly + CELL - A, A, s, facing)
+    G.pop()
+    if not ok then artFailed(err) end
+  end
+  local ra, rb
+  if sink <= 0 then
+    ra, rb = drawRider(shiftX, pad - lift)
+  else
+    ra, rb = withClip(clipY, drawRider, shiftX, pad - lift)
+  end
+  if wx and not away then castLine(c, lx + shiftX, ly + pad - lift, wx, wy) end
+  return ra, rb
 end
 
 -- ------- the surf ride --------------------------------------------------------------
@@ -1147,6 +1271,10 @@ local function leadMon(A)
   if not A.party then return nil end
   local ok, party = pcall(A.party)
   if not ok or type(party) ~= "table" then return nil end
+  -- (1.3.4) Untamed Tohjo's chosen follower, where one was picked
+  for _, m in ipairs(party) do
+    if type(m) == "table" and m._owmFollow and (tonumber(m.hp) or 1) > 0 then return m end
+  end
   for _, m in ipairs(party) do
     if not isEgg(m) and (tonumber(m.hp) or 1) > 0 then return m end
   end
@@ -1212,9 +1340,7 @@ function pickSurfMonRaw(A)
 end
 
 function dropSurf()
-  local hid = SR.hidFollower
-  SR.on, SR.mon, SR.art, SR.geo, SR.failed, SR.noMon, SR.hidFollower = false, nil, nil, nil, false, false, false
-  if hid then F.surfFollowerBack() end
+  SR.on, SR.mon, SR.art, SR.geo, SR.failed, SR.noMon = false, nil, nil, nil, false, false
 end
 F.dropSurf = dropSurf
 
@@ -1274,7 +1400,80 @@ local function warmSurf(A)
 end
 function F._surfWarm() return surfWarm end
 
+-- HM03: the Gen 3 games' 0-based machine index for it
+local SURF_MACHINE = 52
+
+-- knows SURF, or its species can be taught it
+function F.canSurfMon(m)
+  if type(m) ~= "table" or isEgg(m) then return false end
+  if knowsSurf(m) then return true end
+  local species = m.species or m.speciesId
+  if species == nil then return false end
+  if (V.generation or 1) == 3 then
+    local P = package.loaded["src.core.game3.pokemon"]
+    if not (P and type(P.canLearnTmIndex) == "function") then return false end
+    local ok, yes = pcall(P.canLearnTmIndex, species, SURF_MACHINE)
+    return ok and yes == true
+  end
+  local A = arm()
+  local ok, game = pcall(function() return A and A.game and A.game() end)
+  game = ok and game or S.game
+  local data = game and game.data
+  local def = data and data.pokemon and data.pokemon[species]
+  for _, move in ipairs(def and def.tmhm or {}) do
+    if move == "SURF" then return true end
+  end
+  return false
+end
+
+-- who is carrying the player on the water: the surf ride's Pokemon, else the
+-- one the game surfs with (its own sprite, a sprite mod's, or diving)
+local carrier = nil
+local function waterAway(A)
+  if SR.mon ~= nil then
+    carrier = SR.mon
+  elseif carrier == nil then
+    local m = menuMon
+    if m ~= nil and frameNo - menuAt <= F.SURF_MENU_FRAMES and knowsSurf(m) then
+      carrier = m
+    elseif A.surfMon then
+      local ok, got = pcall(A.surfMon)
+      carrier = ok and type(got) == "table" and got or nil
+    end
+  end
+  local f = followerMon(A)
+  return not F.canSurfMon(f) or sameMon(f, carrier)
+end
+
+local hidOnWater = false
+-- followers on the water: away unless they can swim along; back beside you
+-- once they may be out again (a flight or a ground ride brings its own back)
+local function waterFollowers(A)
+  local away = false
+  if F.swimming() then
+    S.waterAway = waterAway(A)
+    away = S.waterAway
+  else
+    S.waterAway, carrier = nil, nil
+  end
+  if away then
+    F.keepHidden()
+  elseif hidOnWater and S.phase == "idle" and not RD.on then
+    F.surfFollowerBack()
+  end
+  hidOnWater = away
+end
+
+local surfRide
 local function surfFrame()
+  surfRide()
+  local A = arm()
+  if A then V.try("flight.water_followers", waterFollowers, A) end
+  local okF, Follow = pcall(V.require, "follow")
+  if okF and type(Follow) == "table" and Follow.keepReach then V.try("follow.reach", Follow.keepReach) end
+end
+
+function surfRide()
   frameNo = frameNo + 1
   local A = arm()
   if S.phase ~= "idle" and S.target and S.target.surf then V.try("flight.surf_warm", warmSurf, A) end
@@ -1313,17 +1512,6 @@ local function surfFrame()
     SR.geo = {}
   end
   SR.on = SR.art ~= nil
-  -- the follower IS the Pokemon carrying the player: out of sight until the
-  -- surf ends (a different Pokemon keeps following, as its mod has it)
-  local hide = SR.on and sameMon(SR.mon, followerMon(A))
-  if hide and not SR.hidFollower then
-    SR.hidFollower = true
-    V.try("flight.followers_hide", F.hideFollowers)
-  elseif not hide and SR.hidFollower then
-    SR.hidFollower = false
-    F.surfFollowerBack()
-  end
-  if SR.hidFollower then F.keepHidden() end
   if SR.on then
     SR.clock = SR.clock + 1
     local ok, err = pcall(SR.art.tick, SR.art, SR.clock)
@@ -1743,6 +1931,182 @@ local function capturedRows(best, tile, dx, dy)
     end
   end
   return rows, y0, y1
+end
+
+-- ------- casting a line -------------------------------------------------------
+--
+-- (1.3.4) A player-sprite mod's cast art can be bigger than the game's 16 px
+-- (Emerald Lens: the Gen 3 frames), with the trainer set back inside the
+-- frame to make room for the rod. Gen 3 shifts such frames back itself; Gold
+-- and Red don't, so the trainer jumps back as the line is cast. The arm hands
+-- every draw of a fishing player here: the standing draw and the cast draw
+-- are measured against each other (nothing is shown), and F.shift is the
+-- nudge that puts the body back where it stood.
+
+F.shift = { x = 0, y = 0 }
+local cast = { me = nil, key = nil, big = false, img = nil, qx = 0, qy = 0, qw = 0, qh = 0, quad = nil }
+
+-- the biggest image `draw` would put up, with nothing really drawn
+local function probe(draw)
+  local G = love.graphics
+  local real = G.draw
+  capPrevDraw = function() end
+  capture.on, capture.best, capture.area = true, nil, 0
+  G.draw = capDraw
+  local ok = pcall(draw)
+  G.draw = real
+  capture.on = false
+  local best = capture.best
+  capture.best = nil
+  return ok and best or nil
+end
+
+-- the middle of a draw's solid body (rods and lines, a px or two thick, are
+-- left out), in game px
+local function bodyMiddle(best)
+  local s = abs(best.ux)          -- (one sheet pixel on screen)
+  if s == 0 then return nil end
+  local rows = capturedRows(best, { x = 0, y = 0, sx = s, sy = s }, 0, 0)
+  if not rows then return nil end
+  local xs, ys = {}, {}
+  for y, row in pairs(rows) do
+    local up, down = rows[y - 1], rows[y + 1]
+    if up and down then
+      for x in pairs(row) do
+        if row[x - 1] and row[x + 1] and up[x - 1] and up[x] and up[x + 1]
+           and down[x - 1] and down[x] and down[x + 1] then
+          xs[#xs + 1], ys[#ys + 1] = x, y
+        end
+      end
+    end
+  end
+  if #xs == 0 then return nil end
+  table.sort(xs)
+  table.sort(ys)
+  local i = floor((#xs + 1) / 2)
+  return xs[i], ys[i]
+end
+
+local function measureCast(me, inner)
+  local G = love.graphics
+  if not (G.newCanvas and G.newQuad and G.transformPoint) then return end
+  local was = me.fishing
+  me.fishing = nil
+  local stand = probe(inner)
+  me.fishing = was
+  local thrown = probe(inner)
+  if not (stand and thrown) then return end
+  -- the game's own cast (and any 16 px art) is left exactly as it is
+  if thrown.qw <= CELL and thrown.qh <= CELL - 8 then return end
+  -- the game draws the frame without its bottom 8 px row (that row is the
+  -- Game Boy's rod hands); bigger art needs the whole frame
+  -- (a top part of a frame: it starts on a frame line of a sheet of frames
+  -- 8 px taller. Cast frames can be wider than the walking ones)
+  local qh = thrown.qh
+  local ih = select(2, thrown.img:getDimensions())
+  local half = thrown.qy % (qh + 8) == 0 and ih % (qh + 8) == 0
+  if half then thrown.qh = qh + 8 end
+  if thrown.qh <= CELL then return end
+  local sx, sy = bodyMiddle(stand)
+  local tx, ty = bodyMiddle(thrown)
+  if not (sx and tx) then return end
+  local dx, dy = sx - tx, sy - ty
+  if abs(dx) < 3 then dx = 0 end
+  if abs(dy) < 3 then dy = 0 end
+  F.shift.x, F.shift.y = max(-12, min(12, dx)), max(-12, min(12, dy))
+  cast.big = true
+  if half then
+    cast.img, cast.qx, cast.qy, cast.qw, cast.qh = thrown.img, thrown.qx, thrown.qy, thrown.qw, qh
+    local iw, ih = thrown.img:getDimensions()
+    cast.quad = G.newQuad(thrown.qx, thrown.qy, thrown.qw, qh + 8, iw, ih)
+  end
+end
+
+-- `inner` draws the player as the game (and any sprite mod) would, `draw` as
+-- the arm does (the ride and all); the arm adds F.shift to the player's spot
+function F.castDraw(me, inner, draw)
+  local G = love and love.graphics
+  if not (G and G.draw and me.fishing) or V.option("enabled", true) == false then
+    cast.me, cast.big, cast.img, F.shift.x, F.shift.y = nil, false, nil, 0, 0
+    return draw()
+  end
+  local key = tostring(me.facing) .. ":" .. tostring(me.fishingState or "")
+  if cast.me ~= me or cast.key ~= key then
+    cast.me, cast.key, cast.big, cast.img, F.shift.x, F.shift.y = me, key, false, nil, 0, 0
+    local ok, err = pcall(measureCast, me, inner)
+    if not ok then V.warnOnce("flight.cast_measure", err) end
+  end
+  if not cast.img then return draw() end
+  local real = G.draw
+  local function whole(img, a, ...)
+    if img == cast.img and type(a) ~= "number" and a and a.getViewport then
+      local x, y, w, h = a:getViewport()
+      if x == cast.qx and y == cast.qy and w == cast.qw and h == cast.qh then a = cast.quad end
+    end
+    return real(img, a, ...)
+  end
+  G.draw = whole
+  local ok, a, b = pcall(draw)
+  G.draw = real
+  if not ok then error(a, 0) end
+  return a, b
+end
+
+-- the cast from the air: thrown from where you sit, the lure landing on the
+-- water the game is really fishing, under you
+local CAST_DIR = { down = { 0, 1 }, up = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } }
+local ROD_HAND = { down = { 8, 8 }, up = { 6, 0 }, left = { 2, 6 }, right = { 14, 6 } }
+local ROD_TIP = { down = { 11, 15 }, up = { 0, -12 }, left = { -7, 2 }, right = { 23, 2 } }
+local ART_TIP = { down = { 8, 12 }, up = { 8, -18 }, left = { -14, 1 }, right = { 30, 1 } }
+F.CAST_FRAMES = 16
+
+-- a 1 px line, pixel by pixel (no line width or smoothing to inherit)
+local function pixels(G, x0, y0, x1, y1)
+  local n = max(abs(x1 - x0), abs(y1 - y0), 1)
+  for i = 0, n do
+    G.rectangle("fill", floor(x0 + (x1 - x0) * i / n + 0.5), floor(y0 + (y1 - y0) * i / n + 0.5), 1, 1)
+  end
+end
+
+-- `c`: the arm's cast (A.cast); rx, ry: the rider's tile as drawn; wx, wy:
+-- the middle of the water cell fished
+function F.drawCast(c, rx, ry, wx, wy)
+  local G = love and love.graphics
+  local facing = CAST_DIR[c.facing] and c.facing or "down"
+  if not (G and G.rectangle) then return end
+  local big = cast.big or c.art == true
+  local tip = (big and ART_TIP or ROD_TIP)[facing]
+  local x0, y0 = rx + tip[1], ry + tip[2]
+  local r, g, b, a = G.getColor()
+  -- the rod, where the mount hides the game's own or the arm took it off
+  if not big and (c.rod or facing ~= "up") then
+    local hand = ROD_HAND[facing]
+    G.setColor(0.36, 0.22, 0.10, 1)
+    pixels(G, rx + hand[1], ry + hand[2], x0, y0)
+  end
+  local k = min(1, (S.castFrames or F.CAST_FRAMES) / F.CAST_FRAMES)
+  local mx, my = (x0 + wx) / 2, min(y0, wy) - 12
+  local px, py = x0, y0
+  G.setColor(0.12, 0.12, 0.16, 0.85)
+  for i = 1, 12 do
+    local t = k * i / 12
+    local u = 1 - t
+    local x = floor(u * u * x0 + 2 * u * t * mx + t * t * wx + 0.5)
+    local y = floor(u * u * y0 + 2 * u * t * my + t * t * wy + 0.5)
+    pixels(G, px, py, x, y)
+    px, py = x, y
+  end
+  local dip = (k >= 1 and c.bite) and 1 or 0
+  if k >= 1 then
+    G.setColor(1, 1, 1, 0.55)
+    G.rectangle("fill", px - 4, py + 2 + dip, 3, 1)
+    G.rectangle("fill", px + 2, py + 2 + dip, 3, 1)
+  end
+  G.setColor(0.90, 0.16, 0.12, 1)
+  G.rectangle("fill", px - 1, py - 1 + dip, 3, 2)
+  G.setColor(1, 1, 1, 1)
+  G.rectangle("fill", px - 1, py + 1 + dip, 3, 1)
+  G.setColor(r, g, b, a)
 end
 
 -- captured shapes, by heading, for the art last seen (its key)
@@ -2420,25 +2784,29 @@ function F.drawGroundRide(px, py, camX, camY, drawRider)
       lift = lift - m.dy      -- (even below its tile: it moves with the body)
     end
   end
-  local clipY = ly + CELL - lift - Mount.SINK
-  -- coming toward you the rider goes first, behind it; else after, on it
-  local ra, rb
+  -- (1.3.4) hopping a ledge: the mount arcs with the rider (whose own draw
+  -- already does); the hop's shadow stays on the ground
+  local hop = F.hop()
+  -- (1.3.4) on the ground you are drawn whole and in front of your mount,
+  -- whichever way you face, as in the air: trimmed at the seat line, or
+  -- tucked behind the mount's head, the trainer read as cut in half
   -- (art with empty rows under its feet is lowered by them: its own lower
   -- edge sits on the seat)
   local Rs = F.riderShape(facing)
   local pad = Rs and Rs.pad or 0
-  if seat.behind then ra, rb = withClip(clipY, drawRider, seatDx, pad - lift) end
+  -- (your feet rest where the seat's trim line was, so the mount shows
+  -- beneath you as much as it did)
+  local up = lift + Mount.SINK
   G.push()
-  local okM, errM = pcall(drawMount, G, art, px, py, camX, camY, lx + CELL / 2, ly + CELL - bob, bob, 1, facing)
+  local okM, errM = pcall(drawMount, G, art, px, py + hop, camX, camY, lx + CELL / 2, ly + CELL - bob + hop, bob, 1,
+    facing)
   G.pop()
   if not okM then
     V.warnOnce("flight.ground_ride_draw", errM)
     RD.art = nil
-    if seat.behind then return ra, rb end
     return drawRider(0, 0)
   end
-  if seat.behind then return ra, rb end
-  return withClip(clipY, drawRider, seatDx, pad - lift)
+  return drawRider(seatDx, pad - up)
 end
 
 -- ------- followers: out of sight while airborne --------------------------------
@@ -2447,14 +2815,38 @@ local hiddenNpcs = setmetatable({}, { __mode = "k" })
 
 -- an npc's draw, skipped while airborne (wrapped once per instance)
 function F.hideNpc(npc)
-  if type(npc) ~= "table" or rawget(npc, "_frFlightHide") then return end
+  if type(npc) ~= "table" then return end
   local base = npc.draw
-  if type(base) ~= "function" then return end
-  rawset(npc, "draw", function(self, ...)
+  -- (1.3.4: wrapped again if a follower mod has since put its own draw on it)
+  if type(base) ~= "function" or base == rawget(npc, "_frFlightHide") then return end
+  local function hidden(self, ...)
     if F.followersAway() and hiddenNpcs[self] then return end
     return base(self, ...)
-  end)
-  rawset(npc, "_frFlightHide", true)
+  end
+  rawset(npc, "draw", hidden)
+  rawset(npc, "_frFlightHide", hidden)
+end
+
+-- is `npc` a follower the water has put away? (not to be talked to)
+function F.swimHidden(npc)
+  if type(npc) ~= "table" or not F.waterHides() then return false end
+  if hiddenNpcs[npc] then return true end
+  local ok, Follow = pcall(V.require, "follow")
+  return ok and type(Follow) == "table" and Follow.isFollowerNpc ~= nil and Follow.isFollowerNpc(npc) == true
+end
+
+-- wraps `owner[key]` (a lookup of who stands on a cell) to pass them over
+function F.unTalkable(owner, key)
+  if type(owner) ~= "table" or type(owner[key]) ~= "function" then return end
+  owner._frUnTalkable = owner._frUnTalkable or {}
+  if owner._frUnTalkable[key] then return end
+  owner._frUnTalkable[key] = true
+  local inner = owner[key]
+  owner[key] = function(...)
+    local npc = inner(...)
+    if npc ~= nil and F.swimHidden(npc) then return nil end
+    return npc
+  end
 end
 
 function F.hideFollowers()
@@ -2880,6 +3272,11 @@ local function perchFrame()
 end
 
 function F.frame(input)
+  -- (1.3.4) how far into the throw a cast from the air is
+  local A1 = arm()
+  local okC, casting = false, nil
+  if A1 and A1.cast and S.phase ~= "idle" then okC, casting = pcall(A1.cast) end
+  S.castFrames = (okC and casting) and (S.castFrames or 0) + 1 or nil
   V.try("flight.surf", surfFrame)
   if V.ach and V.ach.frame then V.try("ach.frame", V.ach.frame, input) end
   if V.ride and V.ride.frame then V.try("ride.frame", V.ride.frame, input) end

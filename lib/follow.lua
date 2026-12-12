@@ -82,6 +82,8 @@ end
 
 -- ------- the record ---------------------------------------------------------
 
+local records = setmetatable({}, { __mode = "k" })
+
 function M.newRecord(kind, gap)
   local rec = {
     kind = kind, trail = T.new(), npc = nil, map = nil, active = false,
@@ -91,6 +93,7 @@ function M.newRecord(kind, gap)
     dArgs = { n = 0 }, drawing = false,
   }
   rec.trail.gap = gap
+  records[rec] = true
   return rec
 end
 
@@ -685,6 +688,84 @@ function M.blocker(list, cx, cy, p, world, moving)
   return nil
 end
 
+-- ------- talking to it (1.3.4) ----------------------------------------------
+--
+-- Standing further back, the follower is not always on the cell next to you.
+-- The talk button reaches it: facing it, up to REACH px ahead and SIDE px to
+-- either side, it is counted as standing on the cell you face, for that press
+-- only. Every game and follower mod asks who is on that cell, so their own
+-- talk and menus answer as usual.
+
+M.REACH = 36
+M.SIDE = 12
+local AHEAD = { down = { 0, 1 }, up = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } }
+
+-- the follower a press reaches from centre (px, pz), or nil. (fx, fy): the
+-- cell faced
+function M.reach(px, pz, facing, fx, fy)
+  local d = AHEAD[facing]
+  if not d then return nil end
+  local best, bestAlong = nil, nil
+  for rec in pairs(records) do
+    local n, t = rec.npc, rec.trail
+    if rec.active and type(n) == "table" and not n.hidden then
+      if n.cellX == fx and n.cellY == fy then return nil end      -- already there
+      local vx, vz = t.fx - px, t.fz - pz
+      local along = vx * d[1] + vz * d[2]
+      local side = abs(vx * d[2] - vz * d[1])
+      if along >= 4 and along <= M.REACH and side <= M.SIDE and (not bestAlong or along < bestAlong) then
+        best, bestAlong = n, along
+      end
+    end
+  end
+  return best
+end
+
+local reaching = false
+local seams = {}
+
+local function reachWrap(seam)
+  local inner = seam.owner[seam.key]
+  local args = { n = 0 }
+  local function wrapped(...)
+    if reaching or not M.free() or (V.followersAway and V.followersAway()) then return inner(...) end
+    local ok, px, pz, facing, fx, fy, open = pcall(seam.look, ...)
+    local npc = ok and px and open and M.reach(px, pz, facing, fx, fy) or nil
+    if not npc then return inner(...) end
+    local kx, ky = npc.cellX, npc.cellY
+    npc.cellX, npc.cellY, reaching = fx, fy, true
+    C.packInto(args, pcall(inner, ...))
+    npc.cellX, npc.cellY, reaching = kx, ky, false
+    if not args[1] then error(args[2], 0) end
+    return unpack(args, 2, args.n)
+  end
+  seam.top = wrapped
+  seam.owner[seam.key] = wrapped
+end
+
+-- the game's talk function at `owner[key]`; `look(...)` says, from its own
+-- arguments, where the player is: centre x, z, facing, the cell faced, and
+-- whether that cell is open ground (a sign or a counter keeps its own press)
+function M.addReach(owner, key, look)
+  if type(owner) ~= "table" or type(owner[key]) ~= "function" then return end
+  for _, s in ipairs(seams) do if s.owner == owner and s.key == key then return end end
+  local seam = { owner = owner, key = key, look = look, times = 1 }
+  seams[#seams + 1] = seam
+  reachWrap(seam)
+end
+
+-- a follower mod that wrapped the talk after us looks at the cell first:
+-- wrap over it again
+function M.keepReach()
+  for i = 1, #seams do
+    local s = seams[i]
+    if s.owner[s.key] ~= s.top and type(s.owner[s.key]) == "function" and s.times < 4 then
+      s.times = s.times + 1
+      reachWrap(s)
+    end
+  end
+end
+
 function M.findUntamed(npcs)
   if type(npcs) ~= "table" then return nil end
   for i = 1, #npcs do
@@ -760,7 +841,7 @@ function M.npcDriver(o)
     if un then un.passable = true end
     -- with the engine's follower out too (Yellow's Pikachu), Untamed's
     -- walks a cell further back, behind it, instead of on top of it
-    recU.trail.gap = (rec.active and npc) and 32 or nil
+    recU.trail.gap = (rec.active and npc) and T.GAP * 2 or nil
     local okU = un ~= nil and V.try("follow.owned_untamed", o.ownedUntamed, world, un) == true
     V.try("follow.untamed", drive, recU, un, world, okU)
     return unpack(packOut, 1, packOut.n)

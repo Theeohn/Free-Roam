@@ -54,6 +54,8 @@ local unpackResults = (table and table.unpack) or unpack
 local WALK_FRAMES = 16
 local PAUSE_FRAMES = 24     -- free motion rests while the engine animates a push
 
+local CAST_STEP = { down = { 0, 1 }, up = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } }
+
 local function optional(name)
   local ok, mod = pcall(require, name)
   if ok and type(mod) == "table" then return mod end
@@ -670,6 +672,22 @@ function M.install()
     local p = worldNow() and worldNow().player
     return p and p.facing
   end
+  -- (1.3.4) a ledge hop's lift, as Player:draw applies it
+  Arm.hop = function()
+    local p = worldNow() and worldNow().player
+    return p and p.jumping and p.spriteYOffset or 0
+  end
+  -- (1.3.4) a line in the water: its heading, the cell fished, the bite
+  Arm.cast = function()
+    local w = worldNow()
+    local p = w and w.player
+    if not (p and p.fishing) then return nil end
+    local st = w.fishing or p.fishingState
+    local b = st and st.bobber
+    local d = CAST_STEP[p.facing] or CAST_STEP.down
+    return { facing = p.facing, bite = st ~= nil and st.phase == "bite",
+      cx = b and b.cellX or (p.cellX + d[1]), cy = b and b.cellY or (p.cellY + d[2]) }
+  end
   Arm.mapKey = function() return worldNow() and worldNow().map and worldNow().map.id end
   -- (lib/places) the map's environment: TOWN, ROUTE, INDOOR, CAVE, GATE, DUNGEON
   Arm.mapClass = function()
@@ -686,7 +704,20 @@ function M.install()
   -- land, not water, a warp, a waterfall, ice, a current or a whirlpool),
   -- never by a list of places, so a mod's new map lands the same way.
   -- Plus nobody standing there.
-  local LAND_REFUSE = { "isWater", "isWarpCollision", "isWaterfall" }
+  local LAND_REFUSE = { "isWater", "isWaterfall" }
+  -- (1.3.4) a warp-class collision byte with no warp on the cell goes
+  -- nowhere: Johto's bridge decks (Route 32's and more) are COLL_LADDER with
+  -- nothing to climb. A real warp, or a door that walks you down, is refused
+  local function warps(w, cx, cy, coll)
+    local okW, warp = pcall(Permissions.isWarpCollision, coll)
+    if not (okW and warp) then return false end
+    if type(Permissions.doorForcedDirection) == "function" and Permissions.doorForcedDirection(coll) then
+      return true
+    end
+    if type(w.map.warpAt) ~= "function" then return true end
+    local okA, at = pcall(w.map.warpAt, w.map, cx, cy)
+    return not okA or at ~= nil
+  end
   Arm.landable = function(cx, cy)
     local w = worldNow()
     local p = w and w.player
@@ -695,6 +726,7 @@ function M.install()
     if Permissions then
       local okC, coll = pcall(w.map.cellCollision, w.map, cx, cy)
       if not okC or coll == nil then return false end
+      if warps(w, cx, cy, coll) then return false end
       for i = 1, #LAND_REFUSE do
         local f = Permissions[LAND_REFUSE[i]]
         if type(f) == "function" then
@@ -1850,6 +1882,7 @@ function M.install()
     -- surf ride swaps in, so the ride wraps over it again (keepRideOnTop)
     -- and the inner wrapper only passes through while the outer one draws.
     local rideActive = false
+    local castActive = false   -- (1.3.4: the outermost wrapper takes a cast)
     local function makeRide(innerRide)
       local rSelf, rOx, rOy, rScale, rPx, rPy = nil, 0, 0, 1, 0, 0
       local rArgs = { n = 0 }
@@ -1857,7 +1890,7 @@ function M.install()
         local G = G2()
         local me = rSelf
         G.pop()                                  -- out of the ride's space
-        me.px, me.py = rPx + dx, rPy + dy
+        me.px, me.py = rPx + dx + F.shift.x, rPy + dy + F.shift.y
         -- (and on the ground ride, 1.2.1: seated on the follower, standing)
         local surf = F.seated()
         local keepSprite, keepDef, ownPhase, swapped = nil, nil, nil, false
@@ -1882,7 +1915,7 @@ function M.install()
         if not ok then error(a, 0) end
         return a, b
       end
-      return function(self, ox, oy, scale, ...)
+      local function ride(self, ox, oy, scale, ...)
         local w = worldNow()
         if rideActive or not (F.visible() and w and self == w.player and tonumber(ox) and tonumber(oy)) then
           return innerRide(self, ox, oy, scale, ...)
@@ -1903,6 +1936,43 @@ function M.install()
         if not ok then
           V.warnOnce("gen2.ride_draw", a)
           return innerRide(self, ox, oy, scale, ...)
+        end
+        return a, b
+      end
+      local cArgs = { n = 0 }
+      local cSelf = nil
+      local function probe()
+        local was = rideActive
+        rideActive = true
+        local ok, err = pcall(innerRide, cSelf, unpackResults(cArgs, 1, cArgs.n))
+        rideActive = was
+        if not ok then error(err, 0) end
+      end
+      local function drawCast()
+        local sh = F.shift
+        if (sh.x == 0 and sh.y == 0) or F.visible() then
+          return ride(cSelf, unpackResults(cArgs, 1, cArgs.n))
+        end
+        local me, kx, ky = cSelf, cSelf.px, cSelf.py
+        me.px, me.py = kx + sh.x, ky + sh.y
+        local ok, a, b = pcall(ride, me, unpackResults(cArgs, 1, cArgs.n))
+        me.px, me.py = kx, ky
+        if not ok then error(a, 0) end
+        return a, b
+      end
+      return function(self, ...)
+        local w = worldNow()
+        if castActive or rideActive or not (w and self == w.player and self.fishing) then
+          if not (castActive or rideActive) then F.shift.x, F.shift.y = 0, 0 end
+          return ride(self, ...)
+        end
+        C.packInto(cArgs, ...)
+        cSelf, castActive = self, true
+        local ok, a, b = pcall(F.castDraw, self, probe, drawCast)
+        castActive = false
+        if not ok then
+          V.warnOnce("gen2.cast_draw", a)
+          return ride(self, ...)
         end
         return a, b
       end
@@ -2086,6 +2156,32 @@ function M.install()
     GenFollower.freeRoamPaceHook = true
   end
 
+  -- (1.3.4) riding through tall grass, the grass isn't laid over you: it
+  -- covers the ground under your tile, which cut the raised trainer off at
+  -- the waist (and Crystal draws you in two halves around it, the mount over
+  -- the first). Mounted, you are above the grass.
+  if F and not World.freeRoamRideGrassHook then
+    local function unGrassed(key, entityOf)
+      local inner = World[key]
+      if type(inner) ~= "function" then return end
+      World[key] = function(self, a, ...)
+        local e = entityOf(a)
+        if e == nil or e ~= self.player or not F.groundRiding() then
+          return inner(self, a, ...)
+        end
+        local inGrass, shake = e.inGrass, e.grassShake
+        e.inGrass, e.grassShake = false, nil
+        local ok, r = pcall(inner, self, a, ...)
+        e.inGrass, e.grassShake = inGrass, shake
+        if not ok then error(r, 0) end
+        return r
+      end
+    end
+    unGrassed("drawPersonEntry", function(entry) return type(entry) == "table" and entry.entity or nil end)
+    unGrassed("drawEntityComposite", function(entity) return entity end)
+    World.freeRoamRideGrassHook = true
+  end
+
   -- FLIGHT: no follower npc is drawn while aloft -- not even on the frame a
   -- map seam makes it anew (Gold's follower, a follower mod riding that seam
   -- such as Vivid Worlds OG, Untamed Tohjo's): skipped at the world's person
@@ -2111,6 +2207,19 @@ function M.install()
       end
       NpcG.freeRoamFlightHook = true
     end
+    -- (1.3.4) and on the water, not talked to either
+    F.unTalkable(World, "npcAt")
+    -- (1.3.4) talk reaches the follower a little further back
+    if okFw and Follow.addReach then
+      Follow.addReach(World, "interact", function(w)
+        local p = w.player
+        if not p or p.moving then return nil end
+        local d = CAST_STEP[p.facing] or CAST_STEP.down
+        local fx, fy = p.cellX + d[1], p.cellY + d[2]
+        return p.px + 8, p.py + 8, p.facing, fx, fy, w.map:isWalkable(fx, fy)
+      end)
+    end
+    F.unTalkable(optional("src.world.gen2.Follower"), "at")
     World.freeRoamFollowerDrawHook = true
   end
 

@@ -685,6 +685,12 @@ function M.install()
   Arm.center = function() return V.playerCenter() end
   Arm.cell = function() return Player.cellX, Player.cellY end
   Arm.facing = function() return Player.facing end
+  -- (1.3.4) a line in the water; the fishing frames hold their own rod
+  Arm.cast = function()
+    if not Player.fishing then return nil end
+    local d = ({ down = { 0, 1 }, up = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } })[Player.facing] or { 0, 1 }
+    return { facing = Player.facing, art = true, cx = Player.cellX + d[1], cy = Player.cellY + d[2] }
+  end
   Arm.mapKey = function() return currentMap() end
   -- (lib/places) the map's type: 1-3 town / city / route, 4 underground,
   -- 8 indoor, 9 secret base, ...
@@ -710,6 +716,55 @@ function M.install()
   local BEHAVIOUR_REFUSE = { "isWarpDoor", "isNonAnimDoor", "isWaterfall",
     "isIce", "isThinIce", "isCrackedIce", "isCrackedFloor", "isCrackedFloorHole", "isSpinTile",
     "isSecretBaseJumpMat" }
+  -- (1.3.4) Hoenn's bridges. A deck cell carries elevation 15 ("keep the
+  -- one you came with"), so someone set down on it has to be given the deck's
+  -- own; and a bridge's cells at elevation 1 are its underside, for surfers
+  local BRIDGES = {}
+  for _, name in ipairs({ "BRIDGE_OVER_OCEAN", "BRIDGE_OVER_POND_LOW", "BRIDGE_OVER_POND_MED",
+    "BRIDGE_OVER_POND_HIGH", "BRIDGE_OVER_POND_MED_EDGE_1", "BRIDGE_OVER_POND_MED_EDGE_2",
+    "BRIDGE_OVER_POND_HIGH_EDGE_1", "BRIDGE_OVER_POND_HIGH_EDGE_2" }) do
+    local MB = optional("src.core.game3.mb")
+    local id = MB and type(MB.id) == "function" and MB.id(name)
+    if id then BRIDGES[id] = true end
+  end
+  local function elevationAt(cx, cy)
+    if not (Collision and type(Collision.elevationAt) == "function") then return nil end
+    local ok, e = pcall(Collision.elevationAt, cx, cy)
+    return ok and e or nil
+  end
+  -- the height a deck is walked at: the highest ground its run of elevation-15
+  -- cells leads onto
+  local DECK_CELLS = 256
+  local function deckElevation(cx, cy)
+    if elevationAt(cx, cy) ~= 15 then return nil end
+    local queue, seen, best, i = { { cx, cy } }, { [cx .. "," .. cy] = true }, nil, 1
+    while i <= #queue and i <= DECK_CELLS do
+      local c = queue[i]
+      i = i + 1
+      for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+        local x, y = c[1] + d[1], c[2] + d[2]
+        local key = x .. "," .. y
+        if not seen[key] and Collision.isWalkable(x, y) then
+          seen[key] = true
+          local e = elevationAt(x, y)
+          if e == 15 then
+            queue[#queue + 1] = { x, y }
+          elseif e and e > 1 and (not best or e > best) then
+            best = e
+          end
+        end
+      end
+    end
+    return best
+  end
+  local function setElevation(cx, cy)
+    if type(Player.updateElevation) == "function" then
+      V.try("gen3.flight_elevation", Player.updateElevation, cx, cy)
+    end
+    local deck = not Player.surfing and deckElevation(cx, cy)
+    if deck then Player.currentElevation, Player.elevation = deck, deck end
+  end
+
   Arm.landable = function(cx, cy)
     if not (Collision and type(Collision.isWalkable) == "function") then return false end
     if not Collision.isWalkable(cx, cy) then return false end
@@ -718,6 +773,7 @@ function M.install()
     if type(Collision.behavior) == "function" then
       local okB, beh = pcall(Collision.behavior, cx, cy)
       if okB and beh ~= nil then
+        if BRIDGES[beh] and elevationAt(cx, cy) == 1 then return false end
         for i = 1, #BEHAVIOUR_REFUSE do
           local f = Collision[BEHAVIOUR_REFUSE[i]]
           if type(f) == "function" then
@@ -1250,9 +1306,7 @@ function M.install()
     Player.cellX, Player.cellY, Player.px, Player.py = cx, cy, cx * CELL, cy * CELL
     Player.targetX, Player.targetY = cx, cy
     if f then Player.facing = f end
-    if type(Player.updateElevation) == "function" then
-      V.try("gen3.flight_save_elevation", Player.updateElevation, cx, cy)
-    end
+    setElevation(cx, cy)
     if session then session.x, session.y, session.facing = cx, cy, Player.facing end
     if type(Player.syncSavePosition) == "function" then
       V.try("gen3.flight_save_position", Player.syncSavePosition, liveGame)
@@ -1270,9 +1324,7 @@ function M.install()
     Player.px, Player.py = cx * CELL, cy * CELL
     Player.moving, Player.progress = false, 0
     if f then Player.facing = f end
-    if type(Player.updateElevation) == "function" then
-      V.try("gen3.flight_elevation", Player.updateElevation, cx, cy)
-    end
+    setElevation(cx, cy)
     if type(Player.syncSavePosition) == "function" then
       V.try("gen3.flight_save_position", Player.syncSavePosition, liveGame)
     end
@@ -1920,6 +1972,25 @@ function M.install()
     return { rows = rows, y0 = y0, y1 = y1, feet = h - (tonumber(rec.drawOffY) or 0), cx = w / 2 }
   end
 
+  -- (1.3.4) riding through tall grass, the player's grass cover isn't drawn:
+  -- it sits at ground level and cut the raised trainer off at the waist
+  local okFx, Effects = pcall(require, "src.core.game3.field_effects")
+  if F and okFx and type(Effects) == "table" and type(Effects.collectActors) == "function"
+     and not Effects.freeRoamRideGrassHook then
+    local innerCollect = Effects.collectActors
+    Effects.collectActors = function(actors, ...)
+      local n = actors and #actors or 0
+      local r = innerCollect(actors, ...)
+      if actors and F.groundRiding() then
+        for i = #actors, n + 1, -1 do
+          if actors[i].kind == "field_effect_grass" then table.remove(actors, i) end
+        end
+      end
+      return r
+    end
+    Effects.freeRoamRideGrassHook = true
+  end
+
   local function rideWrap(owner, key, flag, playerArgs)
     if not (F and owner and type(owner[key]) == "function") or owner[flag] then return end
     local base = owner[key]
@@ -2240,6 +2311,20 @@ function M.install()
         if type(a) == "table" and F.perched() then a.oamPriority = 1 end
         return a
       end
+    end
+    -- (1.3.4) and on the water, not talked to either
+    F.unTalkable(GenFollower, "at")
+    -- (1.3.4) talk reaches the follower a little further back
+    local okFw, Follow = pcall(V.require, "follow")
+    local Field = optional("src.core.game3.field")
+    if okFw and Follow.addReach and Field and Collision then
+      Follow.addReach(Field, "interact", function()
+        if Player.moving then return nil end
+        local d = ({ down = { 0, 1 }, up = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } })[Player.facing]
+        if not d then return nil end
+        local fx, fy = Player.cellX + d[1], Player.cellY + d[2]
+        return Player.px + 8, Player.py + 8, Player.facing, fx, fy, Collision.isWalkable(fx, fy)
+      end)
     end
     GenFollower.freeRoamFlightHook = true
   end

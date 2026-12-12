@@ -431,6 +431,27 @@ function M.install()
     if not p then return nil end
     return p.cellX, p.cellY
   end
+  -- (1.3.4) a line in the water. The game draws its far rod at ground level,
+  -- so in the air that one is hidden and the ride draws the whole cast
+  Arm.cast = function()
+    local ow = owNow()
+    local p = ow and ow.player
+    if not (p and p.fishing) then return nil end
+    local d = ({ down = { 0, 1 }, up = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } })[p.facing] or { 0, 1 }
+    local air = F and F.phase() ~= "idle"
+    if air and ow.fishing then ow.fishing.hideRod = true end
+    return { facing = p.facing, rod = true, bite = (p.fishShakeDy or 0) ~= 0,
+      cx = p.cellX + d[1], cy = p.cellY + d[2] }
+  end
+  -- (1.3.4) a ledge hop's lift, the same arc Player:pose draws
+  local function hopOf(p)
+    if not (p and p.hopFrames and p.hopFrames > 0) then return 0 end
+    return -math.floor(10 * math.sin((1 - p.hopFrames / (p.hopTotal or 32)) * math.pi) + 0.5)
+  end
+  Arm.hop = function()
+    local ow = owNow()
+    return hopOf(ow and ow.player)
+  end
   Arm.facing = function()
     local p = owNow() and owNow().player
     return p and p.facing
@@ -1199,7 +1220,7 @@ function M.install()
     local function standing() return 0 end
     local function rider(dx, dy)
       local me = rSelf
-      me.px, me.py = rPx + dx, rPy + dy
+      me.px, me.py = rPx + dx + F.shift.x, rPy + dy + F.shift.y
       -- on the surf ride the player sits on the Pokemon's back: the on-foot
       -- sheet (not the game's surf sprite), standing
       -- (and on the ground ride, 1.2.1: seated on the follower, standing)
@@ -1210,7 +1231,16 @@ function M.install()
         me.surfing, me.surfingPikachu = false, false
         rawset(me, "walkPhase", standing)
       end
+      -- (1.3.4) hopping while seated: the game would draw the hop's shadow
+      -- under the raised rider, on the mount; it's drawn on the ground first
+      -- (below) and left out here
+      local keepShadow = nil
+      if surf and me.hopFrames and me.hopFrames > 0 then
+        keepShadow = rawget(me, "shadowImg")
+        rawset(me, "shadowImg", false)
+      end
       local ok, a, b = pcall(innerRide, me, unpack(rArgs, 1, rArgs.n))
+      if surf and me.hopFrames and me.hopFrames > 0 then rawset(me, "shadowImg", keepShadow) end
       if surf then
         me.surfing, me.surfingPikachu = wasSurf, wasPika
         rawset(me, "walkPhase", ownPhase)
@@ -1219,7 +1249,21 @@ function M.install()
       if not ok then error(a, 0) end
       return a, b
     end
-    function PlayerCls:draw(...)
+    -- the game's hop shadow (Player:draw), where it lies on the ground
+    local function hopShadow(p, camX, camY)
+      local okV, GameVersion = pcall(require, "src.core.GameVersion")
+      local yellow = okV and GameVersion.isYellow() or false
+      local G, img = love.graphics, p.shadowImg
+      local sx = math.floor(p.px - camX)
+      local sy = math.floor(p.py - camY) - 4 + 8 + (yellow and 4 or 0)
+      G.draw(img, sx, sy)
+      G.draw(img, sx + 16, sy, 0, -1, 1)
+      if not yellow then
+        G.draw(img, sx, sy + 16, 0, 1, -1)
+        G.draw(img, sx + 16, sy + 16, 0, -1, -1)
+      end
+    end
+    local function ride(self, ...)
       local owR = owNow()
       if not (F.visible() and owR and self == owR.player) then
         return innerRide(self, ...)
@@ -1227,12 +1271,48 @@ function M.install()
       C.packInto(rArgs, ...)
       rSelf, rPx, rPy = self, self.px, self.py
       local camX, camY = tonumber(rArgs[1]) or 0, tonumber(rArgs[2]) or 0
+      if F.seated() and (self.hopFrames or 0) > 0 and self.shadowImg then
+        pcall(hopShadow, self, camX, camY)
+      end
       local ok, a, b = pcall(F.drawRide, rPx, rPy, camX, camY, rider)
       self.px, self.py = rPx, rPy
       rSelf = nil
       if not ok then
         V.warnOnce("gen1.ride_draw", a)
         return innerRide(self, ...)
+      end
+      return a, b
+    end
+    -- (1.3.4) a cast: see F.castDraw
+    local cArgs = { n = 0 }
+    local cSelf, casting = nil, false
+    local function probe()
+      local ok, err = pcall(innerRide, cSelf, unpack(cArgs, 1, cArgs.n))
+      if not ok then error(err, 0) end
+    end
+    local function drawCast()
+      local sh = F.shift
+      if (sh.x == 0 and sh.y == 0) or F.visible() then return ride(cSelf, unpack(cArgs, 1, cArgs.n)) end
+      local me, kx, ky = cSelf, cSelf.px, cSelf.py
+      me.px, me.py = kx + sh.x, ky + sh.y
+      local ok, a, b = pcall(ride, me, unpack(cArgs, 1, cArgs.n))
+      me.px, me.py = kx, ky
+      if not ok then error(a, 0) end
+      return a, b
+    end
+    function PlayerCls:draw(...)
+      local owR = owNow()
+      if casting or not (owR and self == owR.player and self.fishing) then
+        if not casting then F.shift.x, F.shift.y = 0, 0 end
+        return ride(self, ...)
+      end
+      C.packInto(cArgs, ...)
+      cSelf, casting = self, true
+      local ok, a, b = pcall(F.castDraw, self, probe, drawCast)
+      casting = false
+      if not ok then
+        V.warnOnce("gen1.cast_draw", a)
+        return ride(self, ...)
       end
       return a, b
     end
@@ -1375,6 +1455,42 @@ function M.install()
       return innerNpcDraw(self, ...)
     end
     NPC.freeRoamFlightHook = true
+  end
+  -- (1.3.4) and on the water, not talked to either
+  if F then
+    local okOw, Ow = pcall(require, "src.world.OverworldController")
+    -- (1.3.4) riding through tall grass, the feet strip isn't laid over you:
+    -- it sits at ground level and cut the raised trainer off at the waist
+    if F and okOw and type(Ow) == "table" and type(Ow.drawWorld) == "function" and not Ow.freeRoamRideGrassHook then
+      local innerWorld = Ow.drawWorld
+      Ow.drawWorld = function(self, ...)
+        local map, p = self.map, self.player
+        if not (F.groundRiding() and p and map and type(map.isGrassCell) == "function") then
+          return innerWorld(self, ...)
+        end
+        local own, test = rawget(map, "isGrassCell"), map.isGrassCell
+        map.isGrassCell = function(m, cx, cy)
+          if (cx == p.cellX and cy == p.cellY) or (cx == p.targetX and cy == p.targetY) then return false end
+          return test(m, cx, cy)
+        end
+        local ok, r = pcall(innerWorld, self, ...)
+        map.isGrassCell = own
+        if not ok then error(r, 0) end
+        return r
+      end
+      Ow.freeRoamRideGrassHook = true
+    end
+    if okOw then F.unTalkable(Ow, "npcAtCell") end
+    local okFw, Follow = pcall(V.require, "follow")
+    if okOw and okFw and Follow.addReach then
+      -- (1.3.4) talk reaches the follower a little further back
+      Follow.addReach(Ow, "interact", function(ow)
+        local p = ow.player
+        if not p or p.moving then return nil end
+        local fx, fy = p:facingCell()
+        return p.px + 8, p.py + 8, p.facing, fx, fy, ow.map:isWalkableCell(fx, fy)
+      end)
+    end
   end
 
   -- FLIGHT: the follower waits out the flight (hidden by lib/flight, its

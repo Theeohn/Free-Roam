@@ -37,7 +37,9 @@ local C = V and V.core
 
 local T = {}
 
-T.GAP = 16             -- px of path kept between follower and player (one cell)
+T.GAP = 22             -- px of path kept between follower and player: about
+                       -- 1.4 cells (1.3.4; one cell until then), room to turn
+                       -- and face it
 T.SPACING = 1          -- px between stored points
 T.CUT_RADIUS = 3       -- the player back within this of an older point ...
 T.CUT_DETOUR = 6       -- ... whose path to them is this much longer: cut the loop
