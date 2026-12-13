@@ -1121,7 +1121,7 @@ function F.measureShifts(art, facing, clock)
     return nil
   end
   if not shiftCanvas then
-    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H)
+    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H, { dpiscale = 1 })
     if not okC or not c then return nil end
     shiftCanvas = c
   end
@@ -1683,7 +1683,7 @@ local function warmSurf(A)
   local G = love and love.graphics
   if G and G.newCanvas and G.setCanvas and G.push and G.pop and G.origin and G.clear then
     if not shiftCanvas then
-      local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H)
+      local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H, { dpiscale = 1 })
       if okC then shiftCanvas = c end
     end
     if shiftCanvas then
@@ -1951,7 +1951,7 @@ function F.measureSink(art, facing, clock)
     return nil
   end
   if not shiftCanvas then
-    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H)
+    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H, { dpiscale = 1 })
     if not okC or not c then return nil end
     shiftCanvas = c
   end
@@ -2274,7 +2274,7 @@ local function capturedRows(best, tile, dx, dy)
   local W, H = floor(best.qw), floor(best.qh)
   if W < 1 or H < 1 or W > 256 or H > 256 then return nil end
   if not capCanvas or capCanvas:getWidth() < W or capCanvas:getHeight() < H then
-    local okC, c = pcall(G.newCanvas, 256, 256)
+    local okC, c = pcall(G.newCanvas, 256, 256, { dpiscale = 1 })
     if not okC then return nil end
     capCanvas = c
   end
@@ -3648,7 +3648,7 @@ function F.measureSeatFacing(art, facing, clock, R)
     return nil
   end
   if not shiftCanvas then
-    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H)
+    local okC, c = pcall(G.newCanvas, SHIFT_W, SHIFT_H, { dpiscale = 1 })
     if not okC or not c then return nil end
     shiftCanvas = c
   end
