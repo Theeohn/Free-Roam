@@ -103,6 +103,29 @@ function F.airborne() return S.phase ~= "idle" end
 function F.perched() return S.perch ~= nil end
 -- in the air or on a perch: out of the ground's reach either way
 function F.aloft() return S.phase ~= "idle" or S.perch ~= nil end
+-- (1.4.0) is a follower on the cell the player faces? (on a perch it came
+-- up with you, and can be talked to: its menu's Ride and Fly)
+function F.facingFollower()
+  local A = V.flightArm
+  if not (A and A.cell and A.facing and A.followers) then return false end
+  local okC, cx, cy = pcall(A.cell)
+  local okF, f = pcall(A.facing)
+  local okL, list = pcall(A.followers)
+  if not (okC and cx and okF and okL and type(list) == "table") then return false end
+  local d = ({ up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } })[f]
+  if not d then return false end
+  for _, npc in ipairs(list) do
+    if type(npc) == "table" and npc.cellX == cx + d[1] and npc.cellY == cy + d[2] then return true end
+  end
+  return false
+end
+-- (1.4.0) may the player talk to what's in front of them? Never from the
+-- air; from a roof, a rock or a clifftop only to the follower beside them
+function F.talkBlocked()
+  if S.phase ~= "idle" then return true end
+  if S.perch == nil then return false end
+  return not F.facingFollower()
+end
 -- the follower is out of sight: in the air, or surfing on that very Pokemon
 -- (lib/flight's surf ride: one Haunter, not one under you and one behind),
 -- or under you on the ground ride. (1.3.2: on a roof, a rock or a clifftop
@@ -435,6 +458,8 @@ end
 function F.begin(game, mon)
   local A = arm()
   if not A then return false end
+  -- (1.4.0: never a flight with nothing drawn carrying you)
+  if not F.hasMount(mon, game) then return false end
   S.game, S.mon = game, mon
   S.species = type(mon) == "table" and mon.species or nil
   local px, pz = A.center()
@@ -766,17 +791,194 @@ local function drawShadow(lx, ly, width)
   G.setColor(r, g, b, a)
 end
 
+-- ------- WoobleView (gen3-hd-sprites) -------------------------------------------
+--
+-- (1.4.0) WoobleView draws the follower mods' tagged sheets at window
+-- resolution, each grown by its Species Sizes factor about its feet. Two
+-- things it does differently from a plain draw, both of which cost the rider
+-- his seat before 1.4.0:
+--   * Gold / Silver / Crystal draw the field straight to the window, so
+--     WoobleView grows a tagged sheet wherever it is drawn -- the off-screen
+--     canvas the seat is measured on too. The seat was measured on the grown
+--     art and then grown again (F.scaleSeat): you sat above a Pokemon drawn
+--     bigger than its sheet (Haunter) and sank into a smaller one.
+--   * Red / Blue / Yellow and the GBA games record a tagged draw and replay it
+--     later at window resolution without the scissor that was on: what of
+--     the mount is nearer than you (its head walking down, the tail walking
+--     up) was redrawn whole, over you, and the water line didn't cut it.
+-- So the art is measured as it is drawn (F.asDrawn), and a part of the art is drawn through a quad of just that part,
+-- told to WoobleView (spec.quadPivots) so it grows about the same feet.
+local function hdApi()
+  local found = Mount.find("gen3-hd-sprites")
+  local ex = found and found.exports
+  if not (type(ex) == "table" and type(ex.tagOf) == "function" and type(ex.tag) == "function"
+          and type(ex.untag) == "function") then return nil end
+  return ex
+end
+F.hdApi = hdApi
+-- is it drawing the field at window resolution now?
+local function hdOn(ex)
+  if not ex then return false end
+  if type(ex.isActive) == "function" then
+    local ok, on = pcall(ex.isActive)
+    if not (ok and on) then return false end
+  end
+  if type(ex.enabled) == "function" then
+    local ok, on = pcall(ex.enabled, "field")
+    if ok and on == false then return false end
+  end
+  return true
+end
+
+-- `fn`'s draws as they land on the screen: a tagged image grown by its
+-- WoobleView size about its own pivot, here, on whatever canvas is drawn to
+-- (in Gold / Silver / Crystal WoobleView would grow it again: it's untagged
+-- for that one draw). So what is measured off screen is what is seen.
+local function isQuad(v)
+  return (type(v) == "userdata" or type(v) == "table") and type(v.getViewport) == "function"
+end
+local hdPivot
+function F.asDrawn(fn, ...)
+  local G = love and love.graphics
+  local ex = G and G.draw and hdApi()
+  if not ex then return fn(...) end
+  local grown = hdOn(ex)
+  local real = G.draw
+  G.draw = function(img, a, ...)
+    local okT, spec = pcall(ex.tagOf, img)
+    if not (okT and spec) then return real(img, a, ...) end
+    local quad, x, y, r, sx, sy, ox, oy
+    if isQuad(a) then quad = a; x, y, r, sx, sy, ox, oy = ...
+    else x, y, r, sx, sy, ox, oy = a, ... end
+    local args = nil
+    if grown and type(img.getDimensions) == "function" and (x == nil or type(x) == "number") then
+      x, y, r, sx, ox, oy = x or 0, y or 0, r or 0, sx or 1, ox or 0, oy or 0
+      sy = sy or sx
+      local qx, qy, qw, qh
+      if quad then qx, qy, qw, qh = quad:getViewport() else qx, qy = 0, 0; qw, qh = img:getDimensions() end
+      local k, pu, pv = hdPivot(spec, quad, qx, qy, qw, qh)
+      local dx, dy = (pu - ox) * sx, (pv - oy) * sy
+      local cs, sn = math.cos(r), math.sin(r)
+      args = { x + dx * cs - dy * sn, y + dx * sn + dy * cs, r, sx * k, sy * k, pu, pv }
+    end
+    ex.untag(img)
+    local ok, ra, rb
+    if args and quad then ok, ra, rb = pcall(real, img, quad, unpack(args))
+    elseif args then ok, ra, rb = pcall(real, img, unpack(args))
+    else ok, ra, rb = pcall(real, img, a, ...) end
+    ex.tag(img, spec)
+    if not ok then error(ra, 0) end
+    return ra, rb
+  end
+  local ok, a, b = pcall(fn, ...)
+  G.draw = real
+  if not ok then error(a, 0) end
+  return a, b
+end
+F.plainDraws = F.asDrawn
+
+-- quads of parts of sheets, kept (WoobleView holds them weakly)
+local partQuads = setmetatable({}, { __mode = "k" })
+local function partQuad(G, img, x, y, w, h)
+  local byImg = partQuads[img]
+  if not byImg then byImg = { n = 0 } partQuads[img] = byImg end
+  local key = x .. ":" .. y .. ":" .. w .. ":" .. h
+  local q = byImg[key]
+  if not q then
+    if byImg.n > 512 then byImg = { n = 0 } partQuads[img] = byImg end
+    local iw, ih = img:getDimensions()
+    q = G.newQuad(x, y, w, h, iw, ih)
+    byImg[key] = q
+    byImg.n = byImg.n + 1
+  end
+  return q
+end
+
+-- where WoobleView grows a draw through `quad` (viewport qx, qy, qw, qh) of a
+-- tagged image about, in the quad's own pixels, and by how much; 1 untagged
+function hdPivot(spec, quad, qx, qy, qw, qh)
+  if not spec then return 1, 0, 0 end
+  local k = tonumber(spec.scale) or 1
+  local qp = spec.quadPivots and quad and spec.quadPivots[quad]
+  if qp then return tonumber(qp[3]) or k, qp[1], qp[2] end
+  if spec.anchor == "feet" and quad then
+    local fr = spec.frame
+    local fw, fh = fr and tonumber(fr[1]), fr and tonumber(fr[2])
+    if fw and fh and fw > 0 and fh > 0 then
+      return k, fw / 2 - qx % fw, (floor(qy / fh) + 1) * fh - qy
+    end
+    return k, qw / 2, qh
+  end
+  local lp = spec.lowPivot
+  return k, lp and lp[1] or 32, lp and lp[2] or 32
+end
+
+-- `fn` draws, only what lands in the screen box (sx0, sy0)-(sx1, sy1): each
+-- image drawn through a quad of the part of it that lands there (at its size
+-- on the screen, WoobleView's included), and a scissor for anything else
+function F.drawPart(sx0, sy0, sx1, sy1, fn, ...)
+  local G = love and love.graphics
+  if not (G and G.draw and G.getScissor and G.setScissor) then return fn(...) end
+  local parts = G.newQuad and G.inverseTransformPoint and true or false
+  local ex = parts and hdApi() or nil
+  local grown = hdOn(ex)
+  local real = G.draw
+  if parts then G.draw = function(img, a, ...)
+    if not (type(img) == "userdata" or type(img) == "table") or type(img.getDimensions) ~= "function" then
+      return real(img, a, ...)
+    end
+    local quad, x, y, r, sx, sy, ox, oy
+    if isQuad(a) then quad = a; x, y, r, sx, sy, ox, oy = ...
+    else x, y, r, sx, sy, ox, oy = a, ... end
+    if (tonumber(r) or 0) ~= 0 or (x ~= nil and type(x) ~= "number") then return real(img, a, ...) end
+    x, y, sx, ox, oy = x or 0, y or 0, sx or 1, ox or 0, oy or 0
+    sy = sy or sx
+    local qx, qy, qw, qh
+    if quad then qx, qy, qw, qh = quad:getViewport() else qx, qy = 0, 0; qw, qh = img:getDimensions() end
+    local spec = nil
+    if grown then
+      local okT, t = pcall(ex.tagOf, img)
+      spec = okT and t or nil
+    end
+    local k, pu, pv = hdPivot(spec, quad, qx, qy, qw, qh)
+    if sx == 0 or sy == 0 or k == 0 then return end
+    local ux0, uy0 = G.inverseTransformPoint(sx0, sy0)
+    local ux1, uy1 = G.inverseTransformPoint(sx1, sy1)
+    -- the quad's pixel that lands at X: X = x + (pu - ox) sx + (u - pu) sx k
+    local function U(X) return pu + (X - x - (pu - ox) * sx) / (sx * k) end
+    local function W(Y) return pv + (Y - y - (pv - oy) * sy) / (sy * k) end
+    local u0, u1 = U(ux0), U(ux1)
+    local v0, v1 = W(uy0), W(uy1)
+    if u0 > u1 then u0, u1 = u1, u0 end
+    if v0 > v1 then v0, v1 = v1, v0 end
+    u0, u1 = max(0, floor(u0 + 0.5)), min(qw, floor(u1 + 0.5))
+    v0, v1 = max(0, floor(v0 + 0.5)), min(qh, floor(v1 + 0.5))
+    if u1 <= u0 or v1 <= v0 then return end
+    if u0 == 0 and v0 == 0 and u1 == qw and v1 == qh then return real(img, a, ...) end
+    local part = partQuad(G, img, qx + u0, qy + v0, u1 - u0, v1 - v0)
+    if spec then
+      spec.quadPivots = spec.quadPivots or setmetatable({}, { __mode = "k" })
+      spec.quadPivots[part] = { pu - u0, pv - v0, k }
+    end
+    return real(img, part, x, y, 0, sx, sy, ox - u0, oy - v0)
+  end end
+  local kx, ky, kw, kh = G.getScissor()
+  if G.intersectScissor then
+    G.intersectScissor(floor(sx0 + 0.5), floor(sy0 + 0.5), max(0, floor(sx1 - sx0 + 0.5)), max(0, floor(sy1 - sy0 + 0.5)))
+  end
+  local ok, ra, rb = pcall(fn, ...)
+  if kx then G.setScissor(kx, ky, kw, kh) else G.setScissor() end
+  G.draw = real
+  if not ok then error(ra, 0) end
+  return ra, rb
+end
+
 -- everything below local row `clipY` is cut from what `fn` draws
 local function withClip(clipY, fn, ...)
   local G = love.graphics
   if not (G.transformPoint and G.getScissor and G.intersectScissor) then return fn(...) end
   local _, sy = G.transformPoint(0, clipY)
-  local sx0, sy0, sw, sh = G.getScissor()
-  G.intersectScissor(0, 0, 32768, max(0, floor(sy + 0.5)))
-  local ok, a, b = pcall(fn, ...)
-  if sx0 then G.setScissor(sx0, sy0, sw, sh) else G.setScissor() end
-  if not ok then error(a, 0) end
-  return a, b
+  return F.drawPart(-32768, -32768, 32768, sy, fn, ...)
 end
 
 -- ------- the art's own body shift between its wing frames ----------------------
@@ -897,8 +1099,9 @@ local function frameAt(G, art, facing, clock)
     if G.setBlendMode then G.setBlendMode("alpha") end
     G.clear(0, 0, 0, 0)
     G.setColor(1, 1, 1, 1)
-    -- the art's tile, low and centred: room above for tall art
-    art:draw(SHIFT_W / 2 - CELL / 2, SHIFT_H - CELL * 2, 0, 0, facing)
+    -- the art's tile, low and centred: room above for tall art (as it is
+    -- drawn on screen, WoobleView's size included: F.asDrawn)
+    F.asDrawn(art.draw, art, SHIFT_W / 2 - CELL / 2, SHIFT_H - CELL * 2, 0, 0, facing)
   end)
   G.setCanvas()
   G.pop()
@@ -1004,12 +1207,9 @@ function F.drawNearer(G, art, seat, mon, facing, px, py, camX, camY, fx, fy, A, 
   if tail then x0, x1 = fx - floor(F.TAIL_HALF * s + 0.5), fx + floor(F.TAIL_HALF * s + 0.5) end
   local ax, ay = G.transformPoint(x0, top)
   local bx, by = G.transformPoint(x1, water or (fy + 200))
-  local kx, ky, kw, kh = G.getScissor()
-  G.intersectScissor(floor(ax + 0.5), floor(ay + 0.5), max(0, floor(bx - ax + 0.5)), max(0, floor(by - ay + 0.5)))
   G.push()
-  local ok, err = pcall(drawMount, G, art, px, py, camX, camY, fx, fy, A, s, facing)
+  local ok, err = pcall(F.drawPart, ax, ay, bx, by, drawMount, G, art, px, py, camX, camY, fx, fy, A, s, facing)
   G.pop()
-  if kx then G.setScissor(kx, ky, kw, kh) else G.setScissor() end
   if not ok then V.warnOnce("flight.nearer_draw", err) end
 end
 
@@ -1036,7 +1236,7 @@ function F.artShows(art, px, py, camX, camY, facing, clock)
   G.push()
   mountDraws, mountPrevDraw = 0, G.draw
   G.draw = countDraw
-  local ok = pcall(art.draw, art, px, py, camX, camY, facing)
+  local ok = pcall(F.asDrawn, art.draw, art, px, py, camX, camY, facing)
   G.draw = mountPrevDraw
   G.pop()
   G.setColorMask(r, g, b, a)
@@ -1173,8 +1373,8 @@ function F.drawRide(px, py, camX, camY, drawRider)
     if geo.shifts == nil and art.beat ~= nil and F._due(geo, "shift") then
       local okM, d = pcall(F.measureShifts, art, facing)
       if okM then
-        -- (measured at the sheet's size: as drawn)
-        local k = F.artScale(art)
+        -- (measured as drawn, WoobleView's size included: F.asDrawn)
+        local k = 1
         if d and k ~= 1 then for b, v in pairs(d) do d[b] = floor(v * k + 0.5) end end
         geo.shifts = d
         geo.shift = d and d[1] or nil
@@ -1185,7 +1385,7 @@ function F.drawRide(px, py, camX, camY, drawRider)
     end
     h, seatX, seatY = geo.h, geo.seatX, geo.seatY
     -- (1.3.5) and the seat on its own body, as the ground ride measures it
-    geo.k = geo.k or F.artScale(art)
+    geo.k = 1   -- (1.4.0: measured as drawn, F.asDrawn)
     F.remeasureSeat(geo, art, facing, S.clock)
   end
   drawShadow(lx, ly, min(28, max(10, h * 0.8)) * max(0.5, s))
@@ -1328,7 +1528,23 @@ function F.canCarryFly(mon, granted)
     local ok, why = Z.carries(mon, "fly")
     if not ok then return false, why end
   end
+  -- (1.4.0) and only with a follower mod to draw it carrying you
+  if not F.hasMount(mon) then return false, "art" end
   return true
+end
+
+-- (1.4.0) is there a follower mod's art for `mon` (Vivid Worlds OG, Untamed
+-- Tohjo, Wilds of Hoenn, Untamed Advanced)? Without one, FLIGHT isn't offered
+-- (the game's own FLY stays), the surf ride stands aside, and you can't ride.
+function F.hasMount(mon, game)
+  if type(mon) ~= "table" then return false end
+  local A = arm()
+  if not game and A and A.game then
+    local okG, g = pcall(A.game)
+    if okG then game = g end
+  end
+  local ok, art = pcall(Mount.resolve, V.generation or 1, game or S.game, mon, nil)
+  return ok and type(art) == "table"
 end
 
 
@@ -1611,7 +1827,7 @@ local function geoFor(store, art, facing, clock)
   if okH and tonumber(hh) then geo.h = hh end
   local okS, sx, sy = pcall(art.seat, art, facing)
   if okS and tonumber(sx) and tonumber(sy) then geo.seatX, geo.seatY = sx, sy end
-  geo.k = F.artScale(art)
+  geo.k = 1   -- (1.4.0: measured as drawn, F.asDrawn: nothing to grow)
   -- (1.3.5: the seat on its own body is measured on the water too)
   geo.forRide, geo.forSurf = true, store == SR.geo and not art.water
   store[facing] = geo
@@ -1696,7 +1912,8 @@ function F.onBody(geo, art, shiftX, seatH, s, facing)
   end
   on = on * s
   local side = facing == "left" or facing == "right"
-  if not (side or (facing == "down" and F.layered(art))) and seatH <= on + F.SEAT_SLACK then return shiftX, seatH end
+  -- (1.4.0: the seat measured on its body, every way you face: on its
+  -- middle, your feet on it, never sunk in by its height alone)
   return floor(dx * s + 0.5), on
 end
 
@@ -1808,10 +2025,18 @@ for _, n in ipairs({
   1023, 1028, 1029, 1030, 1031 }) do
   F.TAILS[n] = true
 end
+-- (1.4.0) Giratina and Kyurem (every form): nothing of theirs is raised
+-- behind you going away -- their tails trail low -- so you're drawn whole
+-- in front of them
+F.TAILS[487], F.TAILS[646] = nil, nil
 -- coming toward you: the tails that stand up above the head, read off Wilds of
 -- Hoenn's HG/SS and PMD sheets (Vivid Worlds OG's HG/SS are the same art):
 -- [art key] = { rows from the sprite's top to the head, the sprite's height }
 F.TAIL_UP = {
+  -- (1.4.0) Raikou's and Entei's manes stand above the head too: you sit in
+  -- front of them, behind the head
+  -- (a head as big as the rider: only your feet behind it, never cut off)
+  [243] = { 7, 20, hide = 0.12 }, [244] = { 3, 10 },
   [19] = { 8, 19 }, [20] = { 6, 21 }, [38] = { 10, 23 }, [52] = { 9, 23 }, [53] = { 10, 26 },
   [58] = { 9, 20 }, [59] = { 10, 28 }, [128] = { 11, 27 }, [134] = { 10, 26 }, [144] = { 9, 25 },
   [151] = { 7, 24 }, [162] = { 15, 26 }, [190] = { 7, 21 }, [196] = { 9, 26 }, [262] = { 9, 26 },
@@ -2377,8 +2602,9 @@ function F.rideSeat(rows, y0, y1, facing, feet, cx, R)
     end
   end
   if not xmin then return nil end
-  -- (1.3.5) a flat one a few px tall (an Arrokuda) is still sat on
-  if feet - y0 < 2 then return nil end
+  -- (1.3.5) a flat one a few px tall (an Arrokuda) is still sat on; (1.4.0)
+  -- and one drawn wholly under its tile's line (a small swimmer low in the
+  -- water): F.touch puts you down onto it
   R = F.riderSpec(R)
   local riderH, RW = R.h, R.x1 - R.x0 + 1
   local sink = Mount.SINK
@@ -2471,7 +2697,7 @@ function F.rideSeat(rows, y0, y1, facing, feet, cx, R)
     -- (a raised tail is nearer than you are: drawn over your lower part)
     local o = onIt(0)
     if not R.layered then return o end
-    o.line = o.seatH + max(2, floor(riderH * F.TAIL_HIDE + 0.5))
+    o.line = o.seatH - Mount.SINK + max(2, floor(riderH * F.TAIL_HIDE + 0.5))
     return o
   end
   -- coming toward you: its head is nearer than you are and is drawn over
@@ -2479,10 +2705,11 @@ function F.rideSeat(rows, y0, y1, facing, feet, cx, R)
   -- tail, a flame) stays behind you. You sit with your lower F.HEAD_HIDE
   -- behind the head
   if not R.layered then return onIt(0) end
-  local hide = max(2, floor(riderH * F.HEAD_HIDE + 0.5))
+  local hide = max(2, floor(riderH * ((type(R.tailUp) == "table" and R.tailUp.hide) or R.downHide or F.HEAD_HIDE) + 0.5))
   local line = feet - F.headTop(rows, y0, y1, cx, R.tailUp)
   out.dx, out.behind, out.line = 0, false, line
-  out.seatH = max(sink, line - hide)
+  -- (1.4.0: however low its head: a small swimmer's is under its tile's line)
+  out.seatH = line - hide
   out.lift = out.seatH - sink
   return out
 end
@@ -2770,6 +2997,31 @@ function F.seatOverColumns(frames, facing, feet, cx, R)
   if not (facing == "down" and type(R) == "table" and R.layered) then
     seat = F.settle(lined, nil, seat, facing, feet, cx, R)
   end
+  seat = F.centre(lined, seat, facing, cx, R)
+  -- (1.4.0) a hand-placed seat coming toward you (F.BACKS_PMD's `down`: how
+  -- far down its height, top to bottom), kept centred
+  if facing == "down" and type(R) == "table" and type(R.back) == "table" and R.back.down then
+    local _, y0, y1 = F.bodyRows(lined[1][1], lined[1][2], lined[1][3])
+    if y0 and y1 then
+      local out = {}
+      for k, v in pairs(seat) do out[k] = v end
+      out.seatH = feet - floor(y0 + R.back.down * (y1 - y0) + 0.5) - 1
+      out.lift = max(0, out.seatH - Mount.SINK)
+      -- (in front of what stands behind you, a tree; its front over your legs)
+      out.line = out.seatH
+      seat = out
+    end
+  end
+  seat = F.touch(lined, nil, seat, feet, cx, R)
+  -- (1.4.0) and on each frame as it's drawn: where its body's move between
+  -- frames isn't one shift (a small one's bounce, a turn of the head), your
+  -- feet still find it on that frame
+  for i = 2, #frames do
+    local c = cols[i - 1]
+    local one = { seatH = seat.seatH - c.dy, dx = (seat.dx or 0) + c.dx }
+    local t = F.touch({ frames[i] }, nil, one, feet, cx, R)
+    if t ~= one then c.dy = seat.seatH - t.seatH end
+  end
   local out = {}
   for k, v in pairs(seat) do out[k] = v end
   out.cols = cols
@@ -2816,6 +3068,7 @@ end
 -- every frame of its walk (`frames` = { rows, y0, y1 }, `shifts[i-1]` px its
 -- body sits lower on frame i). Side on, always; in the other views only where
 -- you weren't resting. Pure.
+F.SETTLE_RISE_UP = 4
 F.SEAT_ON = 2              -- px of your lower edge over the top of the back (less one)
 F.SEAT_REST = 0.8          -- of each half's columns, on the body
 F.SEAT_REACH = 6           -- px you may slide along it
@@ -2824,16 +3077,41 @@ F.SEAT_DIP = 3             -- ...and how much lower than the back's top, to touc
 F.SEAT_TOUCH = 0.5         -- of each half's columns at your edge: touching
 F.SEAT_HEAD = 4            -- px from the highest point: that's its head
 F.SEAT_NECK = 5            -- ...and a back this much lower behind it is where to sit
+F.SEAT_DROP_MAX = 0.5      -- ...but no further down than this share of its height
+F.SEAT_GOOD = 0.35         -- a seat resting this much less than the best one is still good
 
 -- (1.3.5) and where wings or a neck stand so that the shape alone can't tell
 -- which part is the back: placed by eye on the side view (facing left; facing
 -- right mirrors it). { across the sprite, down it } of where your feet go.
 F.BACKS = {
   [487] = { 0.55, 0.68 }, [644] = { 0.55, 0.50 }, ["646-white"] = { 0.46, 0.53 },
+  [1005] = { 0.45, 0.55 },   -- Roaring Moon: on its back, not on top of its wing
+  ["646-black"] = { 0.45, 0.5 },   -- Black Kyurem: on its back, not on its raised wing
+  [243] = { 0.68, 0.45 },   -- Raikou: on its back, behind its mane, not on top of it
+  [244] = { 0.5, 0.2 },     -- Entei: on its middle
+  [244] = { 0.5, 0.25 },    -- Entei: on the middle of its back
 }
 -- the F.BACKS entry for this art, or nil (not PMD: other shapes)
-function F.backOf(art)
+-- (1.4.0) and on Wilds of Hoenn's PMD art, which draws them its own way
+F.BACKS_PMD = { ["646-black"] = { 0.51, 0.64 }, [487] = { 0.55, 0.45 },
+  -- Torterra: on the shell in front of its tree, by its head
+  [389] = { 0.3, 0.5, down = 0.6 } }
+-- (1.4.0) coming toward you, how much of you sits behind what's in front
+-- (F.HEAD_HIDE) where a mane stands up behind the head: Raikou's cloud
+F.DOWN_HIDE = { [243] = 0.55 }
+function F.downHideOf(art)
   if not art or art.style == "pmd" then return nil end
+  local key = art.r and art.r.dex
+  if not (type(key) == "string" and not tonumber(key)) then key = tonumber(key) or art.dex or false end
+  return F.DOWN_HIDE[key]
+end
+function F.backOf(art)
+  if not art then return nil end
+  if art.style == "pmd" then
+    local key = art.r and art.r.dex
+    if not (type(key) == "string" and not tonumber(key)) then key = tonumber(key) or art.dex or false end
+    return F.BACKS_PMD[key]
+  end
   local key = art.r and art.r.dex
   if not (type(key) == "string" and not tonumber(key)) then key = tonumber(key) or art.dex or false end
   return F.BACKS[key]
@@ -2859,6 +3137,36 @@ function F.backLine(rows, y0, y1, yc)
     top[x] = best
   end
   return top
+end
+
+-- (1.4.0) the body without its thin parts: only runs at least `w` px wide
+-- along each row, so a vine, a tail, a leg or an antenna isn't a back to sit
+-- on. nil where nothing is that wide (a thin one is all thin parts). Pure.
+F.SEAT_THICK = 4
+function F.thick(rows, y0, y1, w)
+  local out, a, b = {}, nil, nil
+  for y = y0 or 1, y1 or 0 do
+    local row = rows[y]
+    if row then
+      local xs = {}
+      for x in pairs(row) do xs[#xs + 1] = x end
+      table.sort(xs)
+      local i = 1
+      while i <= #xs do
+        local j = i
+        while j < #xs and xs[j + 1] == xs[j] + 1 do j = j + 1 end
+        if xs[j] - xs[i] + 1 >= w then
+          out[y] = out[y] or {}
+          for k = i, j do out[y][xs[k]] = true end
+          if not a then a = y end
+          b = y
+        end
+        i = j + 1
+      end
+    end
+  end
+  if not a then return nil end
+  return out, a, b
 end
 
 function F.settle(frames, shifts, seat, facing, feet, cx, R)
@@ -2889,6 +3197,11 @@ function F.settle(frames, shifts, seat, facing, feet, cx, R)
   local bodies, low, xc, yc = {}, nil, nil, nil
   for i, fr in ipairs(frames) do
     local rows, y0, y1 = F.bodyRows(fr[1], fr[2], fr[3])
+    -- (1.4.0: side on, its thick body only; a thin one as it is)
+    if facing == "left" then
+      local tr, ta, tb = F.thick(rows, y0, y1, F.SEAT_THICK)
+      if tr then rows, y0, y1 = tr, ta, tb end
+    end
     local down = (shifts and shifts[i - 1]) or 0
     if not yc then
       local sx, sy, n = 0, 0, 0
@@ -2931,6 +3244,38 @@ function F.settle(frames, shifts, seat, facing, feet, cx, R)
     return worst
   end
   local side = facing == "left" or facing == "right"
+  if facing == "left" and R.shell and not R.back then
+    -- (1.4.0) on the shell: past the neck, toward the tail, feet on its top
+    local rows, y0, y1 = F.bodyRows(frames[1][1], frames[1][2], frames[1][3])
+    local xmin, xmax = nil, nil
+    for y = y0 or 1, y1 or 0 do
+      for x in pairs(rows[y] or {}) do
+        if not xmin or x < xmin then xmin = x end
+        if not xmax or x > xmax then xmax = x end
+      end
+    end
+    if xmin then
+      local c0, c1 = riderCols(cx, 0, R)
+      local dx = floor(xmin + F.SHELL_X * (xmax - xmin) - (c0 + c1) / 2 + 0.5)
+      local a, b = riderCols(cx, dx, R)
+      if b - a >= 6 then a, b = a + 2, b - 2 end
+      local tops = {}
+      for x = a, b do
+        for y = y0, y1 do
+          if rows[y] and rows[y][x] then tops[#tops + 1] = y break end
+        end
+      end
+      if #tops > 0 then
+        table.sort(tops)
+        local out = {}
+        for k, v in pairs(seat) do out[k] = v end
+        out.dx = dx
+        out.seatH = feet - (tops[math.ceil(#tops / 2)] + F.SEAT_ON) - 1
+        out.settled, out.lift = true, max(0, out.seatH - Mount.SINK)
+        return out
+      end
+    end
+  end
   if facing == "left" and R.back then
     local rows, y0, y1 = F.bodyRows(frames[1][1], frames[1][2], frames[1][3])
     local xmin, xmax = nil, nil
@@ -2982,7 +3327,7 @@ function F.settle(frames, shifts, seat, facing, feet, cx, R)
   local want = xc - floor((c0 + c1) / 2 + 0.5)
   if facing == "left" then want = want + F.SEAT_REAR elseif facing == "right" then want = want - F.SEAT_REAR end
   if not side then want = dx0 end
-  local best, bestScore, bestCost = nil, -1, nil
+  local cands, top = {}, -1
   for dx = want - F.SEAT_REACH, want + F.SEAT_REACH do
     local edge, share = seatAt(dx)
     if edge then
@@ -2995,11 +3340,17 @@ function F.settle(frames, shifts, seat, facing, feet, cx, R)
         local score = min(rested(dx, hh), F.SEAT_TOUCH) + min(share, F.SEAT_REST)
         -- near there, and on top rather than down its side
         local cost = abs(dx - want) + edge * 0.15 + low1
-        if score > bestScore or (score == bestScore and cost < bestCost) then
-          best, bestScore, bestCost = { dx, hh }, score, cost
-        end
+        cands[#cands + 1] = { dx, hh, score, cost }
+        if score > top then top = score end
       end
     end
+  end
+  -- (1.4.0) the nearest good seat to its middle, not the best-resting one
+  -- anywhere in reach: a back with gaps in it (coils, spines) still beats a
+  -- solid head at the front
+  local best, bestCost = nil, nil
+  for _, c in ipairs(cands) do
+    if c[3] >= top - F.SEAT_GOOD and (not bestCost or c[4] < bestCost) then best, bestCost = { c[1], c[2] }, c[4] end
   end
   if not best then return seat end
   -- (never on its head: side on (seen facing left), sat on the highest point
@@ -3013,6 +3364,9 @@ function F.settle(frames, shifts, seat, facing, feet, cx, R)
       if not peak or y < peak then peak = y end
     end
     local W = xmax and (xmax - xmin + 1) or 0
+    local lowest = peak
+    for _, y in pairs(top) do if y > lowest then lowest = y end end
+    for y in pairs(bodies[1].rows) do if y > lowest then lowest = y end end
     local function along(dx)
       local c0, c1 = cols(dx)
       return ((c0 + c1) / 2 - xmin) / max(1, W)
@@ -3023,7 +3377,9 @@ function F.settle(frames, shifts, seat, facing, feet, cx, R)
       for dx = best[1] + 1, best[1] + floor(W / 2) do
         if along(dx) > F.RIDE_BACK_TO then break end
         local e, share = seatAt(dx)
-        if e and share >= F.SEAT_REST and e >= edge + F.SEAT_NECK
+        -- (1.4.0: a back, not a tail far down its body: no lower than the
+        -- upper part of it)
+        if e and share >= F.SEAT_REST and e >= edge + F.SEAT_NECK and e <= peak + F.SEAT_DROP_MAX * (lowest - peak)
             and rested(dx, feet - e - 1) >= F.SEAT_TOUCH then
           found, extra = { dx, feet - e - 1 }, extra + 1
           if extra >= 3 then break end      -- (clear of the neck)
@@ -3040,11 +3396,253 @@ function F.settle(frames, shifts, seat, facing, feet, cx, R)
 end
 
 -- (the layered view coming toward you sits you behind its head instead)
+-- (1.4.0) Your feet ON it, whatever placed you: on every frame of its walk
+-- (`frames`, frame i its body `shifts[i-1]` px lower, or lined up already),
+-- at least half of your lower edge has its body right under it or behind
+-- it. Where it doesn't (a small Pokemon, one drawn small by WoobleView, a
+-- swimmer low in the water, a back that slopes away), you're lowered until
+-- it does -- never raised, and never further than you must. Pure.
+F.TOUCH_SHARE = 0.5
+F.TOUCH_DROP = 48
+function F.touch(frames, shifts, seat, feet, cx, R)
+  if not (seat and seat.seatH and frames and #frames > 0) then return seat end
+  R = F.riderSpec(R)
+  local c0, c1 = riderCols(cx, seat.dx or 0, R)
+  if c1 - c0 >= 6 then c0, c1 = c0 + 1, c1 - 1 end
+  -- (of your columns over it at all: a neck narrower than you is still under
+  -- you, and you aren't lowered past it to its widest part)
+  local over = {}
+  for i, fr in ipairs(frames) do
+    local cols = {}
+    for y = fr[2], fr[3] do
+      local row = fr[1][y]
+      if row then for x = c0, c1 do if row[x] then cols[x] = true end end end
+    end
+    over[i] = cols
+  end
+  local function share(h)
+    local worst = 1
+    for i, fr in ipairs(frames) do
+      local rows = fr[1]
+      local edge = feet - h - 1 + ((shifts and tonumber(shifts[i - 1])) or 0)
+      local a, b = rows[edge], rows[edge + 1]
+      local n, on = 0, 0
+      for x = c0, c1 do
+        if over[i][x] then
+          n = n + 1
+          if (a and a[x]) or (b and b[x]) then on = on + 1 end
+        end
+      end
+      worst = min(worst, n > 0 and on / n or 0)
+    end
+    return worst
+  end
+  local h0 = floor(seat.seatH + 0.5)
+  if share(h0) >= F.TOUCH_SHARE then return seat end
+  -- (a body narrower than you: as much of you on it as it has room for)
+  local most = 0
+  for d = 1, F.TOUCH_DROP do most = max(most, share(h0 - d)) end
+  if most <= 0 then return seat end
+  local want = min(F.TOUCH_SHARE, most)
+  for d = 1, F.TOUCH_DROP do
+    if share(h0 - d) >= want then
+      local out = {}
+      for k, v in pairs(seat) do out[k] = v end
+      out.seatH = h0 - d
+      out.lift = out.seatH - Mount.SINK
+      out.touched = d
+      return out
+    end
+  end
+  return seat
+end
+
+-- (1.4.0) Art that just carries you on top (GBC, party icons, the Untamed
+-- mods: no head or tail drawn in front of you), coming toward you or going
+-- away: your feet on its top, a pixel or two over it, not sunk into it --
+-- where its top is under your middle on every frame. Pure.
+function F.onTop(frames, shifts, seat, facing, feet, cx, R)
+  if not (seat and seat.seatH and frames and #frames > 0 and (facing == "up" or facing == "down")) then return seat end
+  if type(R) == "table" and R.layered then return seat end
+  R = F.riderSpec(R)
+  local c0, c1 = riderCols(cx, seat.dx or 0, R)
+  if c1 - c0 >= 6 then c0, c1 = c0 + 1, c1 - 1 end
+  local edge = nil
+  for i, fr in ipairs(frames) do
+    local rows, y0, y1 = F.bodyRows(fr[1], fr[2], fr[3])
+    local down = (shifts and tonumber(shifts[i - 1])) or 0
+    local tops = {}
+    for x = c0, c1 do
+      for y = y0 or 1, y1 or 0 do
+        if rows[y] and rows[y][x] then tops[#tops + 1] = y - down break end
+      end
+    end
+    if #tops > 0 then
+      table.sort(tops)
+      local t = tops[math.ceil(#tops / 2)] + F.SEAT_ON
+      if not edge or t > edge then edge = t end
+    end
+  end
+  if not edge then return seat end
+  local out = {}
+  for k, v in pairs(seat) do out[k] = v end
+  out.seatH = feet - edge - 1
+  out.lift = out.seatH - Mount.SINK
+  return out
+end
+
+-- (1.4.0) A Pokemon with a shell on its back (Lapras, the turtles): you
+-- ride on the shell, every way you go. Coming toward you or going away the
+-- top of what's drawn is its head and neck, so the seat there is taken from
+-- the side view, which sees the shell: the same height over the ground,
+-- kept centred (F.measureRideSeat).
+F.SHELLS = {
+  [7] = true, [8] = true, [9] = true,          -- Squirtle, Wartortle, Blastoise
+  [131] = true,                                -- Lapras
+  [324] = true,                                -- Torkoal
+  [387] = true, [388] = true, [389] = true,    -- Turtwig, Grotle, Torterra
+  [564] = true, [565] = true,                  -- Tirtouga, Carracosta
+  [776] = true,                                -- Turtonator
+  [833] = true, [834] = true,                  -- Chewtle, Drednaw
+}
+F.SHELL_X = 0.7
+function F.shellOf(art)
+  if not art then return false end
+  local key = art.dex or (art.r and art.r.dex)
+  return F.SHELLS[tonumber(key) or -1] == true
+end
+
+-- (1.4.0) Coming toward you or going away, you sit on its middle: over the
+-- line its body is mirrored about, not its tile's middle (a sheet's art can
+-- stand a few px off it: a Lapras, and anything WoobleView grows). That line
+-- is the median of each row's middle, so a tail or a wing out to one side
+-- doesn't pull you after it. Pure.
+function F.centre(frames, seat, facing, cx, R)
+  if not (seat and frames and frames[1] and (facing == "up" or facing == "down")) then return seat end
+  R = F.riderSpec(R)
+  -- (each frame's line, then their mean: a walk that sways sideways keeps
+  -- you on its middle on average)
+  local sum, n = 0, 0
+  for _, fr in ipairs(frames) do
+    local rows, y0, y1 = F.bodyRows(fr[1], fr[2], fr[3])
+    local mids = {}
+    for y = y0 or 1, y1 or 0 do
+      local row = rows[y]
+      if row then
+        local a, b = nil, nil
+        for x in pairs(row) do
+          if not a or x < a then a = x end
+          if not b or x > b then b = x end
+        end
+        if a then mids[#mids + 1] = (a + b + 1) / 2 end
+      end
+    end
+    if #mids > 0 then
+      table.sort(mids)
+      sum, n = sum + mids[math.ceil(#mids / 2)], n + 1
+    end
+  end
+  if n == 0 then return seat end
+  local axis = sum / n
+  -- (your own middle, as you're drawn: your lower edge's)
+  local mine = floor(cx) + (R.x0 + R.x1 + 1) / 2
+  local out = {}
+  for k, v in pairs(seat) do out[k] = v end
+  out.dx = floor(axis - mine + 0.5)
+  return out
+end
+
 local function settles(facing, R)
   return not (facing == "down" and type(R) == "table" and R.layered)
 end
 
+-- (1.4.0) where the body stands in `frames`: the mean over its frames of the
+-- line it is mirrored about (each row's middle, their median) and its
+-- highest row on its first frame. Pure.
+function F.bodyAxis(frames)
+  local sum, n, top = 0, 0, nil
+  for i, fr in ipairs(frames) do
+    local rows, y0, y1 = F.bodyRows(fr[1], fr[2], fr[3])
+    local mids = {}
+    for y = y0 or 1, y1 or 0 do
+      local row = rows[y]
+      if row then
+        local a, b = nil, nil
+        for x in pairs(row) do
+          if not a or x < a then a = x end
+          if not b or x > b then b = x end
+        end
+        if a then
+          mids[#mids + 1] = (a + b + 1) / 2
+          if i == 1 and (not top or y < top) then top = y end
+        end
+      end
+    end
+    if #mids > 0 then
+      table.sort(mids)
+      sum, n = sum + mids[math.ceil(#mids / 2)], n + 1
+    end
+  end
+  if n == 0 then return nil end
+  return sum / n, top
+end
+
+local function withAxis(seat, frames, first)
+  if not seat then return seat end
+  -- (art whose every frame moves you with its body: on the frame they're
+  -- measured against, its first)
+  local okA, axis, top = pcall(F.bodyAxis, first and { frames[1] } or frames)
+  if okA and axis then seat.axis, seat.bodyTop = axis, top end
+  return seat
+end
+
+-- (1.4.0) Facing right is facing left in a mirror, whatever the art: some
+-- draw their right-facing frames apart (PMD, Crobat's wings in another beat),
+-- not as the left ones mirrored. So you're seated facing left, and facing
+-- right you sit as far the other way from the line its body is mirrored
+-- about, as high over its top -- the same spot on the Pokemon.
 function F.measureRideSeat(art, facing, clock, R)
+  if (facing == "up" or facing == "down") and F.shellOf(art) then
+    local seat = F.measureSideSeat(art, facing, clock, R)
+    if not seat then return nil end
+    local okL, left = pcall(F.measureSideSeat, art, "left", clock, R)
+    if not (okL and left and left.seatH) then return seat end
+    local out = {}
+    for k, v in pairs(seat) do out[k] = v end
+    out.seatH = max(seat.seatH or left.seatH, left.seatH)
+    out.lift = out.seatH - Mount.SINK
+    out.shell = true
+    return out
+  end
+  return F.measureSideSeat(art, facing, clock, R)
+end
+
+function F.measureSideSeat(art, facing, clock, R)
+  -- (art drawn facing right as its left frames flipped -- HG/SS, GBC, icons
+  -- -- is already seated as their mirror, F.settle; PMD draws its own)
+  if facing ~= "right" or not (art and art.style == "pmd") then return F.measureSeatFacing(art, facing, clock, R) end
+  local seat = F.measureSeatFacing(art, "right", clock, R)
+  if not (seat and seat.axis) then return seat end
+  local Rr = F.riderSpec(R)
+  local Rl = {}
+  for k, v in pairs(Rr) do Rl[k] = v end
+  Rl.x0, Rl.x1 = -Rr.x1 - 1, -Rr.x0 - 1
+  Rl.key = tostring(Rr.key) .. ":mirror"
+  local okL, left = pcall(F.measureSeatFacing, art, "left", clock, Rl)
+  if not (okL and left and left.axis and left.seatH and seat.bodyTop and left.bodyTop) then return seat end
+  local c = floor(SHIFT_W / 2)
+  local midL = c + (left.dx or 0) + (Rl.x0 + Rl.x1 + 1) / 2
+  local want = seat.axis - (midL - left.axis)
+  local out = {}
+  for k, v in pairs(seat) do out[k] = v end
+  out.dx = floor(want - c - (Rr.x0 + Rr.x1 + 1) / 2 + 0.5)
+  out.seatH = left.seatH + (left.bodyTop - seat.bodyTop)
+  out.lift = out.seatH - Mount.SINK
+  out.mirrored = true
+  return out
+end
+
+function F.measureSeatFacing(art, facing, clock, R)
   local G = love and love.graphics
   if not (art and G and G.newCanvas and G.setCanvas and G.push and G.pop and G.origin and G.clear) then
     return nil
@@ -3054,12 +3652,20 @@ function F.measureRideSeat(art, facing, clock, R)
     if not okC or not c then return nil end
     shiftCanvas = c
   end
+  if F.shellOf(art) and art.style ~= "pmd" and not F.layered(art) then
+    local spec = {}
+    for k, v in pairs(F.riderSpec(R)) do spec[k] = v end
+    spec.shell = true
+    R = spec
+  end
   if F.layered(art) then
     local spec = {}
     for k, v in pairs(F.riderSpec(R)) do spec[k] = v end
     spec.layered = true
     spec.tailUp = F.tailUp(art)
     spec.back = F.backOf(art)
+    spec.downHide = F.downHideOf(art)
+    spec.shell = art.style ~= "pmd" and F.shellOf(art) or nil
     R = spec
   end
   local frames, datas, shifts = {}, {}, {}
@@ -3086,7 +3692,7 @@ function F.measureRideSeat(art, facing, clock, R)
       if #frames == 0 then return nil end
       local okS, seat = pcall(F.seatOverColumns, frames, facing, SHIFT_H - CELL, SHIFT_W / 2, R)
       if not okS then V.warnOnce("flight.seat_frames", seat) return nil end
-      return seat
+      return withAxis(seat, frames, true)
     end
   end
   local samples = beatArt and beats or F.RIDE_SAMPLES
@@ -3126,9 +3732,28 @@ function F.measureRideSeat(art, facing, clock, R)
   if not okS then V.warnOnce("flight.seat_frames", seat) return nil end
   if settles(facing, R) then
     local okT, t = pcall(F.settle, frames, beatArt and shifts or nil, seat, facing, SHIFT_H - CELL, SHIFT_W / 2, R)
+    -- (1.4.0) going away on HG/SS art, never lifted up onto a crest or a
+    -- wing beyond the back it measured (Ho-Oh)
+    if okT and facing == "up" and type(R) == "table" and R.layered and seat and seat.seatH
+        and t and t.seatH and t.seatH > seat.seatH + F.SETTLE_RISE_UP then
+      okT, t = true, seat
+    end
     if okT then seat = t else V.warnOnce("flight.settle", t) end
   end
-  return seat
+  -- (a party icon looks the same whichever way you go: on its top middle)
+  local as = art.style == "icon" and "down" or facing
+  local okC, c = pcall(F.centre, frames, seat, as, SHIFT_W / 2, R)
+  if okC then seat = c else V.warnOnce("flight.centre", c) end
+  local okO, o = pcall(F.onTop, frames, beatArt and shifts or nil, seat, as, SHIFT_H - CELL, SHIFT_W / 2, R)
+  if okO then seat = o else V.warnOnce("flight.on_top", o) end
+
+  -- (coming toward you with something standing above its head -- a tail,
+  -- a mane: you're seated against its head, measured, and stay there)
+  if not (facing == "down" and type(R) == "table" and R.layered and R.tailUp) then
+    local okU, u = pcall(F.touch, frames, beatArt and shifts or nil, seat, SHIFT_H - CELL, SHIFT_W / 2, R)
+    if okU then seat = u else V.warnOnce("flight.touch", u) end
+  end
+  return withAxis(seat, frames)
 end
 
 -- The surf ride, drawn where the player is drawn (as F.drawRide): the
@@ -3179,7 +3804,9 @@ function F.drawSurfRide(px, py, camX, camY, drawRider)
   local lift = A + floor(seatH + 0.5) - Mount.SINK - shift
   -- (1.3.5) water art floats where it floats (a flat fish lies below the
   -- line): the seat on it stands; only art you were put on by height is held up
-  if not (art.water and geo.ride and geo.ride.settled) then lift = max(F.SURF_WATERLINE - Mount.SINK, lift) end
+  -- (1.4.0: on any of its seats measured on its body; a small swimmer, or one
+  -- WoobleView draws small, keeps you on its back, not over it)
+  if not (art.water and geo.ride) then lift = max(F.SURF_WATERLINE - Mount.SINK, lift) end
   local Rs = F.riderShape(facing)
   local pad = Rs and Rs.pad or 0
   -- (1.3.5) drawn whole, your feet on the seat line: nothing of you is cut
@@ -3455,6 +4082,9 @@ local function takeOff(game, mon)
   if not okB then
     V.warn("flight.begin", err)
     F.abort("failed")
+  elseif err == false then
+    -- (no follower mod to draw it: the game's own FLY, the town map)
+    V.try("flight.map", A.mapFly, game, mon)
   end
 end
 

@@ -44,6 +44,11 @@ R.LOOK_EVERY = 120        -- frames between looks for the follower mods' menus
 local abs = math.abs
 
 local function F() return V.flight end
+-- in the air (a roof, a rock or a clifftop is not: you ride and fly from there)
+local function airborne(Fl)
+  if type(Fl.airborne) == "function" then return Fl.airborne() end
+  return Fl.aloft() == true
+end
 local function arm() return V.flightArm end
 
 -- ------- who can be ridden ------------------------------------------------------
@@ -97,7 +102,8 @@ end
 function R.rowsFor(mon)
   local out = {}
   local Fl, A = F(), arm()
-  if not (Fl and A) or Fl.aloft() then return out end
+  -- (1.4.0: on a roof, a rock or a clifftop too -- not in the air)
+  if not (Fl and A) or airborne(Fl) then return out end
   local surfing = A.surfing and select(2, pcall(A.surfing)) == true
   if surfing then return out end
   -- Fly only under the sky; Ride anywhere but a building's inside (a
@@ -159,7 +165,7 @@ function R.stop(reason)
     sameMap = okK and key == rd.mapKey
   end
   rd.on, rd.mon, rd.art, rd.geo = false, nil, nil, {}
-  if Fl and not Fl.aloft() then
+  if Fl and not airborne(Fl) then
     if A and A.placeFollowers and sameMap and reason ~= "warp" then
       V.try("ride.followers_place", A.placeFollowers)
     end
@@ -353,7 +359,7 @@ function R.frame(input)
 
   if not R.riding() then R.mapNow = nil return end
   -- off its back: taking off, the water, the bicycle, the game's own FLY
-  if Fl.aloft() then R.stop("fly") return end
+  if airborne(Fl) then R.stop("fly") return end
   if A.flyDeparting and select(2, pcall(A.flyDeparting)) == true then R.stop("fly") return end
   -- a new map: through a door into a building (not a Pokemon-friendly one)
   -- gets you off; caves, the outdoors and friendly buildings keep you on

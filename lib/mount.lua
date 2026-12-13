@@ -852,10 +852,13 @@ end
 
 -- ------- resolution -----------------------------------------------------------
 
+-- (1.4.0) only a follower mod's art carries you: riding, FLIGHT and the surf
+-- ride need one of the four installed. The party icons (iconGen1..3, kept
+-- for reference and tests) no longer stand in.
 M.ORDER = {
-  [1] = { vividWorldsOg, untamedTohjo, iconGen1 },
-  [2] = { vividWorldsOg, untamedTohjo, iconGen2 },
-  [3] = { wildsOfHoenn, untamedAdvanced, iconGen3 },
+  [1] = { vividWorldsOg, untamedTohjo },
+  [2] = { vividWorldsOg, untamedTohjo },
+  [3] = { wildsOfHoenn, untamedAdvanced },
 }
 M.SOURCES = { wildsOfHoenn = wildsOfHoenn, untamedAdvanced = untamedAdvanced,
   vividWorldsOg = vividWorldsOg, untamedTohjo = untamedTohjo,

@@ -763,6 +763,9 @@ function M.install()
   local COLL_DOORS = { [0x71] = true, [0x75] = true, [0x79] = true, [0x7d] = true }
   local COLL_ENTRY = { [0x70] = true, [0x71] = true, [0x75] = true, [0x76] = true, [0x78] = true,
                        [0x79] = true, [0x7d] = true, [0x7e] = true }
+  -- warp carpets leading down (0x70) and up (0x78): the way the gate's
+  -- roof lies from them
+  local GATE_CARPET = { [0x70] = { 1 }, [0x78] = { -1 } }
   local roofCache = setmetatable({}, { __mode = "k" })
   local function cellPalettes(map, cx, cy, out)
     for j = 0, 1 do
@@ -1003,6 +1006,47 @@ function M.install()
               roofs[key] = nil
               changed = true
               break
+            end
+          end
+        end
+      end
+    end
+    -- (1.4.0) a gatehouse cut by the map's edge: a route's gate stands on
+    -- the seam between two maps, its front wall on one and its roof on the
+    -- other (Route 29's gate to Route 46: the roof is Route 46's bottom
+    -- rows, under the gate's warp carpets). Building cells running from a
+    -- warp carpet straight to the map's edge, at most 4 deep and no wall
+    -- among them, are that roof, with the cells beside them in their rows
+    -- drawn with the same tiles (never past a wall).
+    for cy = 0, H - 1 do
+      for cx = 0, W - 1 do
+        -- (a carpet leading down or up through the gate: a left or right
+        -- one has the gate beside it, its roof found as any other)
+        local dirs = GATE_CARPET[map:cellCollision(cx, cy)]
+        if dirs then
+          for _, d in ipairs(dirs) do
+            local k, cells = 1, {}
+            while k <= 4 and cy + k * d >= 0 and cy + k * d < H and bld(cx, cy + k * d)
+                and wallKind(cx, cy + k * d) ~= "w" do
+              cells[#cells + 1] = cy + k * d
+              k = k + 1
+            end
+            local y = cy + k * d
+            if #cells > 0 and (y < 0 or y >= H) then
+              local set = {}
+              for _, yy in ipairs(cells) do addAll(bld(cx, yy), set) end
+              for _, yy in ipairs(cells) do
+                roofs[yy * W + cx] = true
+                for _, st in ipairs({ -1, 1 }) do
+                  local xx = cx + st
+                  local c = bld(xx, yy)
+                  while c and not doorAt(xx, yy) and wallKind(xx, yy) ~= "w" and shares(c, set) do
+                    roofs[yy * W + xx] = true
+                    xx = xx + st
+                    c = bld(xx, yy)
+                  end
+                end
+              end
             end
           end
         end
@@ -1701,7 +1745,9 @@ function M.install()
       local base = World[name]
       if type(base) == "function" then
         World[name] = function(self, ...)
-          if F.aloft() then return false end
+          if name == "interact" then
+            if F.talkBlocked() then return false end
+          elseif F.aloft() then return false end
           return base(self, ...)
         end
       end

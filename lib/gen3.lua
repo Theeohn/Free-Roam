@@ -1885,7 +1885,7 @@ function M.install()
     if Field and type(Field.interact) == "function" and not Field.freeRoamFlightHook then
       local innerTalk = Field.interact
       Field.interact = function(...)
-        if F.aloft() then return nil end
+        if F.talkBlocked() then return nil end
         return innerTalk(...)
       end
       Field.freeRoamFlightHook = true

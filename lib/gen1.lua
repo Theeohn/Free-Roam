@@ -1111,7 +1111,7 @@ function M.install()
     local innerTalk = OverworldState.interact
     if type(innerTalk) == "function" then
       function OverworldState:interact(...)
-        if F and F.aloft() then return nil end
+        if F and F.talkBlocked() then return nil end
         return innerTalk(self, ...)
       end
     end
