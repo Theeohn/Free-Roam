@@ -3,6 +3,29 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.3.5] - 2026-12-12
+
+### Fixed
+- **No more half a head.** Flying over tall grass in Gold / Silver / Crystal
+  could leave only the top of your head showing.
+- **You sit on its back.** Riding, flying and surfing put your feet on the
+  Pokémon's back instead of floating beside it or standing on its head, neck
+  or wing. Facing right mirrors facing left. White Kyurem, Zekrom and
+  Giratina have hand-placed seats.
+- **Head and tail in the right order** (HG/SS and PMD art): walking down, the
+  head hides your lower half, never your face; walking up, you're in front of
+  the tail and behind the head.
+- **Tall fliers stay on screen** by flying a little lower.
+- **Glows aren't treated as body,** so you don't hover over a glowing giant.
+- **Flat surfers** such as Arrokuda carry you on them, not above them.
+- **Alternate forms draw their own art** instead of a party icon.
+- **Vivid Worlds OG's GBC art** is recognised when it stands in for a missing
+  HG/SS sheet.
+
+### Changed
+- You're always drawn whole. The Pokémon's head or tail may pass in front of
+  you where perspective calls for it.
+
 ## [1.3.4] - 2026-12-12
 
 ### Fixed

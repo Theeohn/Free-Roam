@@ -64,10 +64,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.3.4.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.3.5.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.3.4.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.3.5.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -313,7 +313,8 @@ choose FLY again: the game's own town map opens, and picking a town flies
 you there the usual way.
 
 **Riding.** Your Pokémon flies under you, nearly two tiles above its shadow, with
-you sitting on its back. The shadow sits a little way up the tile you're
+you sitting on its back (a very tall Pokémon flies a little lower, so you
+stay on screen). The shadow sits a little way up the tile you're
 over (7 pixels above its bottom edge), right where your feet come down when
 you land. The two of you bob together in time with its wings
 (a beat every 10.5 frames), so you never shift against it. If the Pokémon's
@@ -447,16 +448,21 @@ pace**, with or without the running shoes. The Pokémon is drawn under you,
 walking its own walk, with you seated on its back, so Emerald Lens and
 other player-sprite mods ride along. Where you sit is read from that
 Pokémon's own art (HG/SS, PMD, GBC, GBA or its party icon), as it's drawn,
-WoobleView's sizes included. You're always drawn whole and in front of it,
-whichever way you face, never cut off at the waist or hidden behind its
-head, and tall grass isn't laid over you. Your feet rest on its back, so it
-shows beneath you. You stay on its body through every step of its walk:
-on HG/SS, GBC and GBA art the seat fits the body all its walk frames share,
-and on PMD art, which animates itself, you move with its body frame by
-frame. You're seated as you're drawn: your sprite's own height, hips and feet
-are read off the art the game really draws for you, on every game, so
-Emerald Lens's looks (Game Boy or NDS-sized), any other player-sprite mod's,
-or the game's own all sit right. While you
+WoobleView's sizes included. You're always drawn whole, never cut off at
+the waist, and tall grass isn't laid over you. Your feet rest just on its
+back and the rest of you is above them. Seen from the side, you sit on the
+back, not the head or a wing, and facing right mirrors facing left. With the
+HG/SS and PMD styles (Wilds of Hoenn, and Vivid Worlds OG's HG/SS), walking
+down puts its head in front of your lower half and leaves your face clear,
+and walking up shows its tail behind you and its head beyond you. With GBC
+art, party icons and the Untamed mods you're drawn straight on top. You stay
+on its body through every step of its walk: on HG/SS, GBC and GBA art the
+seat fits the body all its walk frames share, and on PMD art, which animates
+itself, you move with its body frame by frame. You're seated as you're
+drawn: your sprite's own height, hips and feet are read off the art the game
+really draws for you, on every game, so Emerald Lens's looks (Game Boy or
+NDS-sized), any other player-sprite mod's, or the game's own all sit right.
+While you
 ride, the follower is out of sight because it's under you. **B** while
 standing still gets you off, and the follower steps back in beside you. The
 bicycle, Surf, taking off, the game's own FLY, a blackout or a loaded game

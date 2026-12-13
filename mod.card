@@ -19,6 +19,7 @@ return {
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
+      "1.3.5: your feet rest on the back of what you ride, fly or surf on, with its head or tail in front of you where it should be; no more half-head in Crystal tall grass",
       "1.3.4: bridges can be landed on; ledge hops carry the mount; the rider is never cut off at the waist; fishing from the air casts from the seat down to the water; only SURF-capable followers follow on water",
       "FREE ROAM: ON / OFF -- OFF restores the normal grid walk on the next frame",
       "STICK 360: ON / OFF -- OFF makes the stick act like a d-pad",
@@ -66,7 +67,7 @@ return {
       "FLIGHT: a save on a roof or rock with no ground within 24 tiles does not happen (Red/Blue/Yellow's menu still prints its saved text)",
       "FLIGHT: landing on Cycling Road does not put you on the bicycle; while diving FLY goes straight to the map",
       "FLIGHT: the GBA games mark no tile as a roof, so their roofs come from a list of the original tilesets' roof tiles (checked building by building: faces, steep cones and domes left off); Hoenn's sandy slopes can't be landed on; a mod's own tileset is read from its art, which can miss an odd building; the pointed boulders and sea rocks of Hoenn and the Sevii Islands are too pointy to land on, and Red / Blue / Yellow have no free-standing rocks",
-      "FLIGHT: built and tested headlessly against the engine and the companion mods' real exports; 1.3.4 checked with the four follower mods' real renderers and art; not yet play-tested on a real game",
+      "FLIGHT: built and tested headlessly against the engine and the companion mods' real exports; 1.3.5 seats checked by eye on rendered sheets of the follower mods' art; not yet play-tested on a real game",
     },
   },
   credits = {
