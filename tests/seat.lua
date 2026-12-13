@@ -54,7 +54,7 @@ do
   local r = F.rideSeat(rows, y0, y1, "right", FEET, CX)
   check(l.lift == r.lift and l.dx == -r.dx, "the same seat both ways on a symmetric body", l.dx .. " / " .. r.dx)
   local d = F.rideSeat(rows, y0, y1, "down", FEET, CX)
-  check(d.behind and covered(rows, d) == F.RIDER_W, "coming toward you: behind it, its edge hidden all across")
+  check(not d.behind and covered(rows, d) >= F.RIDER_W * 0.5, "coming toward you: on its back, drawn over it")
   check(FEET - d.lift - F.RIDER_H[3] <= 66 - F.RIDER_PEEK_MIN, "...its head over the Pokemon's", d.lift)
 end
 
@@ -198,7 +198,7 @@ do
   local d1 = { shape({ { 40, 60, 60, 99 } }) }
   local d2 = { shape({ { 40, 60, 60, 99 } }) }
   local d = F.seatOverColumns({ d1, d2 }, "down", FEET, CX)
-  check(d.behind and F.seatScore({ d1, d2 }, d, FEET, CX) == F.RIDER_W, "coming toward you: hidden on every frame")
+  check(not d.behind and F.seatScore({ d1, d2 }, d, FEET, CX) == F.RIDER_W, "coming toward you: on the body on every frame")
 end
 
 -- (1.3.2) too little body in common: the seat that fits every frame best
@@ -231,8 +231,8 @@ do
   local body, b0, b1 = shape({ { 40, 60, 60, 99 } })
   local short = F.rideSeat(body, b0, b1, "down", FEET, CX, { h = 19, x0 = -5, x1 = 4, pad = 0 })
   local tall = F.rideSeat(body, b0, b1, "down", FEET, CX, { h = 30, x0 = -5, x1 = 4, pad = 0 })
-  check(short.behind and tall.behind and FEET - short.lift - 19 <= 60 - F.RIDER_PEEK_MIN
-    and FEET - tall.lift - 30 <= 60 - F.RIDER_PEEK_MIN, "seated behind: the head shows whatever its height")
+  check(not short.behind and not tall.behind and short.lift == tall.lift,
+    "a taller rider sits on the same spot of the back", short.lift .. " / " .. tall.lift)
   -- wider hips need more body under them
   local narrow, n0, n1 = shape({ { 45, 70, 55, 99 } })
   local wide = F.rideSeat(narrow, n0, n1, "down", FEET, CX, { h = 24, x0 = -9, x1 = 7, pad = 0 })

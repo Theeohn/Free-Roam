@@ -56,9 +56,11 @@ local function vwogRenderer(key, shiny, style)
   return { presentation = "land",
     imagePath = function(self)
       local pres = self.presentation
-      if pres == "levitates" and key == 164 then return "assets/true_size18/levitates/164-normal.png" end
-      if pres == "swimming" and key == 131 then return "assets/true_size18/swimming/131-normal.png" end
-      return "assets/true_size18/hgss/" .. key .. "-normal.png"
+      -- (its GBC style's sheets live under gsc/, HG/SS's under true_size18/)
+      local root = style == "followers" and "assets/gsc/" or "assets/true_size18/"
+      if pres == "levitates" and key == 164 then return root .. "levitates/164-normal.png" end
+      if pres == "swimming" and key == 131 then return root .. "swimming/131-normal.png" end
+      return root .. (style == "followers" and "" or "hgss/") .. key .. "-normal.png"
     end,
     headLift = function() return 28 end,
     draw = function(self, x, y, camX, camY, facing, pose)
@@ -114,7 +116,10 @@ end
 
 local inp = H.newInput()
 local fakeSprite = { draws = {} }
-function fakeSprite:draw(px, py) self.draws[#self.draws + 1] = { px, py, H.scissorNow() } end
+function fakeSprite:draw(px, py, ...)
+  local oamRow = select(9, ...)
+  self.draws[#self.draws + 1] = { px, py, H.scissorNow(), oamRow }
+end
 local p = setmetatable({ cellX = 3, cellY = 3, px = 48, py = 48, facing = "down", moving = false,
   animClock = 0, turnTimer = 0, sprite = fakeSprite }, { __index = PlayerG2 })
 local texts = {}
@@ -370,10 +375,23 @@ local r = fakeSprite.draws[#fakeSprite.draws]
 check(r ~= nil, "rider drawn by the player's own draw")
 if r then
   check(r[2] < p.py - F.altitude(), "rider lifted onto its back", r[2] - p.py)
-  check(r[3] ~= nil, "rider clipped while seated")
+  check(r[3] == nil, "rider drawn whole: nothing cut off")
 end
 check(H.depth() == 0, "graphics stack balanced", H.depth())
 check(H.scissorNow() == nil, "scissor restored")
+
+-- (1.3.5) Crystal over tall grass draws you in two passes, "bottom" then
+-- "top": the ride draws once, mount and whole rider, not a mount over your
+-- first half and then the top of your head
+do
+  local riders, mounts = #fakeSprite.draws, #vwogDraws
+  pcall(p.draw, p, 100, 50, 3, "bottom")
+  check(#fakeSprite.draws == riders and #vwogDraws == mounts, "the bottom pass draws nothing of the ride")
+  pcall(p.draw, p, 100, 50, 3, "top")
+  check(#fakeSprite.draws == riders + 1, "the top pass draws the rider once", #fakeSprite.draws - riders)
+  check(fakeSprite.draws[#fakeSprite.draws][4] == nil, "...whole, not as a top half",
+    fakeSprite.draws[#fakeSprite.draws][4])
+end
 
 -- the bob: mount and rider move together, pixel for pixel, beat for beat
 local gapSeen, gapSame, bobbed = nil, true, {}

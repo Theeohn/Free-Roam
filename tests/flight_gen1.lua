@@ -514,7 +514,7 @@ check(riderAt ~= nil, "the rider drawn through the player's own draw")
 if riderAt then
   local A = F.altitude()
   check(riderAt[2] < p.py - A, "the rider lifted above the mount's feet", riderAt[2] - p.py)
-  check(riderAt.scissor ~= nil, "the rider clipped (sunk into its back)")
+  check(riderAt.scissor == nil, "the rider drawn whole: nothing cut off")
   if riderAt.scissor then
     local clipBottom = riderAt.scissor[2] + riderAt.scissor[4]
     local riderFeet = (riderAt[2] - camY) + 16
@@ -821,7 +821,7 @@ do
   end
   local r = poses[#poses]
   check(r and r.surfing == false and r.phase == 0, "the player drawn on foot, standing (not the surf sprite)")
-  check(r and r.py < p.py and r.scissor ~= nil, "seated on its back, clipped into it", r and (r.py - p.py))
+  check(r and r.py < p.py and r.scissor == nil, "seated on its back, drawn whole", r and (r.py - p.py))
   check(p.surfing == true and rawget(p, "walkPhase") == nil, "the surf state put back after the draw")
   -- SURF RIDE off: the game's own surf sprite
   opts.surf = false

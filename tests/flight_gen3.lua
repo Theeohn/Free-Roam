@@ -385,7 +385,7 @@ check(#wohDraws > 0 and wohDraws[#wohDraws].anim == "fly", "PMD mount with a fly
   wohDraws[#wohDraws] and wohDraws[#wohDraws].anim)
 check(wohDraws[#wohDraws] and wohDraws[#wohDraws].facing == "right", "mount faces the heading")
 local rd = riderDraws[#riderDraws]
-check(rd and rd[2] < Player.py - F.altitude() and rd[3] ~= nil, "rider lifted and seated (clipped)")
+check(rd and rd[2] < Player.py - F.altitude() and rd[3] == nil, "rider lifted and seated, drawn whole")
 check(H.scissorNow() == nil and H.depth() == 0, "draw state restored")
 -- an NPC's sprite draw elsewhere is left alone
 local before = #riderDraws
@@ -752,7 +752,7 @@ do
     "LAPRAS: Wilds of Hoenn's own PMD swim (cut at its waterline), on its tile as its follower swims",
     wd and (tostring(wd.anim) .. " " .. tostring(wd.swimming) .. " " .. (wd.y - Player.py)))
   local rd = riderDraws[#riderDraws]
-  check(rd and rd[2] < Player.py and rd[3] ~= nil, "the player (the game's seated surfing pose) on its back")
+  check(rd and rd[2] < Player.py and rd[3] == nil, "the player (the game's seated surfing pose) on its back, drawn whole")
   check(H.depth() == 0 and H.scissorNow() == nil, "graphics stack and scissor restored")
   -- hopping on or off: the game's own blob
   Player.surfHopping = true
