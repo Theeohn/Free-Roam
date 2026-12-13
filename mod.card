@@ -19,6 +19,7 @@ return {
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
+      "1.4.1: on phones, tablets and handhelds (any high-DPI screen) you sat above the Pokemon you ride or fly on instead of on it -- the seat is now measured at the game's own pixels on every screen",
       "1.4.0: FIELD MOVES built in (a TM/HM in the bag lets a Pokemon that could learn the move use it where it works, on every game); you ride on the shell of Lapras and the turtles; seating reworked for WoobleView (its Species Sizes no longer float you over or sink you into the Pokemon, and its HD drawing keeps the head-in-front and water-line cuts); every seat checked to touch the Pokemon, left mirroring right, centred walking up and down",
       "1.3.5: your feet rest on the back of what you ride, fly or surf on, with its head or tail in front of you where it should be; no more half-head in Crystal tall grass",
       "1.3.4: bridges can be landed on; ledge hops carry the mount; the rider is never cut off at the waist; fishing from the air casts from the seat down to the water; only SURF-capable followers follow on water",

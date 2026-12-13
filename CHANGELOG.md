@@ -3,6 +3,19 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.4.1] - 2026-12-13
+
+### Fixed
+- **Sitting above the Pokémon instead of on it, on high-DPI screens**
+  (phones, tablets, handhelds and scaled-up desktop displays). The Pokémon
+  you ride, fly or surf on is drawn off screen and measured to find your
+  seat. On a high-DPI screen LÖVE made that hidden canvas at the screen's
+  pixel density, so the Pokémon was measured bigger than it's drawn and you
+  sat above it: on Haunter, Crobat and every other Pokémon, in every
+  direction and every game. Every canvas Free Roam measures with (the
+  Pokémon's and your own sprite's) is now at the game's own pixels on every
+  screen.
+
 ## [1.4.0] - 2026-12-13
 
 A rework of where you sit when riding, flying and surfing, and field moves

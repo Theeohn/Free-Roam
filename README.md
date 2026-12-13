@@ -64,10 +64,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.4.0.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.4.1.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.4.0.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.4.1.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
