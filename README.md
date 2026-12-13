@@ -64,10 +64,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.3.5.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.4.0.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.3.5.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.4.0.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -171,6 +171,30 @@ On diagonals the screen scrolls smoothly, the player sprite stays steady, and
 the walk animation is slowed slightly so it matches the actual speed. Walking
 from a town onto a route (or any other map edge) keeps you exactly where you
 were walking, rather than putting you back on a tile line.
+
+## Field moves
+
+Always on (no option). A Pokémon in your party can use a field move it
+doesn't know when:
+
+- you hold the TM or HM that teaches it,
+- it could learn that move (by that machine or by level), and
+- the move would work right where you are, by the game's own check: SURF
+  facing water, WATERFALL / WHIRLPOOL facing one, DIVE on a dive spot, CUT
+  facing a cuttable tree, HEADBUTT facing a Headbutt tree, ROCK SMASH facing
+  a breakable rock, STRENGTH facing a boulder, FLASH in an unlit cave, FLY /
+  TELEPORT outdoors, DIG in a cave, SWEET SCENT where wild Pokémon live,
+  SECRET POWER facing a base spot.
+
+The move then shows in its party menu, with its field moves. You still need
+the HM's badge. A move no TM/HM teaches (TELEPORT, SOFTBOILED, MILK DRINK)
+works only for a Pokémon that knows it. The menu still holds eight rows
+(CANCEL gives way first; B still backs out). With TRUE SPECIES on, FLY and
+SURF still turn away a Pokémon too small to carry you.
+
+This is QoL Comp's FIELD MOVES, now part of Free Roam. If QoL Comp's toggle
+is also on, Free Roam replaces its rows with its own, so a move is never
+listed twice.
 
 ## Flight
 
@@ -288,7 +312,11 @@ mesa that you can't walk onto, and walk around up there:
 - Choose FLY to take off again, or MAP to fly to a town.
 - Nothing on the ground reaches you up there: no trainers, no wild battles,
   no talking to people below. Your follower comes back out beside you up
-  there, just as it does after any landing, drawn over the roof with you.
+  there, just as it does after any landing, drawn over the roof with you,
+  and you can talk to it there: its menu's Fly and Ride work from a roof.
+- A route gate's roof counts too, even where the map's seam cuts the
+  building in two (the gate just outside New Bark Town: its roof is on
+  Route 46, its wall on Route 29).
 - **Saving on a roof or a rock** records you on the nearest real ground
   (up to 24 tiles away) that the game itself lets you stand on, even with
   GameShark's WALL WALK on. So a save is always one the game can load as
@@ -343,12 +371,12 @@ ride along. Its art comes from the first of these you have installed:
 | --- | --- |
 | Ruby / Sapphire / Emerald / FireRed / LeafGreen | **Wilds of Hoenn** (HG/SS or PMD, in its own Sprite Style setting, with its rider seats), then **Untamed Advanced** |
 | Red / Blue / Yellow / Gold / Silver / Crystal | **Vivid Worlds OG** (HG/SS or GBC, in its own Sprite Style setting), then **Untamed Tohjo** (GBC) |
-| Every game, otherwise | The Pokémon's own party icon, as the game draws it |
 
-So all three styles of overworld art, GBC, HG/SS and PMD, are covered. The
-party icon goes through the game's own icon code, so sprite mods that change
-or add icons, such as **g9 battle sprites** and dex mods like **National Dex
-(Gen 3)**, show up here too. A Pokémon a dex mod adds flies with whichever of
+**A follower mod is needed** (1.4.0): without one of these four, there's no
+riding, FLIGHT isn't offered (FLY is the game's own town map) and surfing
+looks as it does in the game. Party icons no longer stand in.
+
+So all three styles of overworld art, GBC, HG/SS and PMD, are covered. A Pokémon a dex mod adds flies with whichever of
 the above has art for it. Every Pokémon flies as itself: where Wilds of
 Hoenn's own Fly would swap in a Pidgeot (for a Pokémon it has no flying art
 for, or one that can't normally learn FLY), Free Roam asks Wilds of Hoenn
@@ -390,9 +418,8 @@ air:
   the water from a flight, that same Pokémon: the one that can actually
   SURF, never a party lead that can't (unless a mod gives it SURF).
 - **Its art and animation** come from exactly the same mods as a flight
-  (Wilds of Hoenn, Untamed Advanced, Vivid Worlds OG, Untamed Tohjo, else its
-  party icon, so g9 battle sprites, dex mods and WoobleView all carry
-  through), walking its follower mod's own walk animation, and bobbing with
+  (Wilds of Hoenn, Untamed Advanced, Vivid Worlds OG, Untamed Tohjo; dex
+  mods and WoobleView carry through), walking its follower mod's own walk animation, and bobbing with
   you on it.
 - **You** are drawn on foot and standing on its back on every game, as
   your player-sprite mod dresses you: Emerald Lens's (or Crystal Lens's)
@@ -447,15 +474,24 @@ rules (walls, grass, ledges, encounters, trainers), at **1.2× the walking
 pace**, with or without the running shoes. The Pokémon is drawn under you,
 walking its own walk, with you seated on its back, so Emerald Lens and
 other player-sprite mods ride along. Where you sit is read from that
-Pokémon's own art (HG/SS, PMD, GBC, GBA or its party icon), as it's drawn,
-WoobleView's sizes included. You're always drawn whole, never cut off at
-the waist, and tall grass isn't laid over you. Your feet rest just on its
-back and the rest of you is above them. Seen from the side, you sit on the
-back, not the head or a wing, and facing right mirrors facing left. With the
+Pokémon's own art (HG/SS, PMD, GBC or GBA), as it's drawn,
+with WoobleView's sizes (Species Sizes) and HD drawing included: it's
+measured exactly as it's drawn on screen. You're always drawn whole, never
+cut off at the waist, and tall grass isn't laid over you. Your feet always
+touch it, on every frame of its walk: just on its back, the rest of you above
+them, however small or low in the water it is. Seen from the side, you sit on
+the back, not the head, a wing or a thin vine or tail sticking up from
+it, and facing right mirrors facing left exactly. On Lapras and the turtles
+(Squirtle's line, Torkoal, Turtwig's line, Tirtouga, Carracosta,
+Turtonator, Chewtle, Drednaw) you ride on the shell every way you go. A few
+PMD shapes have a hand-placed seat (Black Kyurem, Giratina, Torterra in
+front of its tree). Walking up or down, you sit on its middle (the line its body is
+mirrored about), even where its art stands off its tile's centre. With the
 HG/SS and PMD styles (Wilds of Hoenn, and Vivid Worlds OG's HG/SS), walking
 down puts its head in front of your lower half and leaves your face clear,
 and walking up shows its tail behind you and its head beyond you. With GBC
-art, party icons and the Untamed mods you're drawn straight on top. You stay
+art and the Untamed mods you're drawn straight on top, your feet just on its
+top. You stay
 on its body through every step of its walk: on HG/SS, GBC and GBA art the
 seat fits the body all its walk frames share, and on PMD art, which animates
 itself, you move with its body frame by frame. You're seated as you're
@@ -768,6 +804,9 @@ save data, so they rewind and travel with your save.
 - **Claude** (Anthropic): co-developer.
 
 **With thanks to**
+
+- **[QoL Comp](https://github.com/Theeohn/QoL-Comp)** (Theeohn, GPL-3.0):
+  Field moves are its FIELD MOVES, brought into Free Roam.
 
 - **absol89**: [DramaticShapeVoxelMod](https://github.com/absol89/DramaticShapeVoxelMod)
   and [Gen2Recomped-DramaticShapes](https://github.com/absol89/Gen2Recomped-DramaticShapes).

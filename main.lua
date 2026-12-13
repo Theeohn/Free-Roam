@@ -279,8 +279,24 @@ else
   end
 end
 
+-- ------- FIELD MOVES (1.4.0): a field move from a TM/HM in the bag, on every
+-- game, always on (lib/fieldmoves; QoL Comp's FIELD MOVES, now part of Free
+-- Roam's core)
+do
+  local okFM, fmOrErr = pcall(V.require, "fieldmoves")
+  if okFM then
+    V.fieldMoves = fmOrErr
+    V.try("fieldmoves install", fmOrErr.install)
+  else
+    V.warn("fieldmoves load", fmOrErr)
+  end
+end
+
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.3.5"
+mod.exports.version = "1.4.0"
+-- (Free Roam adds field-move rows itself: another mod that does the same can
+-- stand back while this is true)
+mod.exports.fieldMoves = V.fieldMoves ~= nil
 mod.exports.generation = V.generation
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()

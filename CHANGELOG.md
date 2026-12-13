@@ -3,6 +3,91 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.4.0] - 2026-12-13
+
+A rework of where you sit when riding, flying and surfing, and field moves
+from the bag.
+
+### Added
+- **Field moves from the bag, always on:** a Pokémon in your party can use a
+  field move it doesn't know when you hold the TM or HM that teaches it and
+  it could learn the move. The move shows in its party menu only where it
+  would work right now, by the game's own check, with the HM's badge as
+  normal. Every move each game has on its field menu: CUT, FLY, SURF,
+  STRENGTH, FLASH, WATERFALL, WHIRLPOOL, DIVE, ROCK SMASH, HEADBUTT, DIG,
+  SWEET SCENT, SECRET POWER (a move no TM/HM teaches, TELEPORT, SOFTBOILED,
+  MILK DRINK, stays with a Pokémon that knows it). This is QoL Comp's FIELD
+  MOVES, now part of Free Roam's core. With QoL Comp's toggle also on, its
+  rows are replaced by Free Roam's, so no move is listed twice.
+
+### Fixed
+- **WoobleView (gen3-hd-sprites):** with Species Sizes on, you floated over a
+  Pokémon it draws bigger than its sheet (Haunter in Crystal) and sank into
+  one it draws smaller. Gold / Silver / Crystal draw the overworld straight
+  to the window, so WoobleView also grew the art Free Roam measures, and the
+  seat was then grown a second time. The art is now measured exactly as it
+  is drawn on screen, whatever its size and pivot.
+- **WoobleView on Red / Blue / Yellow and the GBA games:** its HD drawing
+  ignores clipping, so the head drawn in front of you walking down (the tail
+  walking up) redrew the whole Pokémon over you, and land art used for
+  surfing wasn't cut at the water line. Those parts are now drawn as cut
+  pieces of the sheet that WoobleView grows about the same feet.
+- **Always touching:** after every other rule, your feet are checked against
+  the Pokémon on every frame of its walk, and you're lowered onto it where
+  they'd float (small Pokémon, small swimmers low in the water, backs that
+  slope away).
+- **Centred walking up and down:** you sit on the Pokémon's middle, not its
+  tile's (Lapras surfing, and any art that stands off centre).
+- **Left mirrors right** on every art style, WoobleView's included.
+- **Small swimmers** are no longer held up at the water line above their
+  back.
+- **Shells:** you ride on the shell of Lapras and the turtles (Squirtle,
+  Wartortle, Blastoise, Torkoal, Turtwig, Grotle, Torterra, Tirtouga,
+  Carracosta, Turtonator, Chewtle, Drednaw) every way you go: side on, past
+  the neck; coming toward you or going away, at the shell's height.
+- **Thin parts:** side on, you sit on the body, not on a vine or a thin tail
+  sticking up from it (Victreebel), and not slid down to the end of a long
+  tail (Dragapult).
+- **PMD art:** facing right is the exact mirror of facing left about the
+  Pokémon's own middle; you sit on the back the art draws, not its head
+  (Gyarados); hand-placed seats where the shape can't tell (Black Kyurem off
+  its wing, Giratina off its head, Torterra in front of its tree by its
+  head).
+- **Roaring Moon** (Wilds of Hoenn HG/SS): on its back, not on top of its
+  wing. **Black Kyurem** (HG/SS): on its back, not on its raised wing.
+- **Raikou and Entei:** side on, Raikou's seat is on its back behind its mane,
+  and Entei's is on its middle. Coming toward you, you sit in front of their
+  manes and behind their heads. Raikou's head is as big as you, so only your
+  feet go behind it and you're never cut off.
+- **Going away on HG/SS and PMD art:** a raised tail now covers only your
+  legs, not your whole body (Giratina, Kyurem). Giratina and Kyurem have no
+  raised tail, so nothing of theirs is drawn over you. You're no longer
+  lifted onto a crest above the back (Ho-Oh).
+
+- **Gatehouse roofs** (Gold / Silver / Crystal): a route's gate stands on
+  the seam between two maps, its wall on one and its roof on the other, so
+  its roof was never found and you couldn't land on it -- the gate just
+  outside New Bark Town (its roof is Route 46's), Route 35's, Route 43's,
+  Saffron's to Route 6.
+- **On a roof, a rock or a clifftop** your follower can be talked to, and
+  its menu has Fly and Ride there (nobody else can be talked to from up
+  there, and no one from the air).
+
+### Changed
+- **A follower mod is needed** for riding, FLIGHT and the surf ride: Vivid
+  Worlds OG, Untamed Tohjo, Wilds of Hoenn or Untamed Advanced. The party
+  icon no longer stands in; without a follower mod FLY is the game's own
+  town map and surfing looks as it does in the game.
+- **GBC art** (and the Untamed mods): your feet just on its top in every
+  direction, never sunk into it.
+
+### Checked
+- Every Pokémon and form that can be ridden (taller than 3 ft), flown or
+  surfed on, from Vivid Worlds OG (HG/SS and GBC), Wilds of Hoenn (HG/SS and
+  PMD, the PMD art for #1-493 built from SpriteCollab's copies of the
+  Explorers of Sky sprites), Untamed Tohjo and Untamed Advanced; every vanilla player and every Emerald Lens look; all four
+  directions and every frame of the walk; with and without WoobleView.
+
 ## [1.3.5] - 2026-12-12
 
 ### Fixed
