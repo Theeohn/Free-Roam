@@ -959,8 +959,12 @@ do
   game.data.pokemon.TEDDIURSA = { dex = 216, tmhm = { "SURF" } }
   game.data.gen2Pokedex.entries.FEAROW = { dex = 22, height = 311 }
   game.data.gen2Pokedex.entries.TEDDIURSA = { dex = 216, height = 200 }
+  -- (1.4.0: a follower mod draws it -- there's no icon data for it here)
+  local hasMount = F.hasMount
+  F.hasMount = function() return true end
   check(A.canFly({ species = "FEAROW", moves = {} }) == "mod" and F.canCarryFly({ species = "FEAROW", moves = {} }) == true,
     "gen2: a mod grants FLY to Fearow (it can learn it): carries")
+  F.hasMount = hasMount
   local ok, why = F.canCarryFly({ species = "TEDDIURSA", moves = {} })
   check(not ok and why == "learn", "gen2: granted to Teddiursa, which can't learn FLY: no", why)
   grant = false

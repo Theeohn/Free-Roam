@@ -22,6 +22,7 @@ local Fl = {
   state = S, groundRide = { on = false, geo = {}, clock = 0 },
   enabled = function() return opts.flight == true end,
   aloft = function() return S.phase ~= "idle" or S.perch ~= nil end,
+  airborne = function() return S.phase ~= "idle" end,
   hideFollowers = function() hidden = hidden + 1 end,
   showFollowers = function() shown = shown + 1 end,
   keepHidden = function() end,
@@ -131,6 +132,13 @@ check(labels(R.rowsFor(mon("CHARIZARD"))) == "", "on the water: nothing")
 W.surfing, W.biking = false, true
 check(labels(R.rowsFor(mon("CHARIZARD"))) == "Fly", "on the bicycle: Fly, no Ride")
 W.biking = false
+-- (1.4.0) on a roof (a perch): its follower menu still has Fly and Ride
+S.perch = { kind = "roof" }
+check(labels(R.rowsFor(mon("CHARIZARD"))) == "Fly,Ride", "on a roof: Fly, then Ride")
+S.perch = nil
+S.phase = "air"
+check(labels(R.rowsFor(mon("CHARIZARD"))) == "", "in the air: nothing")
+S.phase = "idle"
 
 -- ---- the ride: start, pace, the speed hook, off again ---------------------------
 fresh()

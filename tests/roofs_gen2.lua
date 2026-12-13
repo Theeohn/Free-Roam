@@ -131,13 +131,23 @@ local cel, WC = roofsOn("CeladonCity")
 check(has(cel, WC, 4, 2) and has(cel, WC, 15, 4) and has(cel, WC, 21, 6), "Celadon: its buildings' roofs")
 check(not has(cel, WC, 15, 7) and not has(cel, WC, 16, 9), "their windows and doors are not")
 
--- Saffron: doorless buildings' roofs, never the Gym's sign
+-- Saffron: doorless buildings' roofs, never the Gym's sign; (1.4.0) and
+-- the roof of the gate to Route 6, its bottom rows under the gate's carpets
+do
+  local sd = DATA.SaffronCity
+  for y = 34, 35 do for x = 14, 19 do sd.roofs[#sd.roofs + 1] = y * sd.W + x end end
+end
 local saf, WS = roofsOn("SaffronCity")
 check(has(saf, WS, 6, 16) and not has(saf, WS, 30, 2) and not has(saf, WS, 33, 2),
   "Saffron: a doorless building's roof; the Fighting Dojo's sign is not")
 check(has(saf, WS, 18, 10) and has(saf, WS, 18, 11), "Saffron: both rows of Silph Co.'s roof")
 -- Pallet: the upper windows under the eaves are not roof
 roofsOn("PalletTown")
+-- (1.4.0) Route 46: the roof of its gate to Route 29 (just outside New Bark
+-- Town), its bottom rows under the carpets -- the gate's wall is Route 29's
+local r46, W46 = roofsOn("Route46")
+check(has(r46, W46, 6, 34) and has(r46, W46, 9, 35), "Route 46: the gate's roof at the seam with Route 29")
+check(not has(r46, W46, 5, 34) and not has(r46, W46, 10, 35), "not the trees beside it")
 -- Lavender: rock ledges and a tall building cut by the map's edge (its top
 -- row is wall with windows) are not
 -- Route 38: a gatehouse with no door (warp carpets in its sides): its roof

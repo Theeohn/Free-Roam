@@ -111,6 +111,13 @@ function H.newV(dir, mod, opts, gen)
   V.require = function(name)
     if modules[name] then return modules[name] end
     local m = assert(loadstring(assert(io.open(dir .. "/lib/" .. name .. ".lua")):read("*a"), "=" .. name))(V)
+    -- (1.4.0: only a follower mod's art carries you; these tests have none
+    -- installed, so the party icons stand in for one, as they did before)
+    if name == "mount" and not opts.realMounts and m.ORDER and m.SOURCES then
+      for g, list in pairs(m.ORDER) do
+        list[#list + 1] = m.SOURCES["iconGen" .. g]
+      end
+    end
     modules[name] = m
     return m
   end
