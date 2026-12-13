@@ -147,12 +147,18 @@ local function isShinyGb(mon)
   return ok and shiny == true
 end
 
+local function defGb(game, species)
+  local data = game and game.data
+  return data and type(data.pokemon) == "table" and data.pokemon[species] or nil
+end
+
 local function nationalGb(game, species)
   local n = tonumber(species)
   if n then return n end
-  local data = game and game.data
-  local def = data and type(data.pokemon) == "table" and data.pokemon[species] or nil
-  return def and tonumber(def.dex) or nil
+  local def = defGb(game, species)
+  -- (National Dex's alternate forms carry a number of their own, 20000+:
+  -- the Pokemon is its base species)
+  return def and tonumber(def.baseDex or def.dex) or nil
 end
 
 local function gen3Pokemon() return engineModule("src.core.game3.pokemon") end
@@ -164,6 +170,55 @@ local function speciesGen3(mon)
     if ok and tonumber(s) then return tonumber(s) end
   end
   return tonumber(mon and mon.species)
+end
+
+-- ------- which sheet a Pokemon draws ----------------------------------------
+
+-- The follower mods name a sheet by the national dex number, and an alternate
+-- form's (National Dex: Alolan, Galarian, Rotom-Heat ...) by "%03d-<form>".
+-- They fall back to the base species' sheet themselves where a form has none.
+local function formKey(base, form)
+  base = tonumber(base)
+  if not (base and type(form) == "string" and form ~= "") then return nil end
+  return string.format("%03d-%s", base, form:lower())
+end
+
+local function formRowGen3(slot)
+  local found = M.find("national_dex_gen3")
+  local api = found and found.exports
+  if not (api and type(api.idOfSlot) == "function" and type(api.listForms) == "function") then return nil end
+  local okI, id = pcall(api.idOfSlot, slot)
+  if not (okI and id) then return nil end
+  local okL, list = pcall(api.listForms)
+  if not (okL and type(list) == "table") then return nil end
+  for _, row in ipairs(list) do
+    if type(row) == "table" and row.id == id then return row end
+  end
+  return nil
+end
+
+--- The sheet key for `mon`: a form key for an alternate form, else its
+--- national dex number. `EP` (optional, a follower mod's engine patch) names
+--- an Unown's letter on the Game Boy games.
+function M.artKey(gen, game, mon, EP)
+  if type(mon) ~= "table" then return nil end
+  if gen == 3 then
+    local s = speciesGen3(mon)
+    if not s then return nil end
+    local row = formRowGen3(s)
+    return (row and formKey(row.baseDex or row.dex, row.form)) or M.national(gen, game, mon)
+  end
+  local def = defGb(game, mon.species)
+  local key = def and formKey(def.baseDex, def.form)
+  if key then return key end
+  local n = nationalGb(game, mon.species)
+  if n == 201 and EP and type(EP.unownLetter) == "function" then
+    local ok, letter = pcall(EP.unownLetter, mon.species, mon.dvs)
+    if ok and tonumber(letter) and letter >= 2 and letter <= 26 then
+      return formKey(201, string.char(96 + letter))
+    end
+  end
+  return n
 end
 
 -- ------- the walker-pose helper shared by sheet sources ---------------------
@@ -267,6 +322,7 @@ local function wildsOfHoenn(game, mon)
     smCls = type(smCls) == "table" and (type(smCls.__index) == "table" and smCls.__index or smCls) or nil
     local okK, key = false, nil
     if type(EP) == "table" and type(EP.nationalFor) == "function" then okK, key = pcall(EP.nationalFor, species) end
+    if okK and key then key = M.artKey(3, game, mon) or key end
     if okK and key and smCls and type(smCls.refreshSpriteStyle) == "function" then
       local shiny = false
       if type(EP.isShiny) == "function" and mon.personality ~= nil then
@@ -485,19 +541,26 @@ local function vividWorldsOg(game, mon)
   local deps = type(sheets) == "table" and sheets.deps or nil
   local make = type(deps) == "table" and deps.makeRenderer or nil
   if type(make) ~= "function" then return nil end
-  local okN, key = pcall(EP.nationalFor, mon.species)
-  if not okN or not key then return nil end
+  local okN, nat = pcall(EP.nationalFor, mon.species)
+  if not okN or not nat then return nil end
+  local key = M.artKey(V.generation or 1, game, mon, EP) or nat
   local style = M.otherOption("vivid_worlds_og", "sprite_style", "pokemmo")
   local okR, r = pcall(make, key, isShinyGb(mon), style)
   if not okR or type(r) ~= "table" or type(r.draw) ~= "function" then return nil end
   -- no sheet installed for this species: the next source
+  local sheet = nil
   if type(r.imagePath) == "function" then
     local okP, path = pcall(r.imagePath, r)
     if not okP or not path then return nil end
+    sheet = path
   end
+  -- (its GBC style takes the HG/SS sheet for a species it has no GBC art of:
+  -- what is drawn is what is seated)
+  local gbc = style == "followers"
+  if gbc and type(sheet) == "string" then gbc = sheet:find("/gsc/", 1, true) ~= nil end
 
   -- its followers' own walk cycle (lib/follower_adapter), see walkStep
-  local art = { source = "vivid_worlds_og", style = style == "followers" and "gbc" or "hgss", r = r,
+  local art = { source = "vivid_worlds_og", style = gbc and "gbc" or "hgss", r = r,
     beats = 3, presentation = "land", water = false }
   -- "fly": its hovering sheet where it has one; "surf": its swimming sheet,
   -- else its hovering one (as its followers on water); else its walk
@@ -775,6 +838,18 @@ local function iconGen3(game, mon)
   return art
 end
 
+-- the National Dex number of `mon` on generation `gen`, or nil
+function M.national(gen, game, mon)
+  if type(mon) ~= "table" then return nil end
+  if gen ~= 3 then return nationalGb(game, mon.species) end
+  local P, s = gen3Pokemon(), speciesGen3(mon)
+  if P and type(P.national) == "function" and s then
+    local ok, n = pcall(P.national, s)
+    if ok and tonumber(n) then return tonumber(n) end
+  end
+  return s
+end
+
 -- ------- resolution -----------------------------------------------------------
 
 M.ORDER = {
@@ -796,6 +871,7 @@ function M.resolve(gen, game, mon, skip)
     local ok, art = pcall(list[i], game, mon)
     if ok and type(art) == "table" then
       art.index = i
+      art.dex = M.national(gen, game, mon)
       return art, i
     elseif not ok then
       V.warnOnce("mount.source." .. i, art)

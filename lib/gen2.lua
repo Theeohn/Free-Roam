@@ -1920,8 +1920,15 @@ function M.install()
         if rideActive or not (F.visible() and w and self == w.player and tonumber(ox) and tonumber(oy)) then
           return innerRide(self, ox, oy, scale, ...)
         end
+        -- (1.3.5) Crystal draws you in two passes around tall grass, a bottom
+        -- half then a top half. The ride draws mount and rider together, so
+        -- two passes laid the mount over the first half and left only the
+        -- top of your head: you're drawn once, whole, on the second
+        local oamRow = ...
+        if oamRow == "bottom" then return end
         local G = G2()
         C.packInto(rArgs, ...)
+        if oamRow == "top" then rArgs[1] = nil end
         rSelf, rOx, rOy, rScale = self, ox, oy, tonumber(scale) or 1
         rPx, rPy = self.px, self.py
         G.push()
@@ -2156,7 +2163,7 @@ function M.install()
     GenFollower.freeRoamPaceHook = true
   end
 
-  -- (1.3.4) riding through tall grass, the grass isn't laid over you: it
+  -- (1.3.4, 1.3.5 in the air and on water too) riding through tall grass, the grass isn't laid over you: it
   -- covers the ground under your tile, which cut the raised trainer off at
   -- the waist (and Crystal draws you in two halves around it, the mount over
   -- the first). Mounted, you are above the grass.
@@ -2166,7 +2173,7 @@ function M.install()
       if type(inner) ~= "function" then return end
       World[key] = function(self, a, ...)
         local e = entityOf(a)
-        if e == nil or e ~= self.player or not F.groundRiding() then
+        if e == nil or e ~= self.player or not F.visible() then
           return inner(self, a, ...)
         end
         local inGrass, shake = e.inGrass, e.grassShake
@@ -2179,6 +2186,15 @@ function M.install()
     end
     unGrassed("drawPersonEntry", function(entry) return type(entry) == "table" and entry.entity or nil end)
     unGrassed("drawEntityComposite", function(entity) return entity end)
+    -- (1.3.5) and in the air, the map's over-sprite tiles on the ground
+    -- below aren't laid over you
+    if type(World.drawBgPriorityOver) == "function" then
+      local innerPriority = World.drawBgPriorityOver
+      World.drawBgPriorityOver = function(self, entity, ...)
+        if entity == self.player and F.airborne() then return end
+        return innerPriority(self, entity, ...)
+      end
+    end
     World.freeRoamRideGrassHook = true
   end
 

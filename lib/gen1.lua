@@ -1465,7 +1465,7 @@ function M.install()
       local innerWorld = Ow.drawWorld
       Ow.drawWorld = function(self, ...)
         local map, p = self.map, self.player
-        if not (F.groundRiding() and p and map and type(map.isGrassCell) == "function") then
+        if not (F.visible() and p and map and type(map.isGrassCell) == "function") then
           return innerWorld(self, ...)
         end
         local own, test = rawget(map, "isGrassCell"), map.isGrassCell

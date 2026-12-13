@@ -1981,7 +1981,7 @@ function M.install()
     Effects.collectActors = function(actors, ...)
       local n = actors and #actors or 0
       local r = innerCollect(actors, ...)
-      if actors and F.groundRiding() then
+      if actors and F.visible() then
         for i = #actors, n + 1, -1 do
           if actors[i].kind == "field_effect_grass" then table.remove(actors, i) end
         end
