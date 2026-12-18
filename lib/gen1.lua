@@ -85,6 +85,11 @@ function M.install()
       return "tile"
     end
     if occupant(state, state.entities, cx, cy, p) then return "entity" end
+    -- (1.5.0) dry land seen from the water: the shore. The free body no
+    -- longer glides over it half on the water; it stops where the Pokemon
+    -- you surf on touches land, lines up with the tile and takes the game's
+    -- own one-tile step onto it, which ends the surf as the cart's step does
+    if p.surfing and not map:isWaterCell(cx, cy) then return "shore" end
     return nil
   end
 
@@ -127,7 +132,7 @@ function M.install()
   local function blockedCell(state, p, cx, cy)
     if cx == p.cellX and cy == p.cellY then return nil end
     local why = cellVerdict(state, p, cx, cy)
-    if why == nil then
+    if why == nil or why == "shore" then
       local okF, forced = pcall(forcedCell, state, p, cx, cy)
       if okF and forced then why = "forced" end
       if not okF then V.warnOnce("gen1.forced_cell", forced) end
@@ -221,7 +226,7 @@ function M.install()
       end
       return true
     end
-    if why == "forced" then
+    if why == "forced" or why == "shore" then
       p.turnArmed = false
       local result = p:tryMove(dir, state.map, state.entities)
       if result == "moved" then
@@ -370,13 +375,14 @@ function M.install()
       local sx = (dir == "right" and 1) or (dir == "left" and -1) or 0
       local sy = (dir == "down" and 1) or (dir == "up" and -1) or 0
       local cx, cz = p.cellX * 16 + 8, p.cellY * 16 + 8
-      if why == "forced" then
+      if why == "forced" or why == "shore" then
         -- along the edge slides; a push (nearly) straight in lines the body
-        -- up with the cell, a glide, then hands the step to the engine
+        -- up with the cell, a glide, then hands the step to the engine.
+        -- (1.5.0) the shore takes any push that leans into the land
         local side = math.abs(sx ~= 0 and dy or dx)
         local sideHit
         if sx ~= 0 then sideHit = hitY else sideHit = hitX end
-        if side > 0.38 and not sideHit then p.facing = facing; return end
+        if side > (why == "shore" and 0.8 or 0.38) and not sideHit then p.facing = facing; return end
         local off = (sx ~= 0) and (cz - pos.z) or (cx - pos.x)
         local step = math.min(math.abs(off), pace)
         if sx ~= 0 then pos.z = pos.z + (off > 0 and step or -step)
@@ -1114,6 +1120,8 @@ function M.install()
         if F and F.talkBlocked() then return nil end
         return innerTalk(self, ...)
       end
+      -- (1.5.0) and stays the outermost word on the A press (lib/flight)
+      if F and F.guardTalk then F.guardTalk(OverworldState, "interact", nil) end
     end
     -- the game's own Fly (the town map, chosen while airborne): the flight
     -- ends where it is and the cart's departure takes over

@@ -453,7 +453,10 @@ function M.install()
       -- a heading that runs along the edge slides along it; only a push
       -- (nearly) straight in, or into a corner, takes the engine's move
       local side = math.abs((dx ~= 0) and (hz or 0) or (hx or 0))
-      if side > LINE_UP_SIDEWAYS and not sideBlocked then return false end
+      -- (1.5.0) the hop off the water takes any push that leans into the
+      -- land, as Gold / Silver / Crystal's and Red / Blue / Yellow's shore does
+      local lean = (why == "dismount") and 0.8 or LINE_UP_SIDEWAYS
+      if side > lean and not sideBlocked then return false end
       local off = (dx ~= 0) and (cz - b.z) or (cx - b.x)
       local step = math.min(math.abs(off), pace or 1)
       if dx ~= 0 then b.z = b.z + (off > 0 and step or -step)
@@ -1889,6 +1892,8 @@ function M.install()
         return innerTalk(...)
       end
       Field.freeRoamFlightHook = true
+      -- (1.5.0) and stays the outermost word on the A press (lib/flight)
+      F.guardTalk(Field, "interact", nil)
     end
     -- the SELECT item (the bicycle) waits until the player lands
     local Game3 = package.loaded["src.core.Game3"]   -- the running game (never loaded from here)

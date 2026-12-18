@@ -64,10 +64,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.4.1.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.5.0.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.4.1.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.5.0.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -228,7 +228,7 @@ You're asked **FLIGHT** or **MAP**:
 | **A** (hold) | Fly faster |
 | START | The menu, as on foot |
 
-Speed is constant whatever way you fly: about 15% slower than the bicycle (1.69 pixels a frame, a tile every 9½ frames), and quicker with A held.
+Speed is constant whatever way you fly: about 15% slower than the bicycle (1.69 pixels a frame, a tile every 9½ frames). (A held no longer speeds you up, as of 1.5.0.)
 
 **Taking off.** The same checks as the game's own FLY, run by the game's own
 code: the badge FLY needs in that game (for example the Thunder Badge on
@@ -442,8 +442,13 @@ mod's autosave, say) is refused until you land. Land on the ground, or on a
 roof or rock, and SAVE works again.
 
 **For mod authors.** `exports.flight` has `airborne()`, `phase()`,
-`mount()` (species, art source and style), `altitude()` and `perch()`
-(`"roof"`, `"rock"` or nil), and
+`mount()` (species, art source and style), `altitude()`, `perch()`
+(`"roof"`, `"rock"` or nil) and, new in 1.5.0, `castOrigin()` -- while the
+player casts a line from the air: the rod tip's world x, y (the space of the
+player's px / py) and how many px the rider is above the ground, else nil (a
+fishing mod that throws its own lure, Angler's Cove's, can throw it from
+there instead of from the shadow; with Angler's Cove loaded Free Roam draws
+only the rod in the air) -- and
 `exports.isFlying()` answers the same question under Free Fly's name. The
 events `mod.Free-Roam.flight_takeoff { species, level, art }` and
 `mod.Free-Roam.flight_landed { reason, x, y, species, perch }` mark each

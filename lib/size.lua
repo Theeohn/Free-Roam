@@ -35,6 +35,17 @@ function Z.heightIn(mon)
     h = ok and tonumber(h) or nil
     if h and h > 0 then return math.floor(h + 0.5), "dex" end
   end
+  -- (1.5.0) a form with a height of its own (Alolan Raichu, Wishiwashi's
+  -- School Form, Hisuian Growlithe ...), by sprite id or engine slot
+  local sp = mon.species
+  local fdm = nil
+  if type(sp) == "string" then
+    local row = Data.FORM_DM and Data.FORM_DM[sp:upper()]
+    fdm = row and row[2]
+  elseif tonumber(sp) and Data.FORM_DM_BY_SLOT then
+    fdm = Data.FORM_DM_BY_SLOT[tonumber(sp)]
+  end
+  if fdm and fdm > 0 then return math.floor(fdm * 3.937008 + 0.5), "table" end
   local nat = Z.national(mon)
   local dm = nat and Data.heightDm[nat]
   if dm and dm > 0 then return math.floor(dm * 3.937008 + 0.5), "table" end

@@ -239,6 +239,38 @@ end
 -- their menu and does it
 R.MENU_MODS = { "vivid_worlds_og", "wilds_of_hoenn" }
 local PREFIX = "free_roam_ride:"
+local PAGE = "free_roam_page:"
+
+-- (1.5.0) How many rows the follower menu can show at once. Gold / Silver /
+-- Crystal's choice box has no scrolling and grows up from the dialogue box:
+-- five rows fill the screen to its top, so FLY and RIDE over the mod's four
+-- (Interact, Role, Recall, Cancel) drew the top row above the display.
+-- Red / Blue / Yellow's list scrolls itself, and the GBA games' box has room.
+R.MENU_CAP = { [2] = 5, [3] = 7 }
+
+-- `rows` split into pages of at most `cap` rows: FLY and RIDE lead the first
+-- page; a page that has more after it ends on "MORE" (the font's own
+-- more-below arrow), one that has more before it starts on "BACK". Page
+-- `n` (0-based) is clamped. Returns the rows to show and the page used.
+function R.pageRows(rows, cap, n)
+  if not cap or #rows <= cap then return rows, 0 end
+  local pages, i = {}, 1
+  while i <= #rows do
+    local first = (#pages == 0)
+    local room = cap - (first and 0 or 1)           -- (a BACK row on every page after the first)
+    if #rows - i + 1 > room then room = room - 1 end -- (a MORE row where more follows)
+    local page = {}
+    for k = i, math.min(#rows, i + room - 1) do page[#page + 1] = rows[k] end
+    pages[#pages + 1] = page
+    i = i + room
+  end
+  n = math.max(0, math.min(#pages - 1, tonumber(n) or 0))
+  local out = {}
+  if n > 0 then out[#out + 1] = { "BACK", PAGE .. "prev" } end
+  for _, row in ipairs(pages[n + 1]) do out[#out + 1] = row end
+  if n < #pages - 1 then out[#out + 1] = { "\226\150\188 MORE", PAGE .. "next" } end   -- (the font's down arrow)
+  return out, n
+end
 
 function R.wrapMenu(fi)
   if type(fi) ~= "table" or rawget(fi, "_frRide") then return false end
@@ -252,11 +284,23 @@ function R.wrapMenu(fi)
     local out = {}
     for _, row in ipairs(extra) do out[#out + 1] = { row[1], PREFIX .. row[2] } end
     for _, row in ipairs(rows) do out[#out + 1] = row end
-    return out
+    -- a fresh talk starts on the first page; coming back from a sub menu
+    -- (or turning a page) keeps the one it was on
+    if self.menuRows == nil then self._frPage = 0 end
+    local paged, page = R.pageRows(out, R.MENU_CAP[V.generation or 1], self._frPage)
+    self._frPage = page
+    return paged
   end)
   rawset(fi, "onChoice", function(self, index)
     local row = self.state == "menu" and self.menuRows and self.menuRows[(tonumber(index) or -1) + 1]
     local action = row and row[2]
+    if type(action) == "string" and action:sub(1, #PAGE) == PAGE then
+      -- turn the page: the same menu again, from the next tick (as Back does)
+      local step = action:sub(#PAGE + 1) == "next" and 1 or -1
+      self._frPage = math.max(0, (self._frPage or 0) + step)
+      self.pendingMenu = "main"
+      return
+    end
     if type(action) == "string" and action:sub(1, #PREFIX) == PREFIX then
       local mon = self.mon
       pcall(self.abort, self)

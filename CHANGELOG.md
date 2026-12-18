@@ -3,6 +3,78 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.5.0] - 2026-12-18
+
+### Fixed
+- **No white flash when you take off** (FLY from the party menu, or FLY from
+  your follower's menu in the overworld). Gold / Silver / Crystal closed the
+  menus with the game's own fade in from white, which read as a flashbang
+  before the flight started. The menus now close as before and the fade is
+  dropped, so you simply rise on the Pokémon where you stood. Red / Blue /
+  Yellow and the GBA games never faded.
+- **Stepping off the water onto land.** Surfing, the free body used to glide
+  over the shore until its middle crossed onto land, with the Pokémon you ride
+  half on the water and your sprite drawn above it, so a narrow strip of land
+  (two tiles included) put you against its wall or trees. Now the shore acts
+  like Gen 3's dismount: your body holds at the water's edge, the Pokémon's
+  edge touching the land, lines up with the tile and takes the game's own
+  one-tile step straight onto it (the tile's events, the music and your
+  on-foot sprite as the cart runs them). Any push that leans into the land
+  steps onto it; one along the shore slides along it. Red / Blue / Yellow,
+  Gold / Silver / Crystal and (already by the engine's own hop) FireRed to
+  Emerald.
+- **Fishing from the air with Angler's Cove.** With Angler's Cove loaded, the
+  rod, line and bobber Free Roam drew on the water under you are gone: its own
+  lure is the only one. Free Roam now publishes where the rod is in the air
+  (`exports["Free-Roam"].flight.castOrigin()`: world x, y of the rod tip and
+  how far you are above the ground) for a cast to leave from, in place of the
+  shadow on the ground. Without Angler's Cove the cast from the air is as
+  before.
+- **No hop when you first turn on a Pokémon's back.** Gold / Silver / Crystal
+  and Red / Blue / Yellow only learn how a look (Emerald Lens's taller
+  frames, say) stands on its feet line from a frame really drawn, so the
+  first turn to each new heading sat you at the default height for a frame
+  and then jumped. A heading you haven't turned to yet now borrows the shape
+  of one you have (left and right first), and the seat is where it will be.
+- **The follower's menu no longer draws above the top of the screen** on
+  Gold / Silver / Crystal. With FLY and RIDE over Vivid Worlds OG's and Wilds
+  of Hoenn's own rows, six rows did not fit. The menu now pages: FLY and RIDE
+  stay at the top of the first page, a page with more after it ends on
+  **▼ MORE**, and the pages after the first begin with **BACK**. B and CANCEL
+  work as before.
+- **Nobody is talked to from the sky, at map seams too.** A follower mod that
+  wrapped the A press after Free Roam answered before the flight's "not from
+  the air" check ran, so crossing from a route into a town you could turn round
+  in the air and talk to your follower. Free Roam's check is now put back
+  outermost whenever something wraps over it, on every game.
+
+### Removed
+- **Holding A while flying no longer speeds you up**, on every game. You fly
+  at the one steady pace.
+
+### Compatibility
+- Checked against WoobleDex 1.26.0, WoobleSpritePack 1.12.1, WoobleView
+  0.19.0, Vivid Worlds: OG 1.3.3 and Wilds of Hoenn 2.3.0 (every export Free
+  Roam reads is still there and unchanged: `flyMount`, `enginePatch`,
+  `spawnManager`, `nationalFor`, WoobleView's `tag` / `tagOf` / `untag` and
+  `quadPivots`).
+- **WoobleDex's Pokédex still runs to #1034** (Generation X); 1.24 to 1.26 add
+  no species, and Mega Evolution, Primal Reversion, Z-Moves and
+  Terastallizing are battle-only. All 1,034 species keep their place in
+  FLIGHT (2'06"), the surf ride (2'00") and RIDE (3'00") and TRUE SPECIES; all
+  1,025 base heights agree with WoobleDex 1.26.0's data.
+- **Forms with a height of their own** now count by it in TRUE SPECIES where
+  the game's own Pokédex can't be read (49 of them: Alolan Raichu, Hisuian
+  Growlithe, Wishiwashi's School Form, Hoopa Unbound, Lycanroc Midnight,
+  Gourgeist's sizes, Pumpkaboo Super ...). Before, they counted as their
+  species.
+
+### Checked
+- Every file loads (syntax) and `tests/form_heights.lua` passes. The changes
+  to the game's own seams (the menu close, the shore step, the A press, the
+  Angler's Cove cast) were written against the engine's source and need a run
+  in the game on each of the eleven.
+
 ## [1.4.1] - 2026-12-13
 
 ### Fixed

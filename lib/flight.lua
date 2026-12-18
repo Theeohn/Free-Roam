@@ -11,7 +11,7 @@
 --   B            land: straight down, where the ground below can be walked
 --                on, or onto a roof or a rock in the water (a perch);
 --                anywhere else the ride dips and rises again
---   A (held)     a burst of speed
+--   (1.5.0: A held no longer speeds you up; there is no burst)
 --   START        the menu, as on foot (saving waits until you land)
 --
 -- What can be landed on is what can be walked on, judged by the tile's own
@@ -54,7 +54,6 @@ local CELL = 16
 F.CRUISE = 28             -- px the mount flies above the ground (a tile higher than 12)
 F.RISE_FRAMES = 20        -- takeoff and touchdown, frames
 F.PACE = 1.69             -- px per frame: 15% under the bicycle's 2 (about 9.5 frames a cell)
-F.BOOST = 1.75            -- A held
 F.BOB = 1                 -- px the ride rises on the wing beat (art whose body holds still)
 F.SHIFT_MAX = 3           -- px: a body shift between wing frames larger than this is a wing, not the body
 F.DIP_FRAMES = 18         -- B where no landing is allowed: down and back up
@@ -118,6 +117,40 @@ function F.facingFollower()
     if type(npc) == "table" and npc.cellX == cx + d[1] and npc.cellY == cy + d[2] then return true end
   end
   return false
+end
+-- (1.5.0) The A press is wrapped by every mod that answers it, and the
+-- outermost wrapper answers first: a follower mod (Vivid Worlds OG, Wilds of
+-- Hoenn) that wrapped it after Free Roam asked the follower's menu before
+-- the flight's "nobody is talked to from the sky" ever ran, and at a map
+-- seam, where the follower is made anew, you could turn round in the air
+-- and talk to it. Each arm registers its A press here; Free Roam puts its
+-- own check back outermost whenever something has wrapped over it.
+local talkGuards = {}
+function F.guardTalk(owner, key, blocked)
+  if type(owner) ~= "table" or type(owner[key]) ~= "function" then return end
+  local g = { owner = owner, key = key, blocked = blocked, wraps = 0 }
+  local function install()
+    local inner = owner[key]
+    g.fn = function(...)
+      if F.talkBlocked() then return g.blocked end
+      return inner(...)
+    end
+    owner[key] = g.fn
+    g.wraps = g.wraps + 1
+  end
+  g.install = install
+  install()
+  talkGuards[#talkGuards + 1] = g
+end
+-- every frame: still outermost? (a few times at most, so two mods that both
+-- insist on the top can't fight each other forever)
+function F.keepTalkGuarded()
+  for i = 1, #talkGuards do
+    local g = talkGuards[i]
+    if g.owner[g.key] ~= g.fn and g.wraps < 6 and type(g.owner[g.key]) == "function" then
+      g.install()
+    end
+  end
 end
 -- (1.4.0) may the player talk to what's in front of them? Never from the
 -- air; from a roof, a rock or a clifftop only to the follower beside them
@@ -724,7 +757,7 @@ function F.tick(input)
       local hx, hz = heading(input)
       if hx and (hx ~= 0 or hz ~= 0) then
         S.facing = C.quantise(hx, hz, S.facing, C.TIE)
-        local pace = F.PACE * (isDown(input, "a") and F.BOOST or 1)
+        local pace = F.PACE
         moveBody(A, hx, hz, r2(pace))
       end
     end
@@ -1283,8 +1316,38 @@ function F.hop()
   return ok and floor(tonumber(v) or 0) or 0
 end
 
-local function castLine(c, rx, ry, wx, wy)
-  local ok, err = pcall(F.drawCast, c, rx, ry, wx, wy)
+-- (1.5.0) Angler's Cove's Fishing 2.0 throws its own lure (cast with A held),
+-- so in the air Free Roam draws only the rod from your seat: no line and
+-- bobber waiting on the water under you. Where that lure leaves from is
+-- published (F.castOrigin / the `flight.castOrigin` export): the rod's tip
+-- in the air, not the shadow on the ground.
+local AC_ID = "aquarium_prototype"
+local acAt, acOn = -1000, false
+function F.anglersCove()
+  if frameNo - acAt >= 120 or acAt > frameNo then
+    acAt = frameNo
+    local ok, yes = pcall(Mount.modLoaded, AC_ID)
+    acOn = ok and yes == true
+  end
+  return acOn
+end
+-- the rod tip as last drawn in the air while fishing, in world px (the same
+-- space as the player's px / py), and how far the rider is above the ground
+local castTip = nil
+function F.castOrigin()
+  if S.phase == "idle" or not castTip or frameNo - castTip.at > 3 then return nil end
+  return castTip.x, castTip.y, castTip.lift
+end
+
+local function castLine(c, rx, ry, wx, wy, camX, camY, lift)
+  local own = F.anglersCove()
+  if own then
+    local tx, ty = F.castTipOf(c)
+    if tx then
+      castTip = { x = rx + tx + (camX or 0), y = ry + ty + (camY or 0), lift = lift or 0, at = frameNo }
+    end
+  end
+  local ok, err = pcall(F.drawCast, c, rx, ry, wx, wy, own)
   if not ok then V.warnOnce("flight.cast_line", err) end
 end
 
@@ -1415,7 +1478,7 @@ function F.drawRide(px, py, camX, camY, drawRider)
     wx, wy = lx + c.cx * CELL + CELL / 2 - floor(px), ly + c.cy * CELL + CELL / 2 - floor(py)
   end
   local away = wx ~= nil and c.facing == "up"
-  if away then castLine(c, lx + shiftX, ly + pad - up, wx, wy) end
+  if away then castLine(c, lx + shiftX, ly + pad - up, wx, wy, camX, camY, up) end
   if art then
     -- the mount on its tile A px up, grown about its feet
     G.push()
@@ -1428,7 +1491,7 @@ function F.drawRide(px, py, camX, camY, drawRider)
     F.drawNearer(G, art, S.geo[facing] and S.geo[facing].ride, S.mon, facing, px, py, camX, camY, lx + CELL / 2,
       ly + CELL - A, A, s, nil, F.riderShift())
   end
-  if wx and not away then castLine(c, lx + shiftX, ly + pad - up, wx, wy) end
+  if wx and not away then castLine(c, lx + shiftX, ly + pad - up, wx, wy, camX, camY, up) end
   return ra, rb
 end
 
@@ -2448,6 +2511,15 @@ local ROD_TIP = { down = { 11, 15 }, up = { 0, -12 }, left = { -7, 2 }, right = 
 local ART_TIP = { down = { 8, 12 }, up = { 8, -18 }, left = { -14, 1 }, right = { 30, 1 } }
 F.CAST_FRAMES = 16
 
+-- (1.5.0) where the rod's tip is, from the rider's tile (the arm's cast `c`)
+function F.castTipOf(c)
+  local facing = CAST_DIR[c.facing] and c.facing or "down"
+  local big = cast.big or c.art == true
+  local tip = (big and ART_TIP or ROD_TIP)[facing]
+  if not tip then return nil end
+  return tip[1], tip[2]
+end
+
 -- a 1 px line, pixel by pixel (no line width or smoothing to inherit)
 local function pixels(G, x0, y0, x1, y1)
   local n = max(abs(x1 - x0), abs(y1 - y0), 1)
@@ -2458,7 +2530,7 @@ end
 
 -- `c`: the arm's cast (A.cast); rx, ry: the rider's tile as drawn; wx, wy:
 -- the middle of the water cell fished
-function F.drawCast(c, rx, ry, wx, wy)
+function F.drawCast(c, rx, ry, wx, wy, rodOnly)
   local G = love and love.graphics
   local facing = CAST_DIR[c.facing] and c.facing or "down"
   if not (G and G.rectangle) then return end
@@ -2471,6 +2543,11 @@ function F.drawCast(c, rx, ry, wx, wy)
     local hand = ROD_HAND[facing]
     G.setColor(0.36, 0.22, 0.10, 1)
     pixels(G, rx + hand[1], ry + hand[2], x0, y0)
+  end
+  -- (1.5.0) Angler's Cove casts its own lure: the rod only, no line or bobber
+  if rodOnly then
+    G.setColor(r, g, b, a)
+    return
   end
   local k = min(1, (S.castFrames or F.CAST_FRAMES) / F.CAST_FRAMES)
   local mx, my = (x0 + wx) / 2, min(y0, wy) - 12
@@ -2514,7 +2591,7 @@ local function capRider(dx, dy)
   capture.best = nil
   if best then
     local key = tostring(best.img) .. ":" .. best.qw .. "x" .. best.qh
-    if key ~= captured.key then captured.key, captured.shapes, captured.at = key, {}, {} end
+    if key ~= captured.key then captured.key, captured.shapes, captured.at, captured.prov = key, {}, {}, nil end
     if captured.shapes[capFacing] == nil then
       local okR, rows, y0, y1 = pcall(capturedRows, best, capTile, dx, dy)
       local m = okR and rows and F.riderMetrics(rows, y0, y1, 0, 0) or nil
@@ -2545,19 +2622,49 @@ function F._captured() return captured end
 
 F.RIDER_RECHECK = 30
 local riderSeen = { at = -1000, key = nil, shapes = {} }
+-- (1.5.0) A heading the rider hasn't been seen in yet (Gold / Silver /
+-- Crystal and Red / Blue / Yellow only learn a rider's shape from a frame
+-- really drawn) borrows the shape of one that has: the same look stands on
+-- the same feet line in every heading, so the seat is already where it will
+-- be when the heading is first drawn. Before, the first turn to each new
+-- heading sat the rider at the default height for a frame and then jumped
+-- (Emerald Lens, whose frames are taller than the game's). Left and right
+-- are mirrors, so each lends to the other first.
+local OTHER_HEADINGS = {
+  left = { "right", "down", "up" }, right = { "left", "down", "up" },
+  down = { "up", "left", "right" }, up = { "down", "left", "right" },
+}
+function F.siblingShape(facing)
+  local order = OTHER_HEADINGS[facing]
+  if not order then return nil end
+  captured.prov = captured.prov or {}
+  for _, other in ipairs(order) do
+    local m = captured.shapes[other]
+    if m and not m.provisional then
+      local p = captured.prov[facing]
+      if p and p.of == m then return p end
+      p = { h = m.h, x0 = m.x0, x1 = m.x1, pad = m.pad, provisional = true, of = m,
+        key = "prov:" .. tostring(m.key) .. ">" .. facing }
+      captured.prov[facing] = p
+      return p
+    end
+  end
+  return nil
+end
+
 function F.riderShape(facing)
   -- what was really drawn, when it has been seen
   local seen = captured.shapes[facing]
   if seen then return seen end
   local A = arm()
-  if not (A and A.riderKey and A.riderFrame) then return nil end
+  if not (A and A.riderKey and A.riderFrame) then return F.siblingShape(facing) end
   if frameNo - riderSeen.at >= F.RIDER_RECHECK or riderSeen.at < 0 then
     riderSeen.at = frameNo
     local okK, key = pcall(A.riderKey)
     key = okK and key or nil
     if key ~= riderSeen.key then riderSeen.key, riderSeen.shapes = key, {} end
   end
-  if riderSeen.key == nil then return nil end
+  if riderSeen.key == nil then return F.siblingShape(facing) end
   local shape = riderSeen.shapes[facing]
   if shape == nil then
     shape = false
@@ -2573,11 +2680,11 @@ function F.riderShape(facing)
     end
     riderSeen.shapes[facing] = shape
   end
-  return shape or nil
+  return shape or F.siblingShape(facing)
 end
 function F._riderForget()
   riderSeen.at, riderSeen.key, riderSeen.shapes = -1000, nil, {}
-  captured.key, captured.shapes, captured.at = nil, {}, {}
+  captured.key, captured.shapes, captured.at, captured.prov = nil, {}, {}, nil
 end
 
 local function riderCols(cx, dx, R)
@@ -4357,6 +4464,7 @@ local function perchFrame()
 end
 
 function F.frame(input)
+  V.try("flight.talk_guard", F.keepTalkGuarded)
   -- (1.3.4) how far into the throw a cast from the air is
   local A1 = arm()
   local okC, casting = false, nil

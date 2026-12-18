@@ -293,7 +293,7 @@ do
 end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.4.1"
+mod.exports.version = "1.5.0"
 -- (Free Roam adds field-move rows itself: another mod that does the same can
 -- stand back while this is true)
 mod.exports.fieldMoves = V.fieldMoves ~= nil
@@ -332,6 +332,14 @@ mod.exports.flight = {
       style = S.art and S.art.style or nil }
   end,
   altitude = function() return V.flight and V.flight.altitude() or 0 end,
+  -- (1.5.0) while casting from the air: the rod tip's x, y in world px (the
+  -- space of the player's px / py) and how many px the rider is above the
+  -- ground; nil when not flying and fishing. For a fishing mod that throws
+  -- its own lure (Angler's Cove): throw it from here, not from the shadow
+  castOrigin = function()
+    if not (V.flight and V.flight.castOrigin) then return nil end
+    return V.flight.castOrigin()
+  end,
   -- on a roof, a rock or a clifftop: "roof" | "rock" | "top", else nil
   perch = function()
     local S = V.flight and V.flight.state

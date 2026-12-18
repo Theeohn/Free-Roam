@@ -257,7 +257,7 @@ inp.held = { right = true, a = true }
 x0 = V.flightArm.center()
 for _ = 1, 10 do frame() end
 x1 = V.flightArm.center()
-check(H.near(x1 - x0, 10 * F.PACE * F.BOOST, 0.05), "A held: the burst of speed", x1 - x0)
+check(H.near(x1 - x0, 10 * F.PACE, 0.05), "A held: no burst of speed", x1 - x0)
 check(not calls.battle, "no trainer battle from the sky")
 check(mod.hookFns["save.write"](function() return true end) == false, "a save mid-air is refused")
 local startShown = mod.hookFns["ui.start_menu.items"](function(_, items) return items end, game,

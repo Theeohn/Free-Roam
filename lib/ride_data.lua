@@ -145,4 +145,64 @@ P.GEN_X = { [1026] = 3, [1027] = 8, [1028] = 16, [1029] = 4, [1030] = 9, [1031] 
   [1032] = 3, [1033] = 9, [1034] = 15 }
 for nat, dm in pairs(P.GEN_X) do P.heightDm[nat] = dm end
 
+-- (1.5.0) Forms whose own Pokedex height is not their species'. WoobleDex
+-- 1.26.0's data/art_heights.lua (`pokedex`, metres from PokeAPI, here in
+-- decimetres): { engine slot, decimetres }, by sprite id. The game's own
+-- Pokedex is read first; this is for a game that can't give it (a dex mod's
+-- forms on Gen 1 / 2) and would otherwise count Alolan Raichu (2'04\") as
+-- Raichu (2'07\"), or Wishiwashi's School Form (8.2 m) as the little fish.
+P.FORM_DM = {
+RAICHU_ALOLA = { 1177, 7 },
+SANDSHREW_ALOLA = { 1178, 7 },
+SANDSLASH_ALOLA = { 1179, 12 },
+PERSIAN_ALOLA = { 1185, 11 },
+GROWLITHE_HISUI = { 1208, 8 },
+ARCANINE_HISUI = { 1209, 20 },
+GOLEM_ALOLA = { 1188, 17 },
+PONYTA_GALAR = { 1194, 8 },
+GRIMER_ALOLA = { 1189, 7 },
+MUK_ALOLA = { 1190, 10 },
+EXEGGUTOR_ALOLA = { 1191, 109 },
+WEEZING_GALAR = { 1200, 30 },
+MR_MIME_GALAR = { 1201, 14 },
+TYPHLOSION_HISUI = { 1212, 16 },
+SLOWKING_GALAR = { 1198, 18 },
+DIALGA_ORIGIN = { 1123, 70 },
+PALKIA_ORIGIN = { 1124, 63 },
+GIRATINA_ORIGIN = { 1122, 69 },
+SHAYMIN_SKY = { 1125, 4 },
+LILLIGANT_HISUI = { 1097, 12 },
+DARUMAKA_GALAR = { 1090, 7 },
+DARMANITAN_GALAR_STANDARD = { 1091, 17 },
+DARMANITAN_GALAR_ZEN = { 1264, 17 },
+BRAVIARY_HISUI = { 1098, 17 },
+TORNADUS_THERIAN = { 1126, 14 },
+THUNDURUS_THERIAN = { 1127, 30 },
+LANDORUS_THERIAN = { 1128, 13 },
+KYUREM_BLACK = { 1130, 33 },
+KYUREM_WHITE = { 1131, 36 },
+SLIGGOO_HISUI = { 1099, 7 },
+GOODRA_HISUI = { 1100, 17 },
+PUMPKABOO_SMALL = { 1113, 3 },
+PUMPKABOO_LARGE = { 1114, 5 },
+PUMPKABOO_SUPER = { 1115, 8 },
+GOURGEIST_SMALL = { 1116, 7 },
+GOURGEIST_LARGE = { 1117, 11 },
+GOURGEIST_SUPER = { 1118, 17 },
+AVALUGG_HISUI = { 1101, 14 },
+ZYGARDE_10 = { 1143, 12 },
+ZYGARDE_COMPLETE = { 1144, 45 },
+HOOPA_UNBOUND = { 1132, 65 },
+LYCANROC_MIDNIGHT = { 1119, 11 },
+WISHIWASHI_SCHOOL = { 1258, 82 },
+NECROZMA_DUSK = { 1133, 38 },
+NECROZMA_DAWN = { 1134, 42 },
+CALYREX_ICE = { 1135, 24 },
+CALYREX_SHADOW = { 1136, 24 },
+PALAFIN_HERO = { 1260, 18 },
+TERAPAGOS_TERASTAL = { 1288, 3 },
+}
+P.FORM_DM_BY_SLOT = {}
+for _, v in pairs(P.FORM_DM) do P.FORM_DM_BY_SLOT[v[1]] = v[2] end
+
 return P

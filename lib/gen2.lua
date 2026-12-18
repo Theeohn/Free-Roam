@@ -318,10 +318,12 @@ function M.install()
     local map = world.map
     if not map:inBounds(cx, cy) then return "bounds" end
     local walkable
+    local shore = false
     if surfing(world) then
       -- .CheckSurfPerms: water, or dry land to step out onto
       local okS, kind = pcall(surfableAt, map, cx, cy)
       walkable = okS and kind ~= nil
+      shore = okS and kind == "land"
     else
       walkable = map:isWalkable(cx, cy)
     end
@@ -336,6 +338,11 @@ function M.install()
     if forcedAt(world, cx, cy) then return "forced" end
     -- NPCs and entities block as a wall; the body is not a sprite
     if personAt(world, p, cx, cy, true) then return "entity" end
+    -- (1.5.0) dry land seen from the water: the shore. The free body no
+    -- longer glides over it half on the water; it stops where the Pokemon
+    -- you surf on touches land, lines up with the tile and takes the game's
+    -- own one-tile step onto it (as Gen 3's dismount does)
+    if shore then return "shore" end
     return nil
   end
 
@@ -437,6 +444,9 @@ function M.install()
     if world.player then world.player._frMoved = false end
   end
 
+  -- how far a heading may lean along the shore and still step onto it
+  local SHORE_LEAN = 0.8
+
   local PUSH_DELTA = { up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } }
 
   -- a firm push into a ledge, a map edge or a boulder: hand it to the engine's
@@ -453,9 +463,11 @@ function M.install()
       end
       return true
     end
-    if why == "forced" then
+    if why == "forced" or why == "shore" then
       -- the engine's own step onto the forced tile; its ice / current logic
-      -- carries the player from there
+      -- carries the player from there. (1.5.0) Off the water, the same step
+      -- puts the player on the land tile ahead (GetOutOfWater, the map's
+      -- music and the tile's events all run as the cart's step runs them)
       p.facing = dir
       p.turnArmed = false
       local result = callOr(world, "movePlayer", nil, dir)
@@ -595,13 +607,14 @@ function M.install()
       local sx = (dir == "right" and 1) or (dir == "left" and -1) or 0
       local sy = (dir == "down" and 1) or (dir == "up" and -1) or 0
       local ccx, ccz = p.cellX * 16 + 8, p.cellY * 16 + 8
-      if why == "forced" then
+      if why == "forced" or why == "shore" then
         -- along the edge slides; a push (nearly) straight in lines the body
-        -- up with the cell (a glide), then hands the step to the engine
+        -- up with the cell (a glide), then hands the step to the engine.
+        -- (1.5.0) the shore takes any push that leans into the land
         local side = math.abs(sx ~= 0 and hy or hx)
         local sideHit
         if sx ~= 0 then sideHit = hitZ else sideHit = hitX end
-        if side > 0.38 and not sideHit then return end
+        if side > (why == "shore" and SHORE_LEAN or 0.38) and not sideHit then return end
         local off = (sx ~= 0) and (ccz - world._frZ) or (ccx - world._frX)
         local step = math.min(math.abs(off), pace)
         if sx ~= 0 then world._frZ = world._frZ + (off > 0 and step or -step)
@@ -616,8 +629,9 @@ function M.install()
       p.facing = dir
       local along = (sx ~= 0) and (world._frX - ccx) * sx or (world._frZ - ccz) * sy
       local perp = (sx ~= 0) and (world._frZ - ccz) or (world._frX - ccx)
-      if (moved < pace * 0.5 or why == "forced") and pushSpecial(world, p, dir, why, along, perp) then
-        if why == "bounds" or why == "forced" then
+      if (moved < pace * 0.5 or why == "forced" or why == "shore")
+         and pushSpecial(world, p, dir, why, along, perp) then
+        if why == "bounds" or why == "forced" or why == "shore" then
           world._frX = nil          -- the engine's step now; re-adopt after it
           world._frMoved, p._frMoved = false, false
         else
@@ -1532,14 +1546,24 @@ function M.install()
     local stack = game and game.stack
     if not stack then return end
     local top = stack:top()
+    local w = game.world
+    -- (1.5.0) taking off shows no white flash: the game's own menu exit
+    -- fades the field in from white (World:exitMenusFade), which on a
+    -- takeoff read as a flashbang. The menus close exactly as before, then
+    -- any fade that close started is dropped, so the flight begins on the
+    -- plain field. A fade already running (a map change) is left alone.
+    local hadSetup = w ~= nil and w.mapSetup ~= nil
     if top and type(top.exitToField) == "function" then
       top:exitToField()
     elseif type(stack.clear) == "function" then
       -- (another mod's menus on top -- WoobOS's: popping its state closes
-      -- its window -- then the field faded back in, as exitToField does)
+      -- its window)
       stack:clear()
-      local w = game.world
-      if w and w.exitMenusFade and not w.mapSetup then pcall(w.exitMenusFade, w) end
+    end
+    if w and not hadSetup and w.mapSetup ~= nil and w.fade == "white" then
+      w.mapSetup = nil
+      w.fade, w.fadeLevel = nil, nil
+      w.fadeHold, w.fadeWhiten = nil, nil
     end
   end
   -- ------- achievements (lib/achievements, 1.2.0) -------------------------
@@ -1753,6 +1777,8 @@ function M.install()
       end
     end
     World.freeRoamFlightHook = true
+    -- (1.5.0) and stays the outermost word on the A press (lib/flight)
+    F.guardTalk(World, "interact", false)
     -- the SELECT item (the bicycle) waits until the player lands
     local Game2 = package.loaded["src.core.Game2"]   -- the running game (never loaded from here)
     if type(Game2) == "table" and type(Game2.useSelectItem) == "function" and not Game2.freeRoamFlightHook then
