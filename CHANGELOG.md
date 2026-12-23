@@ -3,6 +3,22 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.5.1] - 2026-12-22
+
+### Fixed
+- **The screen no longer goes pale while you walk** in Red / Blue / Yellow, in
+  the default colours and in CLASSIC. The smooth scroll draws you and what is
+  round you in layers, and in those colour modes the empty parts of each layer
+  added the palette's darkest colour to the whole picture: whites washed out,
+  greens and blues went light. Walking, surfing and flying now look exactly as
+  standing still does. Colour modes whose darkest shade is pure black never
+  showed it, nor did Gold / Silver / Crystal or the GBA games.
+- **No thin black line at the edge of the window** while you walk, on the games
+  the smooth scroll moves the picture for (Red / Blue / Yellow and the GBA
+  games). Moving the picture by part of a pixel left a line up to a few screen
+  pixels wide bare on the side it moved away from. The picture now reaches the
+  edge at every position.
+
 ## [1.5.0] - 2026-12-18
 
 ### Fixed

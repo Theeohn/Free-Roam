@@ -414,7 +414,46 @@ function M.install()
   local bInner, bSelf, bCanvas, bSx, bSy, bZones, bZoneSx, bZoneSy
   local bWx, bWy, bBx, bBy, bBoxX, bBoxY, bBoxW, bBoxH, bDpiX, bDpiY
   local bMode, bAlphaMode
+
+  -- whether the engine's blit colours these zones with its palette shader
+  -- (Renderer:blitCanvas asks the same; a zone with colors == false is drawn
+  -- plain, and a list of nothing else never meets the shader)
+  local function paletteShaded(zones)
+    if not (type(zones) == "table" and zones[1]) then return false end
+    if not (PaletteFX and type(PaletteFX.shader) == "function" and PaletteFX.shader()) then return false end
+    for i = 1, #zones do
+      if zones[i].colors ~= false then return true end
+    end
+    return false
+  end
+
+  -- (1.5.1) The world canvas is exactly as big as the view, so moving it by
+  -- part of a pixel leaves a line bare at the edge it moves away from: black,
+  -- at the side of the window. The same canvas is laid there first, unmoved:
+  -- its last row or column of game pixels reaches into the gap. By the blit
+  -- this module found when it loaded, so that nothing wrapped round the live
+  -- one takes the strip for the world.
+  local plainBlit = Renderer.blitCanvas
+  local function strip(canvas, x, y, w, h)
+    if w <= 0 or h <= 0 then return end
+    plainBlit(bSelf, canvas, bSx, bSy, bZones, bZoneSx, bZoneSy,
+              bBx, bBy, x, y, w, h, bDpiX, bDpiY)
+  end
+  local function fillEdges(canvas)
+    local dx, dy = bWx - bBx, bWy - bBy
+    if dx ~= 0 then
+      -- (a screen pixel to spare: a scissor rounds)
+      local w = math.min(bBoxW, math.abs(dx) + 1 / ((bDpiX and bDpiX > 0) and bDpiX or 1))
+      strip(canvas, dx > 0 and bBoxX or bBoxX + bBoxW - w, bBoxY, w, bBoxH)
+    end
+    if dy ~= 0 then
+      local h = math.min(bBoxH, math.abs(dy) + 1 / ((bDpiY and bDpiY > 0) and bDpiY or 1))
+      strip(canvas, bBoxX, dy > 0 and bBoxY or bBoxY + bBoxH - h, bBoxW, h)
+    end
+  end
+
   local function blitBody(g)
+    fillEdges(bCanvas)
     if not (L.hasP and L.merged and bCanvas == L.A and L.base) then
       bInner(bSelf, bCanvas, bSx, bSy, bZones, bZoneSx, bZoneSy,
              bWx, bWy, bBoxX, bBoxY, bBoxW, bBoxH, bDpiX, bDpiY)
@@ -426,7 +465,16 @@ function M.install()
     -- is premultiplied: composite them that way or translucent overlays
     -- (fog, flash darkness) come out darker than the engine drew them
     if g and g.getBlendMode then bMode, bAlphaMode = g.getBlendMode() end
-    if g and g.setBlendMode then g.setBlendMode("alpha", "premultiplied") end
+    -- (1.5.1) But not through the palette shader (Red / Blue / Yellow's
+    -- colour modes that shade by zone). It gives every pixel a palette colour
+    -- by its brightness and hands the alpha on beside it, unmultiplied: an
+    -- empty pixel comes out as the palette's darkest colour at alpha 0.
+    -- Composited as premultiplied, that colour was added to the whole screen
+    -- once for every segment, and the picture went pale as you walked.
+    local shaded = paletteShaded(bZones)
+    if g and g.setBlendMode then
+      g.setBlendMode("alpha", shaded and "alphamultiply" or "premultiplied")
+    end
     local segs = L.segs
     for i = 1, #segs do
       local seg = segs[i]

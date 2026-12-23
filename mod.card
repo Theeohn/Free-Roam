@@ -19,6 +19,7 @@ return {
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
+      "1.5.1: Red / Blue / Yellow no longer go pale while you walk off the grid (the default colours and CLASSIC); no thin black line at the window's edge on the smooth scroll",
       "1.5.0: no white flash on takeoff; surfing steps straight onto the land tile where the Pokemon touches the shore; fishing from the air leaves room for Angler's Cove's own lure (and publishes the rod tip); the seat no longer hops on your first turn to each heading; the follower menu pages (MORE) instead of running off the top of the screen on Gold / Silver / Crystal; nobody is talked to from the air at map seams; 49 forms count by their own Pokedex height",
       "1.4.1: on phones, tablets and handhelds (any high-DPI screen) you sat above the Pokemon you ride or fly on instead of on it -- the seat is now measured at the game's own pixels on every screen",
       "1.4.0: FIELD MOVES built in (a TM/HM in the bag lets a Pokemon that could learn the move use it where it works, on every game); you ride on the shell of Lapras and the turtles; seating reworked for WoobleView (its Species Sizes no longer float you over or sink you into the Pokemon, and its HD drawing keeps the head-in-front and water-line cuts); every seat checked to touch the Pokemon, left mirroring right, centred walking up and down",
