@@ -810,7 +810,7 @@ save data, so they rewind and travel with your save.
 
 **With thanks to**
 
-- **[QoL Comp](https://github.com/Theeohn/QoL-Comp)** (Theeohn, GPL-3.0):
+- **[QoL Comp](https://github.com/Theeohn/QoL-Comp)** (Theeohn, MIT):
   Field moves are its FIELD MOVES, brought into Free Roam.
 
 - **absol89**: [DramaticShapeVoxelMod](https://github.com/absol89/DramaticShapeVoxelMod)
@@ -872,4 +872,4 @@ save data, so they rewind and travel with your save.
 
 ## License
 
-GPL-3.0 (see `LICENSE`), matching the project it builds on.
+MIT (see `LICENSE`). Copies released before this change were under GPL-3.0.

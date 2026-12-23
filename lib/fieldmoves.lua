@@ -9,7 +9,7 @@
 -- knows it. Always on: part of Free Roam's core, no option.
 --
 -- The rule and each game's checks are QoL Comp's FIELD MOVES (Theeohn/
--- QoL-Comp lib/common.lua and lib/gen1-3.lua, GPL-3.0, same author), brought
+-- QoL-Comp lib/common.lua and lib/gen1-3.lua, MIT, same author), brought
 -- in here so it no longer needs that toggle. Where another mod also adds
 -- field-move rows (QoL Comp with FIELD MOVES on), Free Roam's wrap runs
 -- outside its (FM.PRIORITY), takes its rows out and puts in its own, so a move is never

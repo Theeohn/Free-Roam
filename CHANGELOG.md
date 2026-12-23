@@ -5,6 +5,10 @@ Version headings match `manifest.json`'s `version`.
 
 ## [1.5.1] - 2026-12-22
 
+### Changed
+- Free Roam is now under the MIT license (it was GPL-3.0). Nothing about how it
+  plays has changed.
+
 ### Fixed
 - **The screen no longer goes pale while you walk** in Red / Blue / Yellow, in
   the default colours and in CLASSIC. The smooth scroll draws you and what is
