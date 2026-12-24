@@ -3,6 +3,74 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.6.0] - 2026-12-23
+
+### Added
+- **Papermon** (FireRed / LeafGreen in 3D). Landing on a roof used to put you
+  at street level inside the building, and flights passed through tall ones,
+  with no Pokémon drawn under you. Now:
+  - Roofs, clifftops and rocks hold you at their real height in its 3D field,
+    sloped roofs included, with your follower beside you.
+  - Every roof is the one you see: all of it can be landed on and walked, front
+    edge to back, Silph Co. included, and nothing behind it can. Where Papermon
+    builds over what the flat map draws as wall, that wall is roof.
+  - Flying, you climb over buildings, trees and cliffs ahead of you and come
+    down onto the roof. The camera follows you up, and the round shadow lies on
+    whatever is below you.
+  - The Pokémon you fly, surf and ride on is drawn, in both of Wilds of
+    Hoenn's (Vivid Worlds') sprite styles, at its WoobleView Species Size.
+  - Climbing and landing take a little longer where a building makes it a
+    longer way.
+  - F7 while you're on a roof keeps you on the building.
+- **Kanto Gear: a Flight app**, with a feather icon, in its Silph Store. One
+  touch takes off on the first Pokémon in your party that can fly you, with no
+  menu or question. In the air it lands you, as B does. On every game, and in
+  every language Kanto Gear has (とぶ in Japanese).
+- **The GBA games' bicycles ride free**, in any direction, as walking does.
+  The Mach Bike still gathers speed and rolls on, and the Acro Bike keeps its
+  pace. On the tiles they are made for (rails, bumpy and muddy slopes, cracked
+  floors) and for the Acro Bike's tricks the game's own bicycle takes over.
+- **Cycling Road works as surfing does**, on every game that has one (Hoenn's
+  Seaside Cycling Road too): take off from it at any time, rolling or not, and
+  land on it back on your bicycle.
+- **WoobleDex's newest Pokémon and forms**: heights for all 1,034 species and
+  414 forms match WoobleDex 1.27.2, and any it adds later are read from it, for
+  riding, surfing and flying.
+- `exports.flight.quick()`: the Flight app's press, for other mods.
+
+### Fixed
+- **Where you sit**, gone over with the real art of Vivid Worlds 2.4.4 (what
+  Wilds of Hoenn is called now) in both of its sprite styles, for every Pokémon
+  that can carry you and only the ways it can:
+  - Side on, you sit between the head and the tail, not on the wings, a mane, a
+    flower or the fluff of its back.
+  - On a Pokémon that stands upright (Dragapult, Golurk, Beartic) you hang on
+    its upper back side on, as you do going away. You used to stand on its head.
+  - Facing right is facing left in a mirror, exactly: the Pokémon and your spot
+    on it. Mystery Dungeon art could seat you elsewhere, or over nothing (Kyurem).
+  - Coming toward you, you sit behind the head, not up on a raised tail
+    (Moltres, Mantine, Wailord), and in the middle (Dragapult).
+- **In Papermon's 3D, the Pokémon you ride is the size it is on the flat map.**
+  Its WoobleView Species Size counted twice there: big ones were far too big,
+  small ones too small.
+- **The shadow under a flight in Papermon's 3D** lies on the ground when another
+  mod (Vivid Worlds) adds characters of its own. It stood up as a big dark disc.
+- **Flying over Saffron City's gates** (FireRed / LeafGreen) no longer sets you
+  down in the wrong place. The routes around the city join a hollow copy of it
+  with no doors, out of line by 12 tiles on Route 6's side. You now come out in
+  the city itself, on the tile you were over, and a save made in the copy is
+  put right. Every connection between maps was flown, both ways.
+- **Landing no longer turns you.** Pressing B off the middle of a tile could
+  flip you and your Pokémon to face another way for a moment.
+- **Flying over the edge of Cycling Road** no longer puts you on the bicycle in
+  mid-air and leaves the flight stuck.
+- **SELECT in the air** could bring out the bicycle on the GBA games and on
+  Gold / Silver / Crystal.
+- A save made in the air on the GBA games also puts the session's own position
+  on the ground below you.
+- Roofs could be missing on the GBA games when the game was started straight
+  from a shortcut instead of the launcher.
+
 ## [1.5.1] - 2026-12-22
 
 ### Changed

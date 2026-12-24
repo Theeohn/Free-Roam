@@ -44,7 +44,7 @@ local V = ...
 
 local M = {}
 
-local floor, max = math.floor, math.max
+local floor, max, min = math.floor, math.max, math.min
 
 local CELL = 16
 M.FLAP_TICKS = 10.5       -- frames per wing beat (5% slower than 10); the ride's bob rides the same beat
@@ -356,6 +356,21 @@ local function wildsOfHoenn(game, mon)
     beats = 3, presentation = "land", pmdAnim = "walk", pmdSwim = false, water = false }
   local POSE_A = "walkA"
 
+  -- (1.6.0) In Papermon's 3D field Wilds of Hoenn draws its art at its own
+  -- size and hands the Species Sizes factor over beside it (drawSize), but
+  -- only while something asks: asked nothing, it goes back to a capped size
+  -- of another kind. In the air nothing but this ride may be asking, so it
+  -- asks every time, and grows itself by the answer, about its feet: the
+  -- same size as the mod's own followers there. 1 anywhere else.
+  local function panel(facing)
+    local D, rr = V.depth, r
+    if not (D and D.state.capturing and type(rr.drawSize) == "function") then return 1 end
+    local okD, _, h, k = pcall(rr.drawSize, rr, facing)
+    k = okD and tonumber(k) or 1
+    if k > 1 and tonumber(h) then k = max(1, min(k, M.PANEL_TOP / h)) end
+    return k
+  end
+
   -- what it rides as: "fly" its flying art where it has one (PMD its "fly"
   -- animation; HG/SS its hovering sheet), else its walk; "surf" its own
   -- water art (PMD cut at its waterline, as its followers swim; HG/SS its
@@ -393,8 +408,9 @@ local function wildsOfHoenn(game, mon)
     end
   end
 
-  function art:height()
+  function art:height(facing)
     local rr = self.r
+    local k = panel(facing or "down")
     local okH, h
     if rr.isPmd then
       okH, h = pcall(rr.headLift, rr, { self.pmdAnim, "walk" })
@@ -402,7 +418,7 @@ local function wildsOfHoenn(game, mon)
       okH, h = pcall(rr.headLift, rr)
     end
     h = okH and tonumber(h) or nil
-    return h and max(8, h) or CELL
+    return h and max(8, h * k) or CELL
   end
 
   -- its own seat data: HG/SS art facing left (mirrored for right)
@@ -413,15 +429,40 @@ local function wildsOfHoenn(game, mon)
     -- the seat of the first wing frame, every frame: the beat moves mount
     -- and rider together, never one against the other
     self.fm.pose = POSE_A
+    local k = panel(facing)
     local okS, sx, sy = pcall(self.fm.seatOffset, self.fm, rr, 1, "left")
     if not (okS and tonumber(sx) and tonumber(sy)) then return nil end
     if facing == "right" then sx = CELL - sx end
+    if k ~= 1 then sx, sy = CELL / 2 + (sx - CELL / 2) * k, CELL + (sy - CELL) * k end
     return sx, sy
   end
 
+  -- (1.6.0) facing right it is its left side in a mirror, whatever the art
+  -- (PMD sheets draw their right side apart, in another beat or shape): the
+  -- same Pokemon, and you on the same spot of it, both ways
   function art:draw(tileX, tileY, camX, camY, facing)
     local rr = self.r
-    return rr:draw(tileX, tileY, camX, camY, facing, self.pose or "stand")
+    local k = panel(facing)
+    local flip = rr.isPmd and facing == "right"
+    if flip then facing = "left" end
+    local D = V.depth and V.depth.state
+    -- (grown here by the Species Sizes factor: F.asDrawn must not again)
+    local sized = D and D.capturing and type(rr.drawSize) == "function"
+    if k == 1 and not flip and not sized then
+      return rr:draw(tileX, tileY, camX, camY, facing, self.pose or "stand")
+    end
+    local G = love.graphics
+    local fx, fy = tileX - camX + CELL / 2, tileY - camY + CELL
+    G.push()
+    G.translate(fx, fy)
+    G.scale(flip and -k or k, k)
+    G.translate(-fx, -fy)
+    local was = D and D.sized
+    if sized then D.sized = true end
+    local ok, err = pcall(rr.draw, rr, tileX, tileY, camX, camY, facing, self.pose or "stand")
+    if sized then D.sized = was end
+    G.pop()
+    if not ok then error(err, 0) end
   end
   function art:hdScale() return rendererScale(self.r) end
 
@@ -885,6 +926,7 @@ end
 
 -- ------- shared geometry ----------------------------------------------------
 
+M.PANEL_TOP = 118        -- px: the tallest a ride is drawn in a 3D field (lib/depth's picture of it)
 M.SEAT_FRACTION = 0.65   -- a seat this far up the art from its feet (no seat data)
 M.SINK = 5               -- rows of the rider sunk into the mount's back
 

@@ -7,7 +7,7 @@ return {
   tags = { "movement", "overworld", "controller", "quality-of-life", "followers", "flight", "fly", "ride" },
   differences = {
     changed = {
-      "overworld walking, running, surfing and diving (and cycling on Gen 1/2) move smoothly in any direction instead of one tile at a time; keys and d-pad give eight directions, a left stick a full 360",
+      "overworld walking, running, surfing and diving and cycling move smoothly in any direction instead of one tile at a time; keys and d-pad give eight directions, a left stick a full 360",
       "speed is the game's own: the bicycle, Gen 3's running shoes and any movement.speed mod carry through; stick deflection sets only the direction",
       "walls, warps, ledges, boulders, grass, encounters, trainers and scripts still run on the game's own per-tile rules; the player slides along walls",
       "the screen scrolls smoothly on diagonals with the player held steady (Gen 1 and Gen 3 by canvas, Gen 2 by its own draw); weather tints, flashes, wipes and other whole-screen effects get the whole frame",
@@ -15,10 +15,11 @@ return {
       "ice, currents, spinners, slides, waterfalls and whirlpools are entered through the game's own tile step and run tile by tile as normal",
       "a follower Pokemon walks the player's real path off the grid, at the player's speed, about 1.4 tiles behind, in any direction and around curves; never through a wall, never through the player on a turn, carried across map edges without a jump; stop on top of it and it steps round to the player's back (one tile behind their facing)",
       "followers of Yellow, Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo and Untamed Advanced (GBC, HG/SS or PMD art) all walk free: facing from the real heading (four directions, held steady on diagonals), walk cycle on distance, a large sprite's spacing pointed along the real heading at the length the mod settles on, eased so big and long Pokemon glide and settle with no push and pull (any size, any pace), drawn steady with the player",
-      "with a follower mod (Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo, Untamed Advanced or another), pressing A on the follower offers Ride (and Fly above it, when it can use FLY): ride on its back at 1.2x the walk, B standing still to get off; any Pokemon 3 feet tall or more; FLIGHT follows the party menu's FLY rule (knows FLY, or a mod grants it and it can learn FLY) and needs 2'06\", the surf ride 2'00\" (Pokedex heights, all 1,025 species)",
+      "with a follower mod (Vivid Worlds OG, Wilds of Hoenn, Untamed Tohjo, Untamed Advanced or another), pressing A on the follower offers Ride (and Fly above it, when it can use FLY): ride on its back at 1.2x the walk, B standing still to get off; any Pokemon 3 feet tall or more; FLIGHT follows the party menu's FLY rule (knows FLY, or a mod grants it and it can learn FLY) and needs 2'06\", the surf ride 2'00\" (Pokedex heights, all 1,034 species)",
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
+      "1.6.0: Papermon (FireRed / LeafGreen in 3D): roofs, sloped roofs, clifftops and rocks hold you and your follower at their real height, flights climb over tall buildings and come down onto them, and the Pokemon you fly, surf and ride on is drawn; Kanto Gear: a Flight app (a feather) takes off with one touch, and lands you in the air, in every language it has; exports.flight.quick; every connection between maps flown without a jump, Saffron's gates included; the GBA games' bicycles ride free; Cycling Road works as surfing does",
       "1.5.1: Red / Blue / Yellow no longer go pale while you walk off the grid (the default colours and CLASSIC); no thin black line at the window's edge on the smooth scroll",
       "1.5.0: no white flash on takeoff; surfing steps straight onto the land tile where the Pokemon touches the shore; fishing from the air leaves room for Angler's Cove's own lure (and publishes the rod tip); the seat no longer hops on your first turn to each heading; the follower menu pages (MORE) instead of running off the top of the screen on Gold / Silver / Crystal; nobody is talked to from the air at map seams; 49 forms count by their own Pokedex height",
       "1.4.1: on phones, tablets and handhelds (any high-DPI screen) you sat above the Pokemon you ride or fly on instead of on it -- the seat is now measured at the game's own pixels on every screen",
@@ -56,8 +57,8 @@ return {
       "Gold / Silver / Crystal: the top of Goldenrod's Radio Tower (its tall left section) can be landed on, a roof of its own",
     },
     known = {
-      "Gen 3 bicycle still steps a tile at a time (any direction works, as a zig-zag)",
-      "forced tiles and Cycling Road's downhill slope keep the game's normal tile-by-tile movement; they act as a wall until pushed straight into",
+      "Gen 3 bicycle (1.6.0): free, but the Mach and Acro Bikes' own tiles (rails, bumpy and muddy slopes, cracked floors) and the Acro Bike's tricks are the game's, tile by tile",
+      "forced tiles keep the game's normal tile-by-tile movement; they act as a wall until pushed straight into (Cycling Road rolls you as in the game; on Gold / Silver / Crystal its slope is tile by tile)",
       "custom touch skins keep their own d-pad handling; TOUCHPAD applies to the built-in on-screen d-pad",
       "works with WoobleView (gen3-hd-sprites): its screen-resolution field sprites scroll with the world",
       "no camera changes: the view stays the flat overhead one",
@@ -69,9 +70,9 @@ return {
       "Untamed Advanced hides its follower on water itself, whether or not it can SURF",
       "FLIGHT: on Gen 1/2 the mount is drawn where the player is drawn, so a person standing just below can overlap its lower half (Gen 3 draws the ride over everything)",
       "FLIGHT: a save on a roof or rock with no ground within 24 tiles does not happen (Red/Blue/Yellow's menu still prints its saved text)",
-      "FLIGHT: landing on Cycling Road does not put you on the bicycle; while diving FLY goes straight to the map",
+      "FLIGHT: Cycling Road is to the bicycle what water is to surfing (1.6.0): take off from it at any time, land on it back on the bicycle; while diving FLY goes straight to the map",
       "FLIGHT: the GBA games mark no tile as a roof, so their roofs come from a list of the original tilesets' roof tiles (checked building by building: faces, steep cones and domes left off); Hoenn's sandy slopes can't be landed on; a mod's own tileset is read from its art, which can miss an odd building; the pointed boulders and sea rocks of Hoenn and the Sevii Islands are too pointy to land on, and Red / Blue / Yellow have no free-standing rocks",
-      "FLIGHT: built and tested headlessly against the engine and the companion mods' real exports; 1.4.0 seats checked automatically on every rideable, flying and surfing Pokemon and form, every art style (with and without WoobleView), every vanilla and Emerald Lens player sprite, all four directions and every frame; not yet play-tested on a real game",
+      "FLIGHT: built and tested headlessly against the engine and the companion mods' real exports; 1.4.0 seats checked automatically on every rideable, flying and surfing Pokemon and form, every art style (with and without WoobleView), every vanilla and Emerald Lens player sprite, all four directions and every frame; 1.6.0 run by script on all 11 games: every connection between maps both ways, landings on every outdoor map, Cycling Road, the GBA bicycles",
     },
   },
   credits = {
@@ -84,6 +85,8 @@ return {
     { who = "Theeohn", for_ = "QoL Comp, whose FLY rows for Pokemon without the move take off too" },
     { who = "pret", for_ = "the pokeruby, pokeemerald and pokefirered disassemblies (the GBA roof and rock tile lists in lib/perch_gba.lua were read from them), and pokered and pokecrystal (the Gen 1 / Gen 2 roof and rock rules were checked against them)" },
     { who = "the overworld sprite artists", for_ = "the art drawn for the Pokemon you ride, shipped by the mods above, not by Free Roam: HG/SS / PokeMMO artists (see Wilds of Hoenn's and Vivid Worlds OG's THIRD_PARTY_NOTICES.md), PMDCollab/SpriteCollab (CC BY-NC 4.0), MegamanOmega, FrenchOrange, ShockSlayer and the Crystal Clear team (Untamed Tohjo), the pokeemerald-expansion (RHH) sprite artists (Untamed Advanced)" },
+    { who = "Nexhas28", for_ = "Papermon (https://github.com/Nexhas28/papermon), whose 3D field flights and roofs stand up in; none of its code is in Free Roam" },
+    { who = "AverageConsumer", for_ = "Kanto Gear (https://github.com/AverageConsumer/kanto-gear), whose Silph Store takes the Flight app" },
     { who = "BOIS CLUB GAMES, LLC", for_ = "the Pokemon Gen 1 Recompilation Project this is built for (https://github.com/bryanthaboi/gen1recomp)" },
   },
   compat = { engine = ">=0.1.69 <3.0.0", modApi = 2,

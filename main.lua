@@ -109,6 +109,21 @@ mod.options:define({
 local warned = {}
 V.warnings = {}
 
+-- a module of the running game's (1.6.0: a mod's own package.loaded is empty,
+-- so it is asked for by name; another generation's is never loaded for it)
+function V.loaded(name)
+  local gen = V.generation or 1
+  if (name:find("game3", 1, true) or name:find("Game3", 1, true)) and gen ~= 3 then return nil end
+  if (name:find("gen2", 1, true) or name:find("Game2", 1, true)) and gen ~= 2 then return nil end
+  local list = type(package) == "table" and package.loaded
+  local got = type(list) == "table" and list[name] or nil
+  if got == nil then
+    local ok, mod = pcall(require, name)
+    got = ok and mod or nil
+  end
+  return type(got) == "table" and got or nil
+end
+
 function V.warn(label, err)
   local line = tostring(label) .. ": " .. tostring(err)
   V.warnings[#V.warnings + 1] = line
@@ -292,8 +307,18 @@ do
   end
 end
 
+-- ------- Kanto Gear (1.6.0): the Flight app for its home screen (lib/gear)
+if V.flight then
+  local okGear, gearOrErr = pcall(V.require, "gear")
+  if okGear then
+    V.try("gear install", gearOrErr.install)
+  else
+    V.warn("gear load", gearOrErr)
+  end
+end
+
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.5.1"
+mod.exports.version = "1.6.0"
 -- (Free Roam adds field-move rows itself: another mod that does the same can
 -- stand back while this is true)
 mod.exports.fieldMoves = V.fieldMoves ~= nil
@@ -340,6 +365,10 @@ mod.exports.flight = {
     if not (V.flight and V.flight.castOrigin) then return nil end
     return V.flight.castOrigin()
   end,
+  -- (1.6.0) one press: takes off on the first Pokemon in the party that can
+  -- fly the player, with no menu or question; in the air, lands (as B). True
+  -- when the press was taken
+  quick = function() return V.flight ~= nil and V.flight.quick() end,
   -- on a roof, a rock or a clifftop: "roof" | "rock" | "top", else nil
   perch = function()
     local S = V.flight and V.flight.state

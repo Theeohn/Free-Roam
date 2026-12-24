@@ -291,7 +291,8 @@ function M.install()
     -- path's simulated PAD_DOWN, braked by holding A or B.
     if not moving and Game.save and Game.save.onBike
        and not (input:isDown("a") or input:isDown("b"))
-       and state.onSlopeMap and state:onSlopeMap() then
+       and state.onSlopeMap and state:onSlopeMap()
+       and not (V.flight and V.flight.quickWaiting()) then
       dx, dy, moving = 0, 1, true
     end
 
@@ -685,6 +686,15 @@ function M.install()
   Arm.keepDry = function()
     local ow = owNow()
     local p = ow and ow.player
+    -- (nor on the bicycle: Cycling Road puts you on it)
+    local save = gameOf() and gameOf().save
+    if save and save.onBike then
+      save.onBike = false
+      V.try("gen1.flight_music", function()
+        local Music = require("src.core.Music")
+        Music.playMap(gameOf().data, owNow().map.id, false, false, Music.MAP_FADE)
+      end)
+    end
     if not (p and p.surfing) then return end
     p.surfing = false
     if type(ow.syncSurfingPikachu) == "function" then V.try("gen1.flight_surf_pika", ow.syncSurfingPikachu, ow) end
@@ -703,6 +713,49 @@ function M.install()
       p.cellX, p.cellY, p.px, p.py, p.facing = kx, ky, kpx, kpy, kf
     end
   end
+  -- Cycling Road (lib/road): Route 17's hill, and what leads down to it on
+  -- Routes 16 and 18 this side of their gates
+  Arm.onRoad = function(cx, cy)
+    local ow = owNow()
+    local map = ow and ow.map
+    if not (map and type(ow.onSlopeMap) == "function") then return false end
+    if ow:onSlopeMap() then return true end
+    local maps = gameOf().data and gameOf().data.maps or {}
+    local edges = {}
+    for dir, conn in pairs(map.def and map.def.connections or {}) do
+      local id = type(conn) == "table" and (conn.map or conn.mapId) or conn
+      if type(id) == "string" and ow:onSlopeMap(id) then
+        local from = (type(conn) == "table" and tonumber(conn.offset) or 0) * 2
+        edges[dir] = { from, from + (maps[id] and tonumber(maps[id].width) or 0) * 2 }
+      end
+    end
+    if next(edges) == nil then return false end
+    local function joins(dir, at)
+      local e = edges[dir]
+      return e and at >= e[1] and at < e[2]
+    end
+    return V.require("road").reaches(cx, cy, 0, function(x, y)
+      return map:inBounds(x, y) and map:isWalkableCell(x, y) and not tileSays(map, "isWaterCell", x, y) and 0 or nil
+    end, function(x, y)
+      return (y == 0 and joins("north", x)) or (y == map.heightCells - 1 and joins("south", x)) or false
+    end)
+  end
+  -- set down: on the road on the bicycle, as onto water on a Pokemon; anywhere
+  -- else the ride down it is over, as after the game's own FLY
+  local function roadAfter(cx, cy)
+    local Game = gameOf()
+    local save = Game and Game.save
+    if not save then return end
+    local owned = (save.inventory and tonumber(save.inventory.BICYCLE) or 0) > 0
+    if not (F and F.state.target and F.state.target.perch) and owned and Arm.onRoad(cx, cy) then
+      save.onBike, save.forcedBike = true, true
+      V.try("gen1.flight_music", function()
+        require("src.core.Music").playMap(Game.data, owNow().map.id, true)
+      end)
+    else
+      save.forcedBike = nil
+    end
+  end
   Arm.land = function(cx, cy, f)
     local p = owNow() and owNow().player
     if not p then return end
@@ -714,6 +767,7 @@ function M.install()
     lastPx, lastPy = p.px, p.py
     if V.subpixel then V.subpixel.x, V.subpixel.y = 0, 0 end
     p.turnArmed = true
+    V.try("gen1.cycling_road", roadAfter, cx, cy)
   end
 
   -- open water to land on already surfing: a party mon that can surf --

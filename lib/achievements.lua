@@ -349,13 +349,31 @@ end
 -- (cells packed as y * 4096 + x; the four neighbours as offsets)
 local DX = { 1, -1, 0, 0 }
 local DY = { 0, 0, 1, -1 }
+-- (1.6.0) In Papermon's 3D field a roof lies over its building's lower rows
+-- too. A building is one building in either view, so there a cell stands for
+-- the roof cell the flat map draws above it.
+local function flatCell(cx, cy)
+  local A = arm()
+  if not (A and A.flatPerch and A.solidCell) then return cx, cy end
+  for n = 0, 16 do
+    local okF, kind = pcall(A.flatPerch, cx, cy - n)
+    if okF and kind == "roof" then return cx, cy - n end
+    local okS, solid = pcall(A.solidCell, cx, cy - n)
+    if not (okS and solid) then break end
+  end
+  return cx, cy
+end
+M._flatCell = flatCell
+
 function M.roofId(key, cx, cy)
   local Fl, A = F(), arm()
   if not (Fl and A) then return nil end
+  cx, cy = flatCell(cx, cy)
+  local isRoof = A.flatPerch or Fl.perchKind
   local start = cy * 4096 + cx
   local seen, queue, head, tail = { [start] = true }, { start }, 1, 1
   local best = start
-  local step = A.perchStep
+  local step = not A.flatPerch and A.perchStep or nil
   while head <= tail and head <= M.ROOF_FILL do
     local c = queue[head]
     head = head + 1
@@ -370,7 +388,7 @@ function M.roofId(key, cx, cy)
           local ok, yes = pcall(step, x, y, nx, ny)
           apart = ok and yes == false
         end
-        if not apart and Fl.perchKind(nx, ny) == "roof" then
+        if not apart and isRoof(nx, ny) == "roof" then
           tail = tail + 1
           queue[tail] = k
           if k < best then best = k end
@@ -397,7 +415,7 @@ local function roofLanded(cx, cy)
   end
   unlock("get_down")
   local key = A and A.mapKey and A.mapKey()
-  if M.onPeak(key, cx, cy) then unlock("absolute_peak") end
+  if M.onPeak(key, flatCell(cx, cy)) then unlock("absolute_peak") end
   -- different roofs, in this game
   local id = M.roofId(key, cx, cy)
   if not id then return end
@@ -741,7 +759,7 @@ function M.frame(input)
   if P and P.kind == "roof" and A.cell then
     local okP, cx, cy = pcall(A.cell)
     local okK, key = pcall(A.mapKey)
-    if okP and okK and M.onPeak(key, cx, cy) then unlock("absolute_peak") end
+    if okP and okK and M.onPeak(key, flatCell(cx, cy)) then unlock("absolute_peak") end
   end
 
   -- Perfect Balance

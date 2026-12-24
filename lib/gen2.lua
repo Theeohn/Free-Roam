@@ -1244,7 +1244,9 @@ function M.install()
   Arm.lensFamily = function() return "gb2" end
   Arm.keepDry = function()
     local w = worldNow()
-    if w and FieldMoves and surfing(w) and type(w.applyPlayerState) == "function" then onFoot(w) end
+    if not (w and FieldMoves and type(w.applyPlayerState) == "function") then return end
+    -- (nor on the bicycle: Cycling Road puts you on it)
+    if surfing(w) or (type(FieldMoves.isBiking) == "function" and FieldMoves.isBiking(w.playerState)) then onFoot(w) end
   end
   -- the map setup's CheckOnWater (Bike.mapSetupState) reads the cell under
   -- a seam landing: in the air that water is far below, so the state holds
@@ -1257,6 +1259,16 @@ function M.install()
         return innerSetup(state, environment, alwaysOnBike, onWater, ...)
       end
       Bike.freeRoamFlightHook = true
+    end
+    -- the hill rolls nobody away from a takeoff that's waiting for them, nor
+    -- anybody in the air
+    if type(Bike) == "table" and type(Bike.forcedDirection) == "function" and not Bike.freeRoamHillHook then
+      local innerForced = Bike.forcedDirection
+      Bike.forcedDirection = function(dir, downhill, ...)
+        if downhill and F and (F.airborne() or F.quickWaiting()) then return dir end
+        return innerForced(dir, downhill, ...)
+      end
+      Bike.freeRoamHillHook = true
     end
   end
   Arm.prepare = function()
@@ -1281,6 +1293,39 @@ function M.install()
       p.cellX, p.cellY, p.px, p.py, p.facing = kx, ky, kpx, kpy, kf
     end
   end
+  -- Cycling Road (lib/road): Route 17's hill, and the part of Route 16 that
+  -- leads down to it (the one other map whose own script asks for the bicycle)
+  Arm.onRoad = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    if not (map and type(w.downhill) == "function") then return false end
+    if w:downhill() then return true end
+    if map.id ~= "ROUTE_16" then return false end
+    local conn = map.def and map.def.connections and map.def.connections.south
+    if not conn then return false end
+    return V.require("road").reaches(cx, cy, 0, function(x, y)
+      if not (map:inBounds(x, y) and map:isWalkable(x, y)) then return nil end
+      local okC, coll = pcall(map.cellCollision, map, x, y)
+      if okC and coll and Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(coll) then return nil end
+      return 0
+    end, function(_, y) return y == map.heightCells - 1 end)
+  end
+  -- set down: on the road on the bicycle, as onto water on a Pokemon; anywhere
+  -- else the ride down it is over, as after the game's own FLY
+  local function roadAfter(cx, cy)
+    local w = worldNow()
+    if not (w and type(w.setEngineFlag) == "function" and type(w.engineFlagId) == "function") then return end
+    local save = w.game and w.game.save
+    local owned = (save and save.inventory and tonumber(save.inventory.BICYCLE) or 0) > 0
+    local road = not (F and F.state.target and F.state.target.perch) and Arm.onRoad(cx, cy)
+    w:setEngineFlag(w:engineFlagId("ENGINE_ALWAYS_ON_BIKE"), road and owned)
+    if not (road and owned) then return end
+    w:applyPlayerState(FieldMoves.PLAYER_BIKE)
+    local data = w.game and w.game.data
+    if data and data.audio and data.audio.runtime and Bike and Bike.MUSIC_BICYCLE then
+      V.try("gen2.flight_music", function() require("src.core.Music").play(data, Bike.MUSIC_BICYCLE) end)
+    end
+  end
   Arm.land = function(cx, cy, f)
     local w = worldNow()
     local p = w and w.player
@@ -1298,6 +1343,7 @@ function M.install()
       p.grassShake = nil
     end
     p.turnArmed = true
+    V.try("gen2.cycling_road", roadAfter, cx, cy)
   end
 
   -- open water to land on already surfing: a party mon that can surf --
@@ -1780,7 +1826,7 @@ function M.install()
     -- (1.5.0) and stays the outermost word on the A press (lib/flight)
     F.guardTalk(World, "interact", false)
     -- the SELECT item (the bicycle) waits until the player lands
-    local Game2 = package.loaded["src.core.Game2"]   -- the running game (never loaded from here)
+    local Game2 = V.loaded("src.core.Game2")   -- the running game (never loaded from here)
     if type(Game2) == "table" and type(Game2.useSelectItem) == "function" and not Game2.freeRoamFlightHook then
       local innerSelect = Game2.useSelectItem
       function Game2:useSelectItem(...)

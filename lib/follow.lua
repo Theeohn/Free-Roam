@@ -661,7 +661,7 @@ end
 function M.passesPlayer(n, world)
   if not M.isFollowerNpc(n) then return false end
   if rawget(n, "pikachuFollower") == true and type(world) == "table" then
-    local PF = package.loaded["src.world.PikachuFollower"]
+    local PF = V.loaded("src.world.PikachuFollower")
     if type(PF) == "table" and type(PF.isFollowingDisabled) == "function" then
       local ok, off = pcall(PF.isFollowingDisabled, world)
       if ok and off == true then return false end
@@ -890,7 +890,7 @@ function M.installGen3(Follower, grid)
     return ok and npc or nil
   end
   local function mapKey()
-    local MapMod = package.loaded["src.core.game3.map"]
+    local MapMod = V.loaded("src.core.game3.map")
     return MapMod and MapMod.current or nil
   end
   local function drive(npc)
@@ -1008,7 +1008,7 @@ function M.untamedAdvanced()
   end
 
   local function mapKey()
-    local MapMod = package.loaded["src.core.game3.map"]
+    local MapMod = V.loaded("src.core.game3.map")
     return MapMod and MapMod.current or nil
   end
 

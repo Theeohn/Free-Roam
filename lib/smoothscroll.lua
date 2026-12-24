@@ -549,12 +549,12 @@ function M.install()
   -- frame would leave the player and what follows it out of that copy and on
   -- top of the wipe. Those frames are not split.
   local function worldWipes()
-    local T = package.loaded["src.core.game3.battle_transition"]
+    local T = V.loaded("src.core.game3.battle_transition")
     if type(T) == "table" and type(T.isActive) == "function" then
       local okT, on = pcall(T.isActive)
       if okT and on then return true end
     end
-    local F = package.loaded["src.ui.game3.fade"]
+    local F = V.loaded("src.ui.game3.fade")
     if type(F) == "table" and type(F.barnDoorWipeActive) == "function" then
       local okF, on = pcall(F.barnDoorWipeActive)
       if okF and on then return true end

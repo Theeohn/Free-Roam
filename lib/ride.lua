@@ -28,7 +28,7 @@
 -- game's own checks (its badge, outdoors).
 --
 -- Who can be ridden: a Pokemon 3 feet tall or more (lib/size: the game's
--- own Pokedex height, else the national dex's, 1-1025). Fly: the party
+-- own Pokedex height, else the national dex's, 1-1034). Fly: the party
 -- menu's own FLY rule, 2'06" or taller (lib/flight F.canCarryFly).
 
 local V = ...

@@ -5,7 +5,9 @@
 --   surf  (the surf ride's art)      2'00" or taller
 --
 -- Its height is the game's own Pokedex entry (a dex mod's species
--- included), else the national dex's (lib/ride_data, 1-1025). Heights are
+-- included), else WoobleDex's own (when it's installed, so
+-- what it adds after this was written counts too), else the national dex's
+-- (lib/ride_data, 1-1034). Heights are
 -- compared as the Pokedex prints them, in whole inches (0.6 m is 2'00",
 -- 0.9 m is 2'11").
 
@@ -23,6 +25,21 @@ function Z.national(mon)
   if not (A and A.national and type(mon) == "table") then return nil end
   local ok, nat = pcall(A.national, mon)
   return ok and tonumber(nat) or nil
+end
+
+-- WoobleDex's own word (exports.artHeightOf: metres), decimetres or nil
+function Z.dexModDm(species, nat)
+  local found = V.flight and V.flight.Mount and V.flight.Mount.find("national_dex_gen3")
+  local ask = found and found.exports.artHeightOf
+  if type(ask) ~= "function" then return nil end
+  for _, id in ipairs({ type(species) == "string" and species or false, nat or false }) do
+    if id then
+      local ok, row = pcall(ask, id)
+      local m = ok and type(row) == "table" and tonumber(row.pokedex) or nil
+      if m and m > 0 then return math.floor(m * 10 + 0.5) end
+    end
+  end
+  return nil
 end
 
 -- its height in whole inches, and where it was read ("dex" | "table"); nil
@@ -48,6 +65,8 @@ function Z.heightIn(mon)
   if fdm and fdm > 0 then return math.floor(fdm * 3.937008 + 0.5), "table" end
   local nat = Z.national(mon)
   local dm = nat and Data.heightDm[nat]
+  -- (1.6.0) a species newer than the list here: WoobleDex says
+  if not dm then dm = Z.dexModDm(sp, nat) end
   if dm and dm > 0 then return math.floor(dm * 3.937008 + 0.5), "table" end
   return nil
 end

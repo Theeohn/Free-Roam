@@ -1,7 +1,7 @@
 {
   "id": "Free-Roam",
   "name": "Free Roam",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "api": 2,
   "entry": "main.lua",
   "profile": "content",
@@ -15,7 +15,8 @@
   "priority": 50,
   "dependencies": [],
   "optional_dependencies": [
-    "recomp_achievements@>=0.1.0"
+    "recomp_achievements@>=0.1.0",
+    "kanto_gear"
   ],
   "conflicts": [],
   "permissions": [

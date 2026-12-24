@@ -29,8 +29,9 @@
 --   connection keeps the body's sideways offset through the engine's seam
 --   step (see applySeam).
 --
---   BICYCLE and mid-hop: the RSE bike is a per-frame d-pad state machine
---   (Mach speed-up and slow-down, Acro button history), so it keeps the
+--   THE BICYCLE'S OWN TILES (and mid-hop): it rides free (1.6.0), but over the
+--   rails, slopes and cracked floors the Mach and Acro Bikes are made for, and
+--   for the Acro Bike's tricks, the game's own code has it, so that keeps the
 --   engine's native step and steers its DIRECTION. update asserts the heading's dominant
 --   cardinal; tryMove swaps in a digital-differential stepper's cardinal so a
 --   heading becomes an even staircase. The bicycle's speed is the engine's own.
@@ -38,8 +39,8 @@
 -- Fails safe: no heading, a disabled option or any surprise, and native update
 -- runs with the real pad and the grid walk is back.
 --
--- NOTE: built against the real native contract and unit-tested at the seam;
--- not yet played on a real ROM in the build environment.
+-- NOTE: built against the real native contract, unit-tested at the seam and
+-- (1.6.0) run on the games themselves.
 
 local V = ...
 local unpack = table.unpack or unpack
@@ -230,7 +231,47 @@ function M.install()
   -- muddy slopes and cracked floors ("forced"), and dry land seen from the
   -- water ("dismount": the hop off the surf blob). The free body treats them
   -- as a wall; a firm push hands the step to the engine.
+  -- ---- the bicycle (1.6.0) ------------------------------------------------
+  --
+  -- It rides free, as the feet do: any direction, at the bicycle's own speed.
+  -- FireRed and LeafGreen have the one; Ruby, Sapphire and Emerald's Mach Bike
+  -- gathers speed as it goes and rolls on when let go, their Acro Bike keeps a
+  -- steady one. What those two are for stays the game's own, tile by tile
+  -- (src/core/game3/bike/rse.lua): the rails, the bumpy and muddy slopes and the
+  -- cracked floors, and every trick the Acro Bike does on B. Coming to one of
+  -- those the bicycle lines up with the tile and the game takes it from there,
+  -- with the speed it came with; off it again, it rides free.
+  local BikeMod = optional("src.core.game3.bike")
+  local function rseBike()
+    if not (BikeMod and type(BikeMod.rse) == "function") then return nil end
+    local ok, R = pcall(BikeMod.rse)
+    return ok and type(R) == "table" and R or nil
+  end
+  local bike = { level = 0, dist = 0, coast = 0, hx = 0, hz = 0, native = false, own = false }
+  local function bikeReset()
+    bike.level, bike.dist, bike.coast = 0, 0, 0
+  end
+  -- a tile the Mach or the Acro Bike has its own way over
+  local function trickTile(cx, cy)
+    local R = rseBike()
+    if not (R and Player.biking and type(Collision.behavior) == "function") then return false end
+    local ok, beh = pcall(Collision.behavior, cx, cy)
+    if not ok or beh == nil then return false end
+    if type(R.acroCollision) == "function" and (tonumber(R.acroCollision(beh)) or 0) ~= 0 then return true end
+    return (Collision.isMuddySlope and Collision.isMuddySlope(beh))
+      or (Collision.isBumpySlope and Collision.isBumpySlope(beh))
+      or (Collision.isCrackedFloor and Collision.isCrackedFloor(beh)) or false
+  end
+  -- Cycling Road's hill (FireRed / LeafGreen): it rolls you down
+  local function onHill()
+    if rseBike() or not Player.biking or type(Collision.behavior) ~= "function" then return false end
+    local ok, beh = pcall(Collision.behavior, Player.cellX, Player.cellY)
+    return ok and beh ~= nil and type(Collision.isCyclingRoadPullDown) == "function"
+      and Collision.isCyclingRoadPullDown(beh) == true
+  end
+
   local function specialCell(cx, cy)
+    if trickTile(cx, cy) then return "forced" end
     if ForcedMovement and type(ForcedMovement.isForcedMovementTile) == "function"
        and type(Collision.behavior) == "function" then
       local okB, beh = pcall(Collision.behavior, cx, cy)
@@ -261,6 +302,14 @@ function M.install()
       elevation = Player.currentElevation,
     })
     if not ok then return "tile" end
+    if ent and Player.biking then
+      -- ground no Mach or Acro Bike is ridden on (long grass, Pacifidlog's logs)
+      local R = rseBike()
+      if R and type(R.runningDisallowedByMetatile) == "function" then
+        local okB, no = pcall(function() return R.runningDisallowedByMetatile(Collision.behavior(bx, by)) end)
+        if okB and no then return "tile" end
+      end
+    end
     if ent then return specialCell(bx, by) end
     -- a diagonal's second leg starts from a cell beside the player, and a mod
     -- that lets the PLAYER through (GameShark's WALL WALK: steps from the
@@ -324,6 +373,36 @@ function M.install()
     return run and 8 or 16
   end
 
+  -- the bicycle's frames for a cell, by what it is, how fast it's going and the
+  -- hill it's on, then any movement.speed mod's word
+  local SpeedHooks = nil
+  local function bikeFramesFor(game, input, hx, hz)
+    local R = rseBike()
+    local frames
+    if R then
+      if Player.bikeType == "acro" then frames = R.FRAMES and R.FRAMES.FAST_2 or 6
+      else frames = R.MACH_STEP_FRAMES and R.MACH_STEP_FRAMES[bike.level] or 16 end
+    elseif bike.hill then
+      -- (its own numbers: down it at full speed, any other way at a walk, and
+      -- at a walk with the brake, B, held)
+      local brake = type(input.isDown) == "function" and input:isDown("b")
+      frames = (hz > 0.38 and not brake) and 4 or 16
+    else
+      frames = 4
+    end
+    if SpeedHooks == nil then SpeedHooks = optional("src.mods.Runtime") or false end
+    if SpeedHooks and type(SpeedHooks.call) == "function" and type(SpeedHooks.wantsHook) == "function"
+       and SpeedHooks.wantsHook("movement.speed") then
+      local dir = C.cardinal(hx, hz)
+      local ok, f = pcall(SpeedHooks.call, "movement.speed", function(v) return v end, frames, {
+        onBike = true, slope = bike.hill and dir ~= "down" or false, dir = dir, surfing = false, player = Player,
+        input = input, save = game and game.save, running = false, underwater = false })
+      f = ok and tonumber(f) or nil
+      if f and f == f and f > 0 and f < math.huge then frames = f end
+    end
+    return math.max(1, frames)
+  end
+
   local function wantsRun(input)
     if not (input and type(input.isDown) == "function" and input:isDown("b")) then
       return false
@@ -358,7 +437,7 @@ function M.install()
     end
     seamCrossed(result)
     local ordinary = result == "step" and Player.moving and not Player.jumping
-       and not Player.biking and not Player.dismounting
+       and (not Player.biking or bike.own) and not Player.dismounting
        and math.abs((Player.targetX or 0) - Player.cellX)
          + math.abs((Player.targetY or 0) - Player.cellY) == 1
     if ordinary then
@@ -443,6 +522,8 @@ function M.install()
     if not why then return false end
     -- on a roof or a rock (lib/flight): its edge is a wall, nothing more
     if V.flight and V.flight.perched() then return false end
+    -- a rail, a bumpy or muddy slope, a cracked floor: the bicycle's own code
+    local trick = why == "forced" and trickTile(Player.cellX + dx, Player.cellY + dz)
     local ledge = false
     if why ~= "forced" and why ~= "dismount" and type(Collision.ledgeLanding) == "function" then
       local ok, lx = pcall(Collision.ledgeLanding, game, Player.cellX, Player.cellY, dir)
@@ -471,6 +552,11 @@ function M.install()
     end
     local along = (dx ~= 0) and (b.x - cx) * dx or (b.z - cz) * dz
     local perp = (dx ~= 0) and (b.z - cz) or (b.x - cx)
+    if trick then
+      dropBody(false)
+      bike.native, bike.along, bike.alongDir = true, math.max(0, along), dir
+      return true
+    end
     b.cooldown = PUSH_COOLDOWN
     local kind, result = attempt(game, dir, run, input)
     if kind == nil then
@@ -511,16 +597,19 @@ function M.install()
 
   -- one free frame of motion for a synced, idle body
   local function moveBody(game, input, b, hx, hz)
-    local run = wantsRun(input)
-    local frames = framesFor(run, game, C.cardinal(hx, hz), input)
+    local biking = Player.biking == true
+    local run = not biking and wantsRun(input)
+    local frames
+    if biking then frames = bikeFramesFor(game, input, hx, hz)
+    else frames = framesFor(run, game, C.cardinal(hx, hz), input) end
     -- TRUE PACE: walking and the running shoes take their factors from the
     -- engine's own step length (lib/core); surf and dive (which this body
     -- also drives) never slow. The leg clock below runs on distance, so it
     -- slows with the body by itself.
     local foot = C.footFactor(V.option("truePace", false) == true,
-      not (Player.surfing or Player.underwater), frames)
+      not (Player.surfing or Player.underwater or biking), frames)
     -- RIDE (1.2.1): on the follower's back, 1.2x the walk, whatever the run
-    if V.ridePace then foot = V.ridePace(frames, foot) end
+    if V.ridePace and not biking then foot = V.ridePace(frames, foot) end
     local pace = C.pace(frames) * foot
     V.followPace, V.followNative = pace, C.pace(frames)
     b.moving = false
@@ -609,11 +698,10 @@ function M.install()
 
   -- ---- the foot frame ------------------------------------------------------
 
-  -- the free body walks, runs, surfs and dives; the bicycle (a per-frame
-  -- d-pad state machine) and the hops on and off the surf blob stay native
+  -- the free body walks, runs, surfs, dives and (1.6.0) cycles; the hops on
+  -- and off the surf blob and over ledges stay native
   local function footMode()
-    return not (Player.biking or Player.surfHopping or Player.dismounting
-      or Player.jumping)
+    return not (Player.surfHopping or Player.dismounting or Player.jumping)
   end
 
   local function footFrame(game, input, hx, hz)
@@ -656,7 +744,7 @@ function M.install()
     return result
   end
 
-  -- ---- the staircase path (bicycle, surf, underwater, hops) ---------------
+  -- ---- the staircase path (the bicycle's own tiles, hops) ------------------
 
   local headingPair = {}   -- the staircase heading, refilled per frame
   local function stairFrame(game, input, hx, hz)
@@ -667,6 +755,186 @@ function M.install()
     local result = innerUpdate(game, assertDir(input, C.cardinal(hx, hz)))
     pendingHeading = nil   -- consumed; never steer outside this frame
     return result
+  end
+
+  -- ---- the bicycle's frame ---------------------------------------------------
+
+  -- FireRed's hill rolls the bicycle down from inside the game's own update:
+  -- not while the free ride does it
+  if type(Player.cyclingRoadPull) == "function" and not Player.freeRoamPullHook then
+    local pull = Player.cyclingRoadPull
+    Player.cyclingRoadPull = function(...)
+      if bike.own or (V.flight and V.flight.airborne()) then return false end
+      return pull(...)
+    end
+    Player.freeRoamPullHook = true
+  end
+
+  -- the pad with B newly pressed (the press that found the bicycle between tiles)
+  local function pressB(input)
+    local real = input.wasPressed
+    if type(real) ~= "function" then return input end
+    return setmetatable({ wasPressed = function(_, k) return k == "b" or real(input, k) end,
+      isDown = function(_, k) return input:isDown(k) end }, { __index = input })
+  end
+
+  -- must the game's own bicycle code have this frame?
+  local function bikeNative(input, hx, hz)
+    local R = rseBike()
+    if not R then bike.native = false return false end
+    if trickTile(Player.cellX, Player.cellY) then bike.native = true return true end
+    local S = R.state
+    if Player.bikeType == "acro" and type(S) == "table" then
+      local held = type(input.isDown) == "function" and input:isDown("b")
+      if held or (S.acroState or 0) ~= 0 or Player.acroAnim or Player.facingLocked then
+        bike.native = true
+        return true
+      end
+    end
+    if bike.native then
+      if Player.moving or Player.action then return true end
+      -- off the tile: free again, unless another is straight ahead
+      local dir = hx and C.cardinal(hx, hz) or nil
+      local d = dir and ({ up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } })[dir]
+      if d and bike.along == nil and not trickTile(Player.cellX + d[1], Player.cellY + d[2]) then
+        bike.native = false
+      elseif not d then
+        -- (rolling to a stop: the game's own roll, to its end)
+        bike.native = (tonumber(S and S.speed) or 0) > 0
+      end
+    end
+    return bike.native
+  end
+
+  -- the Mach Bike's speed as the game keeps it, for what asks it (its slopes)
+  local function machTell(R, moving)
+    local S = R and R.state
+    if type(S) ~= "table" or Player.bikeType == "acro" then return end
+    S.frameCounter = bike.level
+    S.speed = moving and (bike.level + math.floor(bike.level / 2)) or 0
+    S.running = moving and 2 or 0
+  end
+
+  local function bikeFrame(game, input, hx, hz)
+    local R = rseBike()
+    local S = R and R.state
+    bike.hill = onHill()
+    if bikeNative(input, hx, hz) then
+      bike.own = false
+      if type(input.wasPressed) == "function" and input:wasPressed("b") then bike.pressed = true end
+      if body and not Player.moving then
+        -- between tiles: on to the middle of this one first
+        local polled = false
+        local result = innerUpdate(game, blankDirs(setmetatable({ isDown = function(_, k)
+          return k ~= "b" and input:isDown(k) end, wasPressed = function(_, k)
+          return k ~= "b" and type(input.wasPressed) == "function" and input:wasPressed(k) end },
+          { __index = input }), function() polled = true end))
+        local b = polled and sync() or nil
+        if b then
+          local cx, cz = Player.cellX * CELL + 8, Player.cellY * CELL + 8
+          local ox, oz = cx - b.x, cz - b.z
+          local d = math.sqrt(ox * ox + oz * oz)
+          if d <= 3 then
+            b.x, b.z = cx, cz
+            write(b)
+            dropBody(true)
+          else
+            b.x, b.z = b.x + ox / d * 3, b.z + oz / d * 3
+            b.moving = true
+            b.clock = b.clock + 3
+            write(b)
+          end
+          markDriven()
+        end
+        return result
+      end
+      local pad = input
+      if bike.pressed then pad, bike.pressed = pressB(input), nil end
+      local wasMoving = Player.moving
+      local result
+      if hx then result = stairFrame(game, pad, hx, hz) else result = innerUpdate(game, pad) end
+      -- (its first step starts where the bicycle already was along it)
+      if bike.along and Player.moving and not wasMoving then
+        local f = Player.stepFrames or 16
+        if not Player.jumping then
+          Player.progress = math.max(Player.progress or 0, math.min(f - 1, math.floor(bike.along * f / CELL)))
+        end
+        bike.along = nil
+      elseif bike.along and not Player.moving then
+        bike.wait = (bike.wait or 0) + 1
+        if bike.wait > 4 then bike.along, bike.wait = nil, nil end
+      end
+      if type(S) == "table" and Player.bikeType ~= "acro" then
+        bike.level = math.max(0, math.min(2, tonumber(S.frameCounter) or 0))
+        bike.dist, bike.coast = 0, 0
+      end
+      return result
+    end
+    bike.along, bike.wait, bike.pressed = nil, nil, nil
+
+    local mach = R ~= nil and Player.bikeType ~= "acro"
+    local braking = type(input.isDown) == "function" and input:isDown("b")
+    local gx, gz = hx, hz
+    if gx then
+      -- thrown round to go back: it starts again from nothing
+      if mach and gx * bike.hx + gz * bike.hz < -0.2 then bikeReset() end
+      bike.hx, bike.hz, bike.coast = gx, gz, 0
+    elseif bike.hill and not braking then
+      gx, gz = 0, 1
+    elseif mach and bike.level > 0 then
+      -- let go: it rolls on, slower by the tile
+      gx, gz = bike.hx, bike.hz
+    end
+    local before = body
+    local x0, z0 = V.playerCenter()
+    local seam0 = V.seamSerial
+    bike.own = true
+    -- (the game's own Mach Bike rolls on by itself: at a stand, as far as it
+    -- knows, while the free ride has it; its Acro Bike goes on reading the
+    -- real pad, for the tricks that begin with one)
+    local keep = nil
+    if type(S) == "table" then
+      keep = S.frameCounter
+      S.frameCounter, S.speed = 0, 0
+    end
+    bike.pad = gx and assertDir(input, C.cardinal(gx, gz)) or input
+    local ok, result = pcall(footFrame, game, input, gx, gz)
+    bike.own, bike.pad = false, nil
+    if not ok then error(result, 0) end
+    local x1, z1 = V.playerCenter()
+    if mach then
+      local moved = 0
+      if before and body and x0 and x1 and seam0 == V.seamSerial then
+        moved = math.sqrt((x1 - x0) ^ 2 + (z1 - z0) ^ 2)
+      end
+      if not Player.biking then
+        bikeReset()
+      elseif gx and moved > 0.01 then
+        bike.still = 0
+        bike.dist = bike.dist + moved
+        if bike.dist >= CELL then
+          bike.dist = bike.dist - CELL
+          if hx then bike.level = math.min(2, bike.level + 1) else bike.level = math.max(0, bike.level - 1) end
+        end
+      elseif Player.moving == false and body and not bike.native then
+        -- against a wall (one landing frame is not a wall)
+        bike.still = (bike.still or 0) + 1
+        if bike.still > 2 then bikeReset() end
+      end
+      machTell(R, gx ~= nil and bike.still == 0)
+    elseif keep then
+      S.frameCounter = keep
+    end
+    return result
+  end
+
+  do
+    local R = rseBike()
+    if R and type(R.historyUpdate) == "function" and not R.freeRoamHistoryHook then
+      local history = R.historyUpdate
+      R.historyUpdate = function(input) return history(bike.pad or input) end
+      R.freeRoamHistoryHook = true
+    end
   end
 
   -- ---- FLIGHT (lib/flight): the Gen 3 adapter --------------------------------
@@ -839,7 +1107,9 @@ function M.install()
     local hit = pairCache[pair]
     if hit then return hit[1], hit[2] end
     local pri, sec
-    local Versions = package.loaded["src.import.gba.versions"]
+    -- (loaded by hand: a game started past the launcher hasn't loaded it, and
+    -- every roof went unknown)
+    local Versions = V.loaded("src.import.gba.versions")
     if type(Versions) == "table" then
       local okT, spec = pcall(function() return Versions.TILESET_PAIRS and Versions.TILESET_PAIRS[pair] end)
       if okT and type(spec) == "table" then pri, sec = spec.primary, spec.secondary end
@@ -908,7 +1178,7 @@ function M.install()
     return hit
   end
   local function nativeTileset(pair)
-    local NT = package.loaded["src.core.game3.tileset_native"]
+    local NT = V.loaded("src.core.game3.tileset_native")
     if not (type(NT) == "table" and type(NT.get) == "function" and type(pair) == "string") then return nil end
     local ok, ts = pcall(NT.get, pair)
     if ok and type(ts) == "table" and ts.midToSlot and type(ts.idxBlob) == "string" then return ts end
@@ -1154,7 +1424,38 @@ function M.install()
     local list = walk[mid < npri and pri or sec]
     return list ~= nil and setOf(list)[mid] == true
   end
+  local flatPerch
+  -- (1.6.0) in Papermon's 3D field: what stands there (lib/depth)
   Arm.perchKind = function(cx, cy)
+    local kind = flatPerch(cx, cy)
+    local D = V.depth
+    if D and Collision and Collision.inBounds(cx, cy) then
+      -- (its roofs run on over a door; nothing you could walk on is ever one)
+      if kind or Arm.solidCell(cx, cy) then return D.kindAt(cx, cy, kind) end
+    end
+    return kind
+  end
+  Arm.perchStep = function(fx, fy, tx, ty)
+    local D = V.depth
+    if D and F and F.state.perch and F.state.perch.kind == "roof" then return D.stepAllowed(fx, fy, tx, ty) end
+    return true
+  end
+  -- part of something that stands there: a wall, a roof, a door
+  Arm.solidCell = function(cx, cy)
+    if not (Collision and Collision.inBounds(cx, cy)) or Collision.isWater(cx, cy) then return false end
+    if not Collision.isWalkable(cx, cy) then return true end
+    return Arm.doorCell(cx, cy)
+  end
+  -- a way in (a door that opens, or an open doorway)
+  Arm.doorCell = function(cx, cy)
+    if not (Collision and Collision.inBounds(cx, cy)) then return false end
+    local okB, beh = pcall(Collision.behavior, cx, cy)
+    if not okB or beh == nil then return false end
+    return (type(Collision.isWarpDoor) == "function" and Collision.isWarpDoor(beh) == true)
+      or (type(Collision.isNonAnimDoor) == "function" and Collision.isNonAnimDoor(beh) == true)
+  end
+  Arm.flatPerch = function(cx, cy) return flatPerch(cx, cy) end
+  flatPerch = function(cx, cy)
     if not (Collision and type(Collision.isWalkable) == "function" and type(Collision.isWater) == "function") then
       return nil
     end
@@ -1222,10 +1523,209 @@ function M.install()
     if not (Collision and type(Collision.scriptConnection) == "function") then return false end
     local lx = Collision.scriptConnection(liveGame, Player.cellX, Player.cellY, dir)
     if not lx then return false end
+    V.try("gen3.real_city", Arm.realCity)
     Player.moving = false
     Player.targetX, Player.targetY = Player.cellX, Player.cellY
     dropBody(false)
     return true
+  end
+
+  -- (1.6.0) FireRed and LeafGreen keep Saffron City twice. The city is reached
+  -- through the doors of its gates and joins no route; the routes join
+  -- SAFFRON_CITY_CONNECTION, a copy of its streets to be looked at over a gate:
+  -- no doors, no people, no way in or out. On foot nobody ever gets there; by
+  -- air you did, and Route 6's side of it is 12 tiles out of line besides. So
+  -- the copy is only a way through: over its edge you're in the city itself,
+  -- on the same tile (the copy is the city from (10, 7) on, tile for tile),
+  -- and over that same edge from inside you're on the route again.
+  local COPY = "_SAFFRON_CITY_CONNECTION"
+  local COPY_X, COPY_Y = 10, 7
+  local function gameMaps()
+    local RT = V.loaded("src.core.game3.runtime")
+    local game = liveGame or (RT and RT._game)
+    return game and game.data and game.data.maps, game, RT
+  end
+  local function copyOf(id)
+    return type(id) == "string" and (id:gsub("_SAFFRON_CITY$", COPY)) or nil
+  end
+  local function loadAt(id, x, y)
+    local maps, game, RT = gameMaps()
+    if not (maps and maps[id] and MapMod and type(MapMod.load) == "function") then return false end
+    local facing = Player.facing
+    MapMod.load(RT and RT._mod, game, id, { x = x, y = y, facing = facing, seamless = true,
+      depth1Connections = true, keepScript = true })
+    Player.cellX, Player.cellY = x, y
+    Player.px, Player.py = x * 16, y * 16
+    Player.targetX, Player.targetY = x, y
+    Player.facing = facing
+    return true
+  end
+  -- in the copy: the same tile of the city
+  Arm.realCity = function()
+    local here = currentMap()
+    if type(here) ~= "string" or not here:find(COPY .. "$") then return false end
+    local real = here:gsub("_CONNECTION$", "")
+    return loadAt(real, Player.cellX + COPY_X, Player.cellY + COPY_Y)
+  end
+  -- the routes' own word of where the copy is, put right where it is out of
+  -- line with the copy's word of them (Route 6), so the city is drawn ahead of
+  -- you where you then come to it
+  local BACK = { north = "south", south = "north", west = "east", east = "west" }
+  local aligned = nil
+  Arm.alignCity = function()
+    local maps = gameMaps()
+    if not maps or aligned == maps then return end
+    aligned = maps
+    for id, def in pairs(maps) do
+      if type(id) == "string" and id:find(COPY .. "$") and type(def.connections) == "table" then
+        for _, c in ipairs(def.connections) do
+          local route = maps[c.map]
+          for _, r in ipairs(route and type(route.connections) == "table" and route.connections or {}) do
+            if r.map == id and r.dir == BACK[c.dir] and tonumber(c.offset) then r.offset = -c.offset end
+          end
+        end
+      end
+    end
+  end
+  -- from the city out over the copy's edge: onto the route that joins it there
+  Arm.innerEdge = function(fx, fy, tx, ty)
+    local here = currentMap()
+    if type(here) ~= "string" or not here:find("_SAFFRON_CITY$") then return false end
+    local maps, game = gameMaps()
+    local copy = maps and maps[copyOf(here)]
+    local Conn = optional("src.core.game3.connections")
+    if not (copy and Conn and type(Conn.each) == "function" and type(Conn.sizeOf) == "function") then return false end
+    if type(MapMod.ensureMidLayout) == "function" then MapMod.ensureMidLayout(game, copyOf(here), copy) end
+    local w, h = Conn.sizeOf(copy)
+    local x, y = tx - COPY_X, ty - COPY_Y
+    local dir = (ty < fy and y < 0 and "north") or (ty > fy and y >= h and "south")
+      or (tx < fx and x < 0 and "west") or (tx > fx and x >= w and "east") or nil
+    if not dir then return false end
+    for _, c in ipairs(Conn.each(copy)) do
+      local dest = c.dir == dir and maps[c.map]
+      if dest then
+        if type(MapMod.ensureMidLayout) == "function" then MapMod.ensureMidLayout(game, c.map, dest) end
+        local dw, dh = Conn.sizeOf(dest)
+        local off = tonumber(c.offset) or 0
+        -- the cell of the route that is the cell flown to
+        local lx = (dir == "north" or dir == "south") and x - off or (dir == "west" and dw + x or x - w)
+        local ly = (dir == "west" or dir == "east") and y - off or (dir == "north" and dh + y or y - h)
+        if lx >= 0 and ly >= 0 and lx < dw and ly < dh then
+          -- (set down one short of it: the step that brought us here takes us in)
+          return loadAt(c.map, lx - (tx - fx), ly - (ty - fy))
+        end
+      end
+    end
+    return false
+  end
+
+  local function bikeTune(on)
+    V.try("gen3.flight_music", function()
+      local A = audio()
+      if A and type(A.bikeMusic) == "function" then A.bikeMusic(on) end
+    end)
+  end
+  local function offBike()
+    Player.biking = false
+    local _, _, RT = gameMaps()
+    local session = RT and type(RT.getSession) == "function" and RT.getSession() or nil
+    if session and session.biking then session.biking = false end
+    bikeTune(false)
+  end
+  -- Cycling Road (lib/road). Kanto's: a tile of the hill, or one that leads to
+  -- the hill. Hoenn's: a raised one (level 4) of the route its gates stand on
+  Arm.onRoad = function(cx, cy)
+    if type(Collision.behavior) ~= "function" then return false end
+    local def = Collision._mapDef
+    local w, h = Collision._widthCells or 0, Collision._heightCells or 0
+    local function open(x, y)
+      return Collision.inBounds(x, y) and Collision.isWalkable(x, y) and not Collision.isWater(x, y)
+    end
+    if rseBike() then
+      local gates = false
+      for _, wp in ipairs(def and def.warps or {}) do
+        local to = type(wp) == "table" and (wp.destMap or wp.map or wp.dest or wp.mapId)
+        if type(to) == "string" and to:find("SEASIDE_CYCLING_ROAD", 1, true) then gates = true end
+      end
+      if not gates then return false end
+      local e = elevationAt(cx, cy)
+      return V.require("road").reaches(cx, cy, e == 15 and 4 or e or 0, function(x, y, level)
+        if not open(x, y) then return nil end
+        local to = elevationAt(x, y) or 0
+        if to == 15 then return level end
+        if to == 0 or level == 0 or to == level then return to end
+        return nil
+      end, function(_, _, level) return level == 4 end)
+    end
+    local function hill(x, y)
+      local okB, beh = pcall(Collision.behavior, x, y)
+      return okB and beh ~= nil and type(Collision.isCyclingRoadPullDown) == "function"
+        and Collision.isCyclingRoadPullDown(beh) == true
+    end
+    if hill(cx, cy) then return true end
+    local edges = {}
+    local maps, game = gameMaps()
+    local Conn = optional("src.core.game3.connections")
+    for _, c in ipairs(Conn and type(Conn.each) == "function" and Conn.each(def) or {}) do
+      if c.map:find("_ROUTE_17$") and maps and maps[c.map] then
+        if type(MapMod.ensureMidLayout) == "function" then MapMod.ensureMidLayout(game, c.map, maps[c.map]) end
+        edges[c.dir] = { c.offset, c.offset + (Conn.sizeOf(maps[c.map])) }
+      end
+    end
+    if next(edges) == nil and not tostring(currentMap()):find("_ROUTE_17$") then return false end
+    local function joins(dir, x)
+      local e = edges[dir]
+      return e and x >= e[1] and x < e[2]
+    end
+    return V.require("road").reaches(cx, cy, 0, function(x, y) return open(x, y) and 0 or nil end, function(x, y)
+      return hill(x, y) or (y == 0 and joins("north", x)) or (y == h - 1 and joins("south", x)) or false
+    end)
+  end
+  local ridden = nil   -- (Hoenn: which bicycle was left behind at takeoff)
+  local function hasBike(session)
+    local Bag, Items = optional("src.core.game3.bag"), optional("src.core.game3.items_data")
+    local function has(id)
+      if not (Bag and type(Bag.has) == "function" and session and session.bag and id) then return false end
+      local ok, yes = pcall(Bag.has, session.bag, id)
+      return ok and yes == true
+    end
+    if rseBike() then
+      if ridden then return ridden end
+      return has(259) and "mach" or has(272) and "acro" or nil
+    end
+    return (ridden or has(360)) and "bicycle" or nil
+  end
+  -- set down: on the road on the bicycle, as onto water on a Pokemon; anywhere
+  -- else the ride down it is over, as after the game's own FLY
+  local function roadAfter(cx, cy)
+    local _, game, RT = gameMaps()
+    local session = RT and type(RT.getSession) == "function" and RT.getSession() or nil
+    if not session then return end
+    local kind = not (F and F.state.target and F.state.target.perch) and Arm.onRoad(cx, cy) and hasBike(session) or nil
+    ridden = nil
+    local Flags, Profile = optional("src.core.game3.scripting.flags"), optional("src.core.game3.profile")
+    local p = Flags and Profile and Profile.forSession(session)
+    local defs = p and Flags.forVersion(p.id)
+    local flag = defs and defs.IDS and defs.IDS[p.family == "rse" and "FLAG_SYS_CYCLING_ROAD" or "FLAG_SYS_ON_CYCLING_ROAD"]
+    local Space = optional("src.core.game3.scripting.space")
+    local store = Space and Space.store or session.store or session
+    if flag and (Flags.getFlag(store, nil, flag) == true) ~= (kind ~= nil) then
+      Flags.setFlag(store, nil, flag, kind ~= nil)
+      local scene = p.family ~= "rse" and defs.VAR_IDS and defs.VAR_IDS.VAR_MAP_SCENE_ROUTE16
+      if scene then Flags.setVar(store, nil, scene, kind and 1 or 0) end
+    end
+    if not kind or Player.biking then return end
+    local R = rseBike()
+    if R and type(R.getOnOff) == "function" then
+      R.getOnOff(kind, session)
+    else
+      Player.biking, session.biking = true, true
+      if game and game.save then
+        game.save.biking = true
+        if game.save.position then game.save.position.biking = true end
+      end
+      bikeTune(true)
+    end
   end
 
   Arm.write = function(x, z, f)
@@ -1257,13 +1757,8 @@ function M.install()
         if A and type(A.stopSurfMusic) == "function" then A.stopSurfMusic() end
       end)
     end
-    if Player.biking then
-      Player.biking = false
-      V.try("gen3.flight_music", function()
-        local A = audio()
-        if A and type(A.bikeMusic) == "function" then A.bikeMusic(false) end
-      end)
-    end
+    ridden = Player.biking and (Player.bikeType or "bicycle") or nil
+    if Player.biking then offBike() end
     if not lifted then
       lifted = { oam = Player.oamPriority, fixed = Player.fixedPriority, sub = Player.subpriority }
     end
@@ -1274,7 +1769,7 @@ function M.install()
   -- Emerald Lens's family for this game ("frlg" or "rse": its SURF row)
   Arm.lensFamily = function()
     local Profile = optional("src.core.game3.profile")
-    local RT = package.loaded["src.core.game3.runtime"]
+    local RT = V.loaded("src.core.game3.runtime")
     local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
     if Profile and type(Profile.family) == "function" then
       local ok, fam = pcall(Profile.family, session)
@@ -1283,6 +1778,13 @@ function M.install()
     return nil
   end
   Arm.keepDry = function()
+    -- Cycling Road puts whoever comes to it on the bicycle, and its hill rolls
+    -- them off down it: not from up here (1.6.0)
+    if Player.biking then
+      offBike()
+      Player.moving, Player.progress = false, 0
+      Player.targetX, Player.targetY = Player.cellX, Player.cellY
+    end
     if not (Player.surfing or Player.surfHopping or Player.dismounting) or Player.underwater then return end
     Player.surfing, Player.surfHopping, Player.dismounting = false, false, false
     V.try("gen3.flight_surf_music", function()
@@ -1303,7 +1805,7 @@ function M.install()
   Arm.saveAt = function(cx, cy, f)
     local k = { Player.cellX, Player.cellY, Player.px, Player.py, Player.targetX, Player.targetY,
       Player.facing, Player.elevation, Player.currentElevation, Player.previousElevation }
-    local RT = package.loaded["src.core.game3.runtime"]
+    local RT = V.loaded("src.core.game3.runtime")
     local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
     local ks = session and { session.x, session.y, session.facing } or nil
     Player.cellX, Player.cellY, Player.px, Player.py = cx, cy, cx * CELL, cy * CELL
@@ -1335,6 +1837,7 @@ function M.install()
     write(body)
     setSubpixel(0, 0)
     Player.turnArmed = true
+    V.try("gen3.cycling_road", roadAfter, cx, cy)
   end
 
   -- open water to land on already surfing: a party mon that can surf --
@@ -1344,7 +1847,7 @@ function M.install()
     local FM = optional("src.core.game3.field_moves")
     if not (FM and type(FM.partyMoveUser) == "function") then return nil end
     local PartyMenu = optional("src.ui.game3.party_menu")
-    local RT = package.loaded["src.core.game3.runtime"]
+    local RT = V.loaded("src.core.game3.runtime")
     local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
     session = session or (PartyMenu and PartyMenu._session)
     -- the live party (the session's), the party menu's copy only failing it
@@ -1399,7 +1902,7 @@ function M.install()
       and not Player.underwater and not Player.fishing
   end
   Arm.party = function()
-    local RT = package.loaded["src.core.game3.runtime"]
+    local RT = V.loaded("src.core.game3.runtime")
     local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
     if not session then
       local PartyMenu = optional("src.ui.game3.party_menu")
@@ -1446,7 +1949,7 @@ function M.install()
     return followerList
   end
   Arm.placeFollowers = function()
-    local GF = package.loaded["src.world.game3.Follower"]
+    local GF = V.loaded("src.world.game3.Follower")
     if type(GF) == "table" and type(GF.reset) == "function" then
       V.try("gen3.flight_follower_reset", GF.reset)
     end
@@ -1503,7 +2006,7 @@ function M.install()
     local mapDef = MapMod and type(MapMod.currentDef) == "function" and MapMod.currentDef() or nil
     local session = PartyMenu and PartyMenu._session
     if not session then
-      local RT = package.loaded["src.core.game3.runtime"]
+      local RT = V.loaded("src.core.game3.runtime")
       session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
     end
     local ctx = {
@@ -1801,7 +2304,7 @@ function M.install()
     end
     local FM = optional("src.core.game3.field_moves")
     if FM and type(FM.partyMoveUser) == "function" then
-      local RT = package.loaded["src.core.game3.runtime"]
+      local RT = V.loaded("src.core.game3.runtime")
       local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
       local Space = optional("src.core.game3.scripting.space")
       local ctx = { game = liveGame, session = session, store = Space and Space.store, party = { mon } }
@@ -1818,7 +2321,7 @@ function M.install()
       local ok, b = pcall(Hud.busy)
       if not ok or b then return false end
     end
-    local RT = package.loaded["src.core.game3.runtime"]
+    local RT = V.loaded("src.core.game3.runtime")
     if type(RT) == "table" and type(RT.uiBusy) == "function" then
       local ok, b = pcall(RT.uiBusy)
       if not ok or b then return false end
@@ -1896,7 +2399,7 @@ function M.install()
       F.guardTalk(Field, "interact", nil)
     end
     -- the SELECT item (the bicycle) waits until the player lands
-    local Game3 = package.loaded["src.core.Game3"]   -- the running game (never loaded from here)
+    local Game3 = V.loaded("src.core.Game3")   -- the running game (never loaded from here)
     if type(Game3) == "table" and type(Game3._handleRegisteredItem) == "function" and not Game3.freeRoamFlightHook then
       local innerSelect = Game3._handleRegisteredItem
       Game3._handleRegisteredItem = function(self, ...)
@@ -2036,7 +2539,10 @@ function M.install()
       local px, py = select(playerArgs, ...)
       if not (tonumber(px) and tonumber(py)) then return base(...) end
       local xo, yo = Player.spriteXOffset or 0, Player.spriteYOffset or 0
-      if not ((px == Player.px or px == Player.px + xo) and (py == Player.py or py == Player.py + yo)) then
+      -- (1.6.0: or the player's picture for a 3D field, lib/depth)
+      local inDepth = V.depth ~= nil and V.depth.state.capturing
+      if not inDepth
+         and not ((px == Player.px or px == Player.px + xo) and (py == Player.py or py == Player.py + yo)) then
         return base(...)
       end
       C.packInto(rArgs, ...)
@@ -2063,8 +2569,16 @@ function M.install()
     pendingHeading = nil
     liveGame = game
     if F then
+      local A3 = V.flightArm
+      if A3 and A3.alignCity then
+        V.try("gen3.align_city", A3.alignCity)
+        -- (a save made in the copy of Saffron, before 1.6.0 kept you out of it)
+        if not F.airborne() and not Player.moving then V.try("gen3.real_city", A3.realCity) end
+      end
       V.try("gen3.flight_frame", F.frame, input)
       if F.airborne() then
+        -- (Cycling Road put us on the bicycle over its edge)
+        if Player.biking and A3 and A3.keepDry then V.try("gen3.flight_bike", A3.keepDry) end
         -- every native gate runs with the d-pad blanked; once native reaches
         -- the pad read (no menu, script, warp or message) the frame is ours
         if not input or type(input.isDown) ~= "function" then
@@ -2097,6 +2611,8 @@ function M.install()
       return stairFrame(game, input, hx, hz)
     end
 
+    if Player.biking then return bikeFrame(game, input, hx, hz) end
+    if bike.level ~= 0 or bike.native then bikeReset() bike.native, bike.along, bike.pressed = false, nil, nil end
     stepper.reset()
     return footFrame(game, input, hx, hz)
   end
@@ -2332,6 +2848,18 @@ function M.install()
       end)
     end
     GenFollower.freeRoamFlightHook = true
+  end
+
+  -- Papermon's 3D field (1.6.0): roofs, clifftops, rocks and flights at their
+  -- height in it. Last, so it sees every hook above as Papermon will
+  if F then
+    local okD, depth = pcall(V.require, "depth")
+    if okD then
+      local okI, on = pcall(depth.install, Player)
+      if okI and on then V.depth = depth elseif not okI then V.warn("depth install", on) end
+    else
+      V.warn("depth load", depth)
+    end
   end
 
   M.active = function() return enabled() end

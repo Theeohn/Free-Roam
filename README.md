@@ -46,6 +46,13 @@ Free Roam needs none of these. Each one it finds, it works with:
   - **[Untamed Advanced](https://github.com/goldenroddeptstore/Untamed-Advanced)**
     (Gen 3): a Fly / Ride menu follows its own talk.
 
+- **[Papermon](https://github.com/Nexhas28/papermon)** (FireRed /
+  LeafGreen in 3D): flights, roofs, clifftops and rocks stand at their real
+  height in its field (see [Papermon](#papermon)).
+- **[Kanto Gear](https://github.com/AverageConsumer/kanto-gear)**: a
+  **Flight** app in its Silph Store, to take off and land with one touch (see
+  [Kanto Gear](#kanto-gear)).
+
 Also from Wooble:
 
 - **[WoobleDex](https://github.com/poooooby/national_dex_gen3)** (the
@@ -64,10 +71,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.5.1.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.6.0.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.5.1.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.6.0.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -234,7 +241,10 @@ Speed is constant whatever way you fly: about 15% slower than the bicycle (1.69 
 code: the badge FLY needs in that game (for example the Thunder Badge on
 Red/Blue/Yellow and FireRed/LeafGreen, the Storm Badge on
 Gold/Silver/Crystal), and you must be outdoors. You get off your bicycle to
-fly, and while surfing you take off straight from the back of the Pokémon
+fly, and on Cycling Road you can take off at any time, even while its hill is
+rolling you. Come down anywhere on it, or on Hoenn's Seaside Cycling Road, and
+you're back on your bicycle, just as landing on water has you surfing. While
+surfing you take off straight from the back of the Pokémon
 you're surfing on. Underwater (diving) there's nowhere to take off from, so
 FLY skips the question and goes straight to the map. Any Pokémon whose party menu shows
 FLY can carry you, so a mod that adds FLY without the move, like **QoL
@@ -441,7 +451,59 @@ menu just says **"Land first to save the game!"**, and any other save (a
 mod's autosave, say) is refused until you land. Land on the ground, or on a
 roof or rock, and SAVE works again.
 
-**For mod authors.** `exports.flight` has `airborne()`, `phase()`,
+### Kanto Gear
+
+New in 1.6.0. With **Kanto Gear** installed, its Silph Store has a **Flight**
+app, with a feather for its icon. Add it, and put it on your home screen:
+
+- **On the ground**, a touch takes off at once: no menu, and no FLIGHT or MAP
+  question. The first Pokémon in your party that can fly you carries you. It
+  works from a roof, a rock, a clifftop, the water and your follower's back
+  too.
+- **In the air**, a touch is **B**: you land where B would land you, and dip
+  where it wouldn't.
+- The checks are FLY's own (the badge, outdoors, the size). If you can't fly,
+  the game says why. If nobody in your party can carry you, it says so.
+- A touch while a menu, a message or a battle is up does nothing.
+
+The app speaks whatever language Kanto Gear is set to (とぶ in Japanese,
+Fliegen, Volar, Vol, Volo, Voar).
+
+It's offered while `FLIGHT` is on and a follower mod that can carry you is
+installed (Vivid Worlds OG or Untamed Tohjo on Gen 1 / 2, Wilds of Hoenn or
+Untamed Advanced on Gen 3). Kanto Gear looks when a game is loaded, so after
+turning `FLIGHT` back on, load your save again if the app isn't there.
+
+### Papermon
+
+New in 1.6.0. **Papermon** draws FireRed and LeafGreen in 3D. In its 3D,
+Original and HGSS views:
+
+- **You stand on what you land on**: roofs, clifftops and rocks, at their
+  real height. On a sloped roof you walk up and down the slope. Your follower
+  stands up there beside you.
+- **You fly over what's in the way.** You climb over a tall building, a tree
+  or a cliff as you come to it, settle again behind it, and come down onto the
+  roof. The camera goes up with you, and the round shadow lies on whatever
+  is below you: that's where you'd land.
+- **The Pokémon you ride is drawn**, in the air, on the water and on the
+  ground, in every art style, at its WoobleView Species Size.
+- **Every roof is the one you see.** Papermon's roofs come further south than
+  the flat map draws them, over what are walls there. All of a roof can be
+  landed on and walked, from its front edge to its back, and nothing behind it
+  can. That goes for every building the flat view lets you onto, and for a few
+  more (Pokémon Tower, the Pokémon Mansion). Change the view with F7 while
+  you're up on one and you stay on the building.
+
+Nothing needs setting up. The heights are measured from Papermon's own 3D
+field as it's drawn, so they follow whatever version of Papermon you have.
+With Papermon off (F7) or not installed, nothing changes. In its Crystal
+preview (Route 29) flights look as they do in the flat view. While you fish from the air the line isn't drawn in 3D.
+
+**For mod authors.** `exports.flight.quick()` (1.6.0) is the Flight app's
+press: it takes off on the first Pokémon that can carry the player, or lands
+one already flying, and returns true when the press was taken.
+`exports.flight` has `airborne()`, `phase()`,
 `mount()` (species, art source and style), `altitude()`, `perch()`
 (`"roof"`, `"rock"` or nil) and, new in 1.5.0, `castOrigin()` -- while the
 player casts a line from the air: the rod tip's world x, y (the space of the
@@ -486,7 +548,9 @@ cut off at the waist, and tall grass isn't laid over you. Your feet always
 touch it, on every frame of its walk: just on its back, the rest of you above
 them, however small or low in the water it is. Seen from the side, you sit on
 the back, not the head, a wing or a thin vine or tail sticking up from
-it, and facing right mirrors facing left exactly. On Lapras and the turtles
+it, and facing right mirrors facing left exactly. On one that stands upright
+(Dragapult, Golurk, Beartic) you hang on its upper back, side on as from
+behind. On Lapras and the turtles
 (Squirtle's line, Torkoal, Turtwig's line, Tirtouga, Carracosta,
 Turtonator, Chewtle, Drednaw) you ride on the shell every way you go. A few
 PMD shapes have a hand-placed seat (Black Kyurem, Giratina, Torterra in
@@ -571,7 +635,7 @@ With TRUE SPECIES off, any Pokémon carries you, whatever its size.
 
 The height comes from the game's own Pokédex entry first (so a Pokédex or
 species mod's numbers count), then from the national Pokédex heights built
-into Free Roam for all 1,025 species, Generations I to IX. It's compared as
+into Free Roam for all 1,034 species, Generations I to X. It's compared as
 the Pokédex prints it, to the inch (0.6 m is 2'00", 0.9 m is 2'11"). A
 made-up species with no Pokédex number and no height counts as big enough
 for everything. The follower art mods only scale their art and record no
@@ -740,14 +804,18 @@ save data, so they rewind and travel with your save.
   weather tint, lightning flash, orb glow, mosaic, battle transition and door
   wipe, or a mod's screen effect) gets it whole: that frame is simply drawn
   without the sub-pixel hold.
-- On Gen 3, the **bicycle** still moves a tile at a time (any direction still
-  works, as a zig-zag), because its Mach and Acro handling is the game's own.
-  Walking, running, surfing and diving are fully free.
+- On Gen 3, the **bicycle** rides free too, as of 1.6.0. FireRed and
+  LeafGreen's goes at its own speed. Ruby, Sapphire and Emerald's Mach Bike
+  gathers speed and rolls on when you let go, and their Acro Bike keeps its
+  steady pace. Over the tiles those two are made for (rails, bumpy and muddy
+  slopes, cracked floors), and for the Acro Bike's tricks on B, you're lined up
+  with the tile and the game's own bicycle takes over until you're off them.
 - **Ice, currents, spinner arrows, slides, waterfalls and whirlpools** keep the
   game's own tile-by-tile movement, so puzzles and story routes work exactly as
   intended. They act like a wall until you push straight into one; you are
   then lined up with the tile and the game takes over until you step off.
-  Cycling Road's downhill slope also stays as normal.
+- **Cycling Road** rolls you down its hill as in the game, on every game that
+  has one; on Red/Blue/Yellow and FireRed/LeafGreen you can steer freely on it.
 - Ledge jumps, boulder pushes and (on Gen 3) the hop off the surf blob are the
   game's own moves. Pushing diagonally along a ledge or a shore slides you
   along it; push straight in to jump or land.
@@ -792,10 +860,7 @@ save data, so they rewind and travel with your save.
 - On a roof or rock with no real ground within 24 tiles (a rock far out at
   sea), the save doesn't happen. Red/Blue/Yellow's save menu still shows its
   "saved" message then, so fly closer to land first.
-- Landing on Cycling Road doesn't put you on your bicycle.
-- Flight was built and tested headlessly against the engine's own code and
-  the companion mods listed here, but has not yet been play-tested on a real
-  game. Reports are welcome.
+- Without a bicycle of your own, landing on Cycling Road leaves you on foot.
 - **Goldenrod's Radio Tower** (Gold / Silver / Crystal, 1.2.0): the top of
   its tall left section can be landed on, as a roof of its own. You can't
   walk from it onto the roof of the building beside it. Its shorter right
@@ -839,7 +904,7 @@ save data, so they rewind and travel with your save.
   (Flight reads its GBC atlas and palettes from its own folder) and
   [Untamed Advanced](https://github.com/goldenroddeptstore/Untamed-Advanced)
   (drawn through its own sprite code).
-- **Wooble**: the size checks' national Pokédex heights (1–1,025) come
+- **Wooble**: the size checks' national Pokédex heights (1–1,034) come
   from [National Dex (Gen 3)](https://github.com/poooooby/national_dex_gen3)'s
   `data/art_heights.lua` (MIT; PokeAPI data), copied into
   `lib/ride_data.lua`. Its first 386 agree with
@@ -850,6 +915,11 @@ save data, so they rewind and travel with your save.
   whose WALL WALK cheat lets you land anywhere.
 - **Theeohn**: [QoL Comp](https://github.com/Theeohn/QoL-Comp), whose FLY rows
   for Pokémon that don't know the move take off too.
+- **Nexhas28**: [Papermon](https://github.com/Nexhas28/papermon), whose 3D
+  field flights and roofs stand up in. Free Roam works with it as it runs and
+  contains none of its code.
+- **AverageConsumer**: [Kanto Gear](https://github.com/AverageConsumer/kanto-gear)
+  (MIT), whose Silph Store takes the Flight app.
 - **pret**: the [pokeruby](https://github.com/pret/pokeruby),
   [pokeemerald](https://github.com/pret/pokeemerald) and
   [pokefirered](https://github.com/pret/pokefirered) disassemblies, from
