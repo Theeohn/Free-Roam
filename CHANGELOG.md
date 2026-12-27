@@ -3,6 +3,32 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.6.1] - 2026-12-27
+
+### Fixed
+- **Papermon's 3D Crystal: rooftops can be landed on.** Papermon 1.13.0 draws
+  Crystal in 3D, and its roofs lie a couple of tiles further south than the
+  flat map draws them, so B over a roof only dipped, or set you down behind the
+  house. Crystal now works as FireRed and LeafGreen do:
+  - Every roof is the one you see. All of it can be landed on and walked, front
+    edge to back, and nothing behind it can. Checked on every town and route of
+    Johto and Kanto against what Papermon builds there.
+  - Roofs and rocks hold you at their real height, with your follower beside
+    you.
+  - Flying, you climb over buildings, trees and cliffs ahead of you and come
+    down onto the roof, and the camera follows you up. You are hidden only by
+    what is really in front of you.
+  - A line cast from the air falls to the water below you.
+- **One shadow under a flight, not two**, in Papermon's 3D Crystal. It lies on
+  whatever is below you: that's where you'd land. A follower waiting out of
+  sight leaves none either.
+- **F7 on a roof keeps you on that building.** With another house close by, the
+  change of view could put you on its roof instead (FireRed / LeafGreen too).
+
+### Compatibility
+- Papermon 1.13.0. It stays optional: without it, or with it off (F7), nothing
+  changes.
+
 ## [1.6.0] - 2026-12-23
 
 ### Added

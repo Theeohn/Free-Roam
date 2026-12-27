@@ -47,8 +47,8 @@ Free Roam needs none of these. Each one it finds, it works with:
     (Gen 3): a Fly / Ride menu follows its own talk.
 
 - **[Papermon](https://github.com/Nexhas28/papermon)** (FireRed /
-  LeafGreen in 3D): flights, roofs, clifftops and rocks stand at their real
-  height in its field (see [Papermon](#papermon)).
+  LeafGreen and Crystal in 3D): flights, roofs, clifftops and rocks stand at
+  their real height in its field (see [Papermon](#papermon)).
 - **[Kanto Gear](https://github.com/AverageConsumer/kanto-gear)**: a
   **Flight** app in its Silph Store, to take off and land with one touch (see
   [Kanto Gear](#kanto-gear)).
@@ -71,10 +71,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.6.0.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.6.1.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.6.0.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.6.1.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -476,8 +476,8 @@ turning `FLIGHT` back on, load your save again if the app isn't there.
 
 ### Papermon
 
-New in 1.6.0. **Papermon** draws FireRed and LeafGreen in 3D. In its 3D,
-Original and HGSS views:
+New in 1.6.0, and in 1.6.1 for Crystal. **Papermon** draws FireRed, LeafGreen
+and (from its 1.13.0) Crystal in 3D. In its 3D, Original and HGSS views:
 
 - **You stand on what you land on**: roofs, clifftops and rocks, at their
   real height. On a sloped roof you walk up and down the slope. Your follower
@@ -497,8 +497,12 @@ Original and HGSS views:
 
 Nothing needs setting up. The heights are measured from Papermon's own 3D
 field as it's drawn, so they follow whatever version of Papermon you have.
-With Papermon off (F7) or not installed, nothing changes. In its Crystal
-preview (Route 29) flights look as they do in the flat view. While you fish from the air the line isn't drawn in 3D.
+With Papermon off (F7) or not installed, nothing changes: Free Roam doesn't
+need it. On FireRed and LeafGreen the line isn't drawn in 3D while you fish
+from the air; on Crystal it falls to the water below you.
+
+On Crystal the flat view keeps its own rules (below), and the 3D view adds the
+roofs only it shows: the Radio Tower's shorter right section, for one.
 
 **For mod authors.** `exports.flight.quick()` (1.6.0) is the Flight app's
 press: it takes off on the first Pokémon that can carry the player, or lands
@@ -864,7 +868,7 @@ save data, so they rewind and travel with your save.
 - **Goldenrod's Radio Tower** (Gold / Silver / Crystal, 1.2.0): the top of
   its tall left section can be landed on, as a roof of its own. You can't
   walk from it onto the roof of the building beside it. Its shorter right
-  section stays off.
+  section stays off (but not in Papermon's 3D, where it has a roof of its own).
 
 ## Credits
 
