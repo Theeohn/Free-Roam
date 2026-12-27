@@ -741,6 +741,8 @@ function M.install()
     if not b then return result end
     moveBody(game, input, b, hx, hz)
     if body and not Player.moving then markDriven() end
+    -- (1.6.2) up on a roof: never held there by what is under it
+    if V.flight and V.flight.perched() then V.try("gen3.perch_tick", V.flight.perchTick, input) end
     return result
   end
 
@@ -2398,6 +2400,24 @@ function M.install()
       -- (1.5.0) and stays the outermost word on the A press (lib/flight)
       F.guardTalk(Field, "interact", nil)
     end
+    -- (1.6.2) on a roof, nothing the tile under it does to a walker: forced
+    -- tiles (ice, currents, spinners, slides, mats, muddy slopes), doors, mats,
+    -- stairs and escalators, ledges, the map's edge, the hill, step scripts
+    -- and what a step does to the floor (thin ice, ash), walk-into signs
+    F.ground(Collision, {
+      none = { "isDoorWarp", "isExitWarp", "isEscalatorWarp", "isArrowWarp", "isStairWarp", "ledgeLanding" },
+      no = { "tryWarpAt", "tryConnection" },
+    })
+    F.ground(Player, { no = { "cyclingRoadPull" } })
+    F.ground("src.core.game3.forced_movement", { no = { "onStepFinished", "isForcedMovementTile", "runStepCallback",
+      "isForced" } })
+    F.ground("src.core.game3.field", { no = { "tryCoordEvents", "tryWalkIntoSign" } })
+    -- (the mat's arrow at your feet)
+    F.ground("src.core.game3.warp_arrow", { as = { update = function(arrow)
+      if type(arrow.hide) == "function" then arrow.hide() end
+    end } })
+    -- (Ruby / Sapphire / Emerald: a secret base's door)
+    F.ground("src.core.game3.rse.secret_base", { no = { "tryDoorWarp" }, when = function() return rseBike() ~= nil end })
     -- the SELECT item (the bicycle) waits until the player lands
     local Game3 = V.loaded("src.core.Game3")   -- the running game (never loaded from here)
     if type(Game3) == "table" and type(Game3._handleRegisteredItem) == "function" and not Game3.freeRoamFlightHook then
@@ -2595,6 +2615,13 @@ function M.install()
     end
     if not enabled() or not input or type(input.isDown) ~= "function" then
       if body and not enabled() then dropBody(true) end
+      -- (1.6.2) up on a roof: never held there by what is under it
+      if F and F.perched() and input and type(input.isDown) == "function" then
+        local polled = false
+        local result = innerUpdate(game, spyDirs(input, function() polled = true end))
+        if polled and not Player.moving then V.try("gen3.perch_tick", F.perchTick, input) end
+        return result
+      end
       return innerUpdate(game, input)
     end
 

@@ -1156,9 +1156,33 @@ function M.install()
   -- nothing lands while airborne: the seam step's arrival, a trainer's eyes
   if type(OverworldState.onStepComplete) == "function" and not OverworldState.freeRoamFlightHook then
     local innerLand = OverworldState.onStepComplete
+    local stepping = false
     function OverworldState:onStepComplete(...)
       if F and F.airborne() then return end
-      return innerLand(self, ...)
+      if not (F and F.perched()) then return innerLand(self, ...) end
+      stepping = true
+      local ok, a, b = pcall(innerLand, self, ...)
+      stepping = false
+      if not ok then error(a, 0) end
+      return a, b
+    end
+    -- (1.6.2) on a roof, nothing the tile under it does to a walker: spinners,
+    -- currents, the bicycle's gates, badge guards, ledges, the map's edge,
+    -- boulders, doors and warp mats, and the map's own step scripts
+    if F and F.ground then
+      F.ground(OverworldState, { no = { "checkForcedMovement", "checkSpinner", "checkBadgeGate",
+        "checkSeafoamCurrent", "checkEdgeExit", "checkLedgeHop", "checkBoulderPush",
+        "canCollisionWarp", "onSlopeMap" } })
+      local okW, Warp = pcall(require, "src.world.Warp")
+      if okW then F.ground(Warp, { none = { "onArrive", "onCollision" } }) end
+      local okS, scripts = pcall(require, "data.scripts.init")
+      if okS and type(scripts) == "table" and type(scripts.get) == "function" then
+        local get = scripts.get
+        scripts.get = function(...)
+          if stepping and F.perched() then return nil end
+          return get(...)
+        end
+      end
     end
     local innerSight = OverworldState.checkTrainerSight
     if type(innerSight) == "function" then
@@ -1220,9 +1244,14 @@ function M.install()
           p.turnArmed = true
           drop()
         end
-        return inner(self)
+        local r = inner(self)
+        if F and F.perched() then V.try("gen1.perch_tick", F.perchTick, gameOf().input) end
+        return r
       end
-      return tick(self)
+      local r = tick(self)
+      -- (1.6.2) up on a roof: never held there by what is under it
+      if F and F.perched() then V.try("gen1.perch_tick", F.perchTick, gameOf().input) end
+      return r
     end
     OverworldState.freeRoamHook = true
   end

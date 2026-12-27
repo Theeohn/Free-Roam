@@ -1868,6 +1868,14 @@ function M.install()
         end
       end
     end
+    -- (1.6.2) on a roof, nothing the tile under it does to a walker: a door's
+    -- step down, currents, ice and whirlpools (all read off the player's own
+    -- collision), warp mats, ledges, the map's edge, boulders, the hill
+    F.ground(World, {
+      no = { "runForcedMovement", "checkCarpetWhileStanding", "tryLedgeJump", "tryConnection",
+             "tryPushBoulder", "downhill" },
+      as = { playerCollision = 0x00, useBike = "nowhere" },   -- COLL_FLOOR
+    })
     World.freeRoamFlightHook = true
     -- (1.5.0) and stays the outermost word on the A press (lib/flight)
     F.guardTalk(World, "interact", false)
@@ -1988,6 +1996,10 @@ function M.install()
         -- a native step owns the player now: its own whole pixels draw it
         if self.player.moving then self._frTrueX, self._frTrueY = nil, nil end
       end
+    end
+    -- (1.6.2) up on a roof: never held there by what is under it
+    if F and F.perched() and self.player and not self.player.moving and driving(self) and not busy(self) then
+      V.try("gen2.perch_tick", F.perchTick, self.game and self.game.input)
     end
     return unpackResults(out, 1, out.n)
   end

@@ -485,6 +485,11 @@ local function unhookPerchLink()
   if type(remover) == "function" then V.try("flight.perch_unhook", remover) end
 end
 F._perchLink = perchLink
+-- (1.6.2) and what lies under the roof can't reach whoever stands on it
+-- (lib/ground): each arm's rules, and the way out where a rule is missing
+F._ground = V.require("ground")
+F.ground = F._ground.rules
+F.perchTick = F._ground.tick
 
 -- ------- takeoff --------------------------------------------------------------
 
@@ -4740,7 +4745,10 @@ function F.frame(input)
   if V.ride and V.ride.frame then V.try("ride.frame", V.ride.frame, input) end
   V.try("flight.veto", F.vetoTouchBattles)
   F.restoreAfterSave()
-  if S.perch and S.phase == "idle" then V.try("flight.perch", perchFrame) end
+  if S.perch and S.phase == "idle" then
+    V.try("flight.ground", F._ground.frame, input)
+    V.try("flight.perch", perchFrame)
+  end
   V.try("flight.quick", F._quickFrame)
   -- (switching FLIGHT off mid-air never drops the player: it only stops the
   -- next takeoff)
