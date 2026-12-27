@@ -1,6 +1,7 @@
 -- FREE ROAM / depth: FLIGHT, roofs, clifftops and rocks in a 3D field (1.6.0).
 --
--- Papermon (Nexhas28/papermon) draws FireRed and LeafGreen's field in 3D and
+-- Papermon (Nexhas28/papermon) draws FireRed and LeafGreen's field in 3D (and,
+-- 1.6.1, Crystal's: lib/depth_gb, which measures and climbs with what is here) and
 -- stands every character on the ground of its cell. That is right for anyone
 -- walking, and wrong for a player on a roof (street level, inside the house)
 -- or in the air (and the Pokemon carrying them wasn't drawn at all: Papermon
@@ -186,9 +187,14 @@ D.OFF_GROUND = 0.9        -- cells: lower than this is a fence, a sign, a flower
 D.CLIMB = 1.05            -- ...and a step up or down on one is no higher (a parapet)
 D.HOUSE = 14              -- cells: no building is wider or deeper
 D.JOIN = 0.8              -- ...and joined roof cells differ by less than this
+-- (1.6.1, Crystal: D.FEET) of the cell's nearer half alone, where feet stand:
+-- a building's back wall there comes down through the middle of a cell
+D.FEET, D.MOST = 0, 0.6
+D.TALL = 1.3              -- cells: two cells side by side this high, drawn as a building, are one
+D.TREE = 3.4              -- ...and nothing that isn't built stands higher than this
 local function cellTop(cx, cz)
   local list = {}
-  for b = 0, D.FINE - 1 do
+  for b = D.FEET, D.FINE - 1 do
     for a = 0, D.FINE - 1 do
       local h = D.heightAt(cx + (a + 0.5) / D.FINE, cz + (b + 0.5) / D.FINE)
       if h then list[#list + 1] = h end
@@ -196,7 +202,7 @@ local function cellTop(cx, cz)
   end
   if #list == 0 then return nil end
   table.sort(list)
-  return list[ceil(#list * 0.6)]
+  return list[ceil(#list * D.MOST)]
 end
 D.cellTop = cellTop
 
@@ -209,7 +215,7 @@ local function roofsOf(p)
   local roofs, raised = {}, {}
   p.roofs, p.raised = roofs, raised
   if not (A and A.flatPerch and A.solidCell) then return roofs, raised end
-  local seeds, tops, solid = {}, {}, {}
+  local seeds, tops, solid, house = {}, {}, {}, {}
   local base = {}
   for cz = p.z, p.z + D.SPAN - 1 do
     for cx = p.x, p.x + D.SPAN - 1 do
@@ -219,6 +225,15 @@ local function roofsOf(p)
         tops[k] = cellTop(cx, cz)
         local okS, yes = pcall(A.solidCell, cx, cz)
         solid[k] = okS and yes == true
+        -- (1.6.1) what can be part of a building, where an arm tells it from
+        -- the rest that stands there (a tree as tall as the roof beside it)
+        house[k] = solid[k]
+        if A.buildingCell then
+          local okH, part = false, false
+          if solid[k] then okH, part = pcall(A.buildingCell, cx, cz) end
+          -- (a tower's foot can stand over cells the game would let you walk)
+          house[k] = okH and part == true or (tops[k] or 0) >= D.TREE
+        end
         local okF, kind = pcall(A.flatPerch, cx, cz)
         if okF and kind == "roof" then seeds[#seeds + 1] = { cx, cz } end
         if not solid[k] and tops[k] then base[#base + 1] = tops[k] end
@@ -249,7 +264,7 @@ local function roofsOf(p)
         local x, z = c[1] + d[1], c[2] + d[2]
         local k = key(x, z)
         local t = tops[k]
-        if solid[k] and t and not kept[k] and not roofs[k] and t >= c[3] + D.OFF_GROUND and abs(t - h) <= D.JOIN then
+        if house[k] and t and not kept[k] and not roofs[k] and t >= c[3] + D.OFF_GROUND and abs(t - h) <= D.JOIN then
           kept[k] = t
           queue[#queue + 1] = { x, z, c[3] }
         end
@@ -264,7 +279,7 @@ local function roofsOf(p)
     local ground = groundBy(cx, cz)
     for n = 0, 12 do
       local k = key(cx, cz + n)
-      if not solid[k] then break end
+      if not house[k] then break end
       if tops[k] and tops[k] >= ground + D.OFF_GROUND then
         if not roofs[k] then
           roofs[k] = tops[k]
@@ -289,7 +304,7 @@ local function roofsOf(p)
           local kept, q = {}, {}
           for n = 0, 14 do
             local k = key(cx, cz - n)
-            if n > 0 and not solid[k] or roofs[k] then break end
+            if n > 0 and not house[k] or roofs[k] then break end
             if tops[k] and tops[k] >= ground + D.OFF_GROUND and not kept[k] then
               kept[k] = tops[k]
               q[#q + 1] = { cx, cz - n, ground }
@@ -307,6 +322,33 @@ local function roofsOf(p)
           end
         end
       end
+    end
+  end
+  -- (1.6.1) An arm that tells a building's cells from the rest needs neither a
+  -- flat roof nor a door to start from (a tower's lower wing, a house cut by
+  -- the map's edge). And there a flat roof cell with nothing standing on it is
+  -- the street behind the house, whatever its column holds.
+  if A.buildingCell then
+    local function tall(cx, cz, ground)
+      local k = key(cx, cz)
+      return house[k] and tops[k] and tops[k] >= ground + D.TALL
+    end
+    for cz = p.z, p.z + D.SPAN - 1 do
+      for cx = p.x, p.x + D.SPAN - 1 do
+        local k = key(cx, cz)
+        if house[k] and tops[k] and not roofs[k] then
+          local ground = groundBy(cx, cz)
+          if tall(cx, cz, ground) and (tall(cx - 1, cz, ground) and abs(tops[key(cx - 1, cz)] - tops[k]) <= D.JOIN
+              or tall(cx + 1, cz, ground) and abs(tops[key(cx + 1, cz)] - tops[k]) <= D.JOIN) then
+            roofs[k] = tops[k]
+            flood({ { cx, cz, ground } }, roofs)
+          end
+        end
+      end
+    end
+    for _, c in ipairs(seeds) do
+      local k = key(c[1], c[2])
+      if tops[k] and tops[k] < groundBy(c[1], c[2]) + D.OFF_GROUND then raised[k] = true end
     end
   end
   return roofs, raised
@@ -339,6 +381,15 @@ function D.kindAt(cx, cz, flat)
   return flat
 end
 
+-- (1.6.1) a cell you could walk on, with a building's roof over it here
+function D.covered(cx, cz)
+  local p = S.probe
+  if not (D.on() and p and p.key == mapKey()) or cx < p.x or cz < p.z or cx >= p.x + D.SPAN or cz >= p.z + D.SPAN then
+    return false
+  end
+  return roofsOf(p)[key(cx, cz)] ~= nil
+end
+
 -- on foot up there: a step onto the next roof is a step, not a climb
 function D.stepAllowed(fx, fz, tx, tz)
   local p = S.probe
@@ -353,6 +404,19 @@ function D.resettle(cx, cz)
   local F = flight()
   local now = D.on()
   if S.stoodIn == nil or S.stoodIn == now then return nil end
+  -- (1.6.1: up or down through the building itself first, so a house close by
+  -- isn't taken for it)
+  local A = V.flightArm
+  if A and A.solidCell then
+    for _, way in ipairs({ now and 1 or -1, now and -1 or 1 }) do
+      for r = 1, 12 do
+        local z = cz + r * way
+        if F.perchKind(cx, z) == "roof" then return cx, z end
+        local okS, solid = pcall(A.solidCell, cx, z)
+        if not (okS and solid) then break end
+      end
+    end
+  end
   for r = 1, 12 do
     for _, z in ipairs({ cz - r, cz + r }) do
       if F.perchKind(cx, z) == "roof" then return cx, z end
@@ -419,14 +483,17 @@ local function supported(G)
   return D._instancing
 end
 
-function D.measure(cx, cz)
+-- `list` (1.6.1): the meshes to measure, each { mesh, x, z } where a map drawn
+-- beside the player's own lies; without it, the ones this frame drew
+function D.measure(cx, cz, list)
   local G = love.graphics
   local n = D.SPAN * D.FINE
   shader = shader or G.newShader(MEASURE)
   canvas = canvas or G.newCanvas(n, n, { dpiscale = 1 })
   local x0, z0 = floor(cx) - D.SPAN / 2, floor(cz) - D.SPAN / 2
-  local list = meshes
-  if not supported(G) then
+  local given = list ~= nil
+  list = list or meshes
+  if not given and not supported(G) then
     -- (old graphics drivers: Papermon places each model by hand, with nothing
     -- here to say where; the field's own mesh is the largest one)
     local big, count = nil, -1
@@ -455,12 +522,16 @@ function D.measure(cx, cz)
       shader:send("fine", D.FINE)
       shader:send("placed", false)
       for _, m in ipairs(list) do
+        if given then
+          shader:send("origin", { x0 + S.dx - m[2], z0 + S.dz - m[3] })
+          m = m[1]
+        end
         local a, b = m:getDrawRange()
         m:setDrawRange()
         G.draw(m)
         if a then m:setDrawRange(a, b) end
       end
-      if #placed > 0 and supported(G) then
+      if not given and #placed > 0 and supported(G) then
         shader:send("placed", true)
         for _, p in ipairs(placed) do G.drawInstanced(p[1], p[2]) end
       end
@@ -470,15 +541,27 @@ function D.measure(cx, cz)
   end)
   G.pop()
   if not ok then error(err, 0) end
+  local ids = seen
+  if given then
+    ids = {}
+    for _, m in ipairs(list) do ids[m[1]] = true end
+  end
   S.probe = { x = x0, z = z0, n = n, solid = out[1], all = out[2], cx = cx, cz = cz, dx = S.dx, dz = S.dz,
-    key = mapKey(), ids = seen, at = S.frames }
+    key = mapKey(), ids = ids, at = S.frames }
   return S.probe
 end
 
 -- is the last measurement still of what's drawn, where the player is?
-local function stale(x, z)
+local function stale(x, z, list)
   local p = S.probe
   if not p then return true end
+  if list then
+    -- (1.6.1: each map one mesh or two, whole from the first frame: made
+    -- again only when one of them is a new one)
+    if abs(x - p.cx) > D.MOVED or abs(z - p.cz) > D.MOVED then return true end
+    for _, m in ipairs(list) do if not p.ids[m[1]] then return true end end
+    return false
+  end
   local since = p.at - (S.mapAt or 0)
   local every = max(D.SOON, min(D.EVERY, floor(since / 2)))
   if p.dx ~= S.dx or p.dz ~= S.dz or S.frames - p.at >= every then return true end
@@ -487,6 +570,8 @@ local function stale(x, z)
   for _, m in ipairs(meshes) do if not p.ids[m] then return true end end
   return false
 end
+
+D.stale = stale
 
 -- ------- the height the player is at --------------------------------------------
 
@@ -778,6 +863,11 @@ function D.disarm()
 end
 
 -- ------- install (lib/gen3) ---------------------------------------------------------
+
+-- (1.6.1) for lib/depth_gb: the player and the engine's pipelines, read here
+function D.use(player, pipelines)
+  Player, Pipelines = player, pipelines
+end
 
 function D.install(player)
   local function module(name)

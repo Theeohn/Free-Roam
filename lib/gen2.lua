@@ -737,6 +737,8 @@ function M.install()
     local p = w and w.player
     if not (p and w.map) then return false end
     if not w.map:isWalkable(cx, cy) then return false end
+    -- (1.6.1: under a building's roof in Papermon's 3D, it's the roof you see)
+    if V.depth and F and F.airborne() and V.depth.covered(cx, cy) then return false end
     if Permissions then
       local okC, coll = pcall(w.map.cellCollision, w.map, cx, cy)
       if not okC or coll == nil then return false end
@@ -1155,13 +1157,57 @@ function M.install()
   -- perched: the tower's top is a roof of its own -- never a step onto the
   -- building beside it, nor from that building's roof onto the tower
   Arm.perchStep = function(fx, fy, tx, ty)
+    -- (1.6.1) in Papermon's 3D: from roof to roof where they are as high
+    local D = V.depth
+    if D and D.on() and F and F.state.perch and F.state.perch.kind == "roof" then
+      return D.stepAllowed(fx, fy, tx, ty)
+    end
+    return Arm.flatStep(fx, fy, tx, ty)
+  end
+  Arm.flatStep = function(fx, fy, tx, ty)
     local w = worldNow()
     local map = w and w.map
     if not (map and fx and tx) then return true end
     if not (map:inBounds(fx, fy) and map:inBounds(tx, ty)) then return true end
     return towerTop(map, fx, fy) == towerTop(map, tx, ty)
   end
+  -- (1.6.1) in Papermon's 3D field: what stands there (lib/depth)
   Arm.perchKind = function(cx, cy)
+    local kind = Arm.flatPerch(cx, cy)
+    local D = V.depth
+    if D and (kind or Arm.solidCell(cx, cy) or D.covered(cx, cy)) then return D.kindAt(cx, cy, kind) end
+    return kind
+  end
+  -- a way in: a door, or the warp carpet at a gatehouse's side
+  Arm.doorCell = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    return map ~= nil and map:inBounds(cx, cy) and COLL_DOORS[map:cellCollision(cx, cy)] == true
+  end
+  -- part of something that stands there: a wall, a roof, a door
+  Arm.solidCell = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    if not (map and map:inBounds(cx, cy)) then return false end
+    if Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(map:cellCollision(cx, cy)) then
+      return false
+    end
+    return not map:isWalkable(cx, cy) or Arm.doorCell(cx, cy)
+  end
+  -- ...and of a building: nothing drawn in the colours of trees or water
+  local cellPals = {}
+  Arm.buildingCell = function(cx, cy)
+    if Arm.doorCell(cx, cy) then return true end
+    local w = worldNow()
+    local map = w and w.map
+    if not map or map:cellCollision(cx, cy) == COLL_BUOY then return false end
+    if not (TileAttrs and map.tileset and cellPalettes(map, cx, cy, cellPals)) then return true end
+    for n = 1, 4 do
+      if cellPals[n] == PAL_GREEN or cellPals[n] == PAL_WATER then return false end
+    end
+    return true
+  end
+  Arm.flatPerch = function(cx, cy)
     local w = worldNow()
     local map = w and w.map
     if not (map and map:inBounds(cx, cy)) then return nil end
@@ -2199,7 +2245,9 @@ function M.install()
         p.draw = standInDraw
       end
       drawDepth = drawDepth + 1
+      V.smoothing = p.draw == standInDraw
       local ok, a1, a2, a3 = pcall(innerDraw, self, ...)
+      V.smoothing = false
       drawDepth = drawDepth - 1
       -- only an enclosing draw's values are put back: at the top level this
       -- frame's stay, so the stand-in is never left half-empty (a late call
@@ -2309,7 +2357,7 @@ function M.install()
     if type(World.drawBgPriorityOver) == "function" then
       local innerPriority = World.drawBgPriorityOver
       World.drawBgPriorityOver = function(self, entity, ...)
-        if entity == self.player and F.airborne() then return end
+        if entity == self.player and (F.airborne() or F.perched() and V.depth and V.depth.state.inside) then return end
         return innerPriority(self, entity, ...)
       end
     end
@@ -2368,6 +2416,18 @@ function M.install()
       return waitUpdate(...)
     end
     GenFollower.freeRoamFlightHook = true
+  end
+
+  -- Papermon's 3D Crystal (1.6.1): roofs, rocks and flights at their height in
+  -- it. Last, so it sees every hook above as Papermon will
+  if F then
+    local okD, field = pcall(V.require, "depth_gb")
+    if okD then
+      local okI, on = pcall(field.install, World)
+      if okI and on then V.depth = V.require("depth") elseif not okI then V.warn("depth_gb install", on) end
+    else
+      V.warn("depth_gb load", field)
+    end
   end
 
   M.active = function() return optionOn() end

@@ -373,7 +373,7 @@ function M.roofId(key, cx, cy)
   local start = cy * 4096 + cx
   local seen, queue, head, tail = { [start] = true }, { start }, 1, 1
   local best = start
-  local step = not A.flatPerch and A.perchStep or nil
+  local step = A.flatStep or not A.flatPerch and A.perchStep or nil
   while head <= tail and head <= M.ROOF_FILL do
     local c = queue[head]
     head = head + 1

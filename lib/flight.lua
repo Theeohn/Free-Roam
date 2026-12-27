@@ -1589,9 +1589,15 @@ function F.drawRide(px, py, camX, camY, drawRider)
   local wx, wy = nil, nil
   if c and c.cx and flat then
     wx, wy = lx + c.cx * CELL + CELL / 2 - floor(px), ly + c.cy * CELL + CELL / 2 - floor(py)
+  elseif c and c.cx and V.depth.state.castDrop then
+    -- (1.6.1) in Papermon's Crystal: the water that far below, on its tilt
+    local D = V.depth.state
+    wx = lx + c.cx * CELL + CELL / 2 - floor(px)
+    wy = ly + CELL + (c.cy * CELL - CELL / 2 - floor(py)) * D.castSouth + D.castDrop
   end
   local away = wx ~= nil and c.facing == "up"
-  if away then castLine(c, lx + shiftX, ly + pad - up, wx, wy, camX, camY, up) end
+  local above = up + (not flat and V.depth.state.castDrop or 0)
+  if away then castLine(c, lx + shiftX, ly + pad - up, wx, wy, camX, camY, above) end
   if art then
     -- the mount on its tile A px up, grown about its feet
     G.push()
@@ -1604,7 +1610,7 @@ function F.drawRide(px, py, camX, camY, drawRider)
     F.drawNearer(G, art, S.geo[facing] and S.geo[facing].ride, S.mon, facing, px, py, camX, camY, lx + CELL / 2,
       ly + CELL - A, A, s, nil, F.riderShift())
   end
-  if wx and not away then castLine(c, lx + shiftX, ly + pad - up, wx, wy, camX, camY, up) end
+  if wx and not away then castLine(c, lx + shiftX, ly + pad - up, wx, wy, camX, camY, above) end
   return ra, rb
 end
 
