@@ -3,6 +3,28 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.6.2] - 2026-12-27
+
+### Fixed
+- **Stuck on a roof over a door** (Crystal in Papermon's 3D). A roof there
+  covers its building's door, and the game walks you down off a door's tile
+  every frame: you could only turn to face down until you flew off. Every
+  building with a door under its roof had it.
+- **The same for everything else a tile can do, in every game**: cave mouths,
+  stairs, warp mats, ice, currents, spinners, slides, whirlpools, ledges, the
+  map's edge, Cycling Road's hill and step scripts. On a roof, a rock or a
+  clifftop none of it reaches you, with Free Roam's walk on or off (Red / Blue /
+  Yellow, Gold / Silver / Crystal, and the GBA games).
+- The BICYCLE can't be got out on a roof over a door (Gold / Silver / Crystal).
+
+### Internal
+- `lib/ground.lua`: one place for all of the above. Each game's arm names the
+  engine functions by which a tile acts on the player (`F.ground`), and a
+  safety net that knows no game (`F.perchTick`) walks you on whenever a way is
+  open and something still holds you, or carries you over a tile that keeps
+  taking you back. An arm for a new game that leaves either out says so in the
+  log.
+
 ## [1.6.1] - 2026-12-27
 
 ### Fixed

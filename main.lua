@@ -318,7 +318,7 @@ if V.flight then
 end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.6.1"
+mod.exports.version = "1.6.2"
 -- (Free Roam adds field-move rows itself: another mod that does the same can
 -- stand back while this is true)
 mod.exports.fieldMoves = V.fieldMoves ~= nil

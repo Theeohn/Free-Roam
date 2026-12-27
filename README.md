@@ -71,10 +71,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.6.1.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.6.2.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.6.1.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.6.2.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -494,6 +494,10 @@ and (from its 1.13.0) Crystal in 3D. In its 3D, Original and HGSS views:
   can. That goes for every building the flat view lets you onto, and for a few
   more (Pokémon Tower, the Pokémon Mansion). Change the view with F7 while
   you're up on one and you stay on the building.
+
+- **What's under a roof stays under it** (1.6.2, every game). A roof can lie
+  over the building's own door, a cave mouth, a warp mat or a moving tile: up
+  there they do nothing to you.
 
 Nothing needs setting up. The heights are measured from Papermon's own 3D
 field as it's drawn, so they follow whatever version of Papermon you have.
