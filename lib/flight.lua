@@ -305,11 +305,31 @@ function F.wallWalk()
   return false
 end
 
+-- (1.6.3) ground the 3D field on screen draws higher than it stands people on
+-- (lib/depth): a clifftop no path leads up to. Any game, any map.
+local function raised(cx, cy)
+  local D = V.depth
+  if not (D and D.raised) then return false end
+  local ok, yes = pcall(D.raised, cx, cy)
+  if not ok then V.warnOnce("flight.raised", yes) end
+  return ok and yes == true
+end
+
+-- ...and a cell under the back of a building's roof, come to from above
+local function eave(cx, cy)
+  local D = V.depth
+  if not (D and D.eave) or S.phase == "idle" and not (S.perch and S.perch.kind == "roof") then return false end
+  local ok, yes = pcall(D.eave, cx, cy)
+  if not ok then V.warnOnce("flight.eave", yes) end
+  return ok and yes == true
+end
+
 function F.landable(cx, cy)
   local A = arm()
   if not A then return false end
   local okB, inside = pcall(A.inBounds, cx, cy)
   if not (okB and inside) then return false end
+  if raised(cx, cy) or eave(cx, cy) then return false end   -- (1.6.3) a top or a roof: F.perchKind's
   if F.wallWalk() then return true end
   local ok, yes = pcall(A.landable, cx, cy)
   return ok and yes == true
@@ -329,7 +349,38 @@ function F.perchKind(cx, cy)
     return nil
   end
   if kind == "roof" or kind == "rock" or kind == "top" then return kind end
+  if eave(cx, cy) then return "roof" end
+  -- (1.6.3) open ground up on a clifftop, where the 3D field has it raised
+  if raised(cx, cy) then
+    if F.wallWalk() then return "top" end
+    local okL, yes = pcall(A.landable, cx, cy)
+    if okL and yes == true then return "top" end
+    if S.perch and S.perch.kind == "top" then
+      -- (somebody stepping onto your cell doesn't drop you through it)
+      local okC, px, py = pcall(A.cell)
+      if okC and px == cx and py == cy then return "top" end
+    end
+  end
   return nil
+end
+
+-- (1.6.3) Is (tx, ty) a way in -- a door, a cave's mouth -- come to from
+-- behind? They open to the south, and what stands north of one is the building
+-- or the rock it leads into: from there you'd be on its roof or its clifftop,
+-- never at its door. No walk goes in that way, whatever the view (and with
+-- WALL WALK on). Over a doorway a 3D field's roof covers, you walk on.
+-- The arm says what a way in is (Arm.entrance); each asks this for its steps.
+function F.behindEntrance(fx, fy, tx, ty)
+  if not (fy and ty) or ty <= fy then return false end
+  local A = arm()
+  if not A then return false end
+  if not A.entrance then
+    V.warnOnce("flight.entrance", "this game's arm has no Arm.entrance: its doors can be walked into from above")
+    return false
+  end
+  local ok, yes = pcall(A.entrance, tx, ty)
+  if not (ok and yes == true) then return false end
+  return not (S.perch and F.perchKind(tx, ty) == S.perch.kind)
 end
 
 -- A water cell the body may touch down on and begin surfing at once: the
@@ -356,12 +407,20 @@ end
 function F.perchAllows(cx, cy)
   local P = S.perch
   if not P then return nil end
+  local A0 = arm()
+  local okC, fx, fy = false, nil, nil
+  if A0 and A0.cell then okC, fx, fy = pcall(A0.cell) end
+  if okC and fx and F.behindEntrance(fx, fy, cx, cy) then return false end
   if F.wallWalk() then return true end
+  -- (1.6.3) a clifftop in 3D: never a step down off it, or up onto the next
+  local level = nil
+  if P.kind == "top" and okC and fx and V.depth and V.depth.sameLevel then
+    level = V.depth.sameLevel(fx, fy, cx, cy)
+    if level == false then return false end
+  end
   -- an arm may keep two perches of one kind apart (Gen 2: a radio tower's
   -- top and the roof of the building beside it)
-  local A0 = arm()
   if A0 and A0.perchStep then
-    local okC, fx, fy = pcall(A0.cell)
     if okC and fx then
       local okS, yes = pcall(A0.perchStep, fx, fy, cx, cy)
       if okS and yes == false then return false end
@@ -374,6 +433,8 @@ function F.perchAllows(cx, cy)
       local ok, yes = pcall(A.topGround, cx, cy)
       if ok and yes == true then return true end
     end
+    -- (1.6.3: ground on that level the 3D field does stand people on)
+    if P.raised and level and F.landable(cx, cy) then return true end
   end
   return false
 end
@@ -410,7 +471,7 @@ F.SAVE_RADIUS = 24        -- cells searched for ground to record a save on
 local function realGround(cx, cy)
   local A = arm()
   local okB, inside = pcall(A.inBounds, cx, cy)
-  if not (okB and inside) then return false end
+  if not (okB and inside) or raised(cx, cy) then return false end
   local ok, yes = pcall(A.landable, cx, cy)
   return ok and yes == true
 end
@@ -543,10 +604,16 @@ local function finish(reason, landed, perch)
     -- stays until it ends; the follower comes out beside you up there, as
     -- after any landing (the arm draws it over the roof too)
     S.perch = { kind = perch, mapKey = A and A.mapKey() or S.mapKey }
+    if perch == "top" and A then
+      local okC, cx, cy = pcall(A.cell)
+      S.perch.raised = okC and cx ~= nil and raised(cx, cy) or nil
+    end
     hookPerch()
     if A and landed then V.try("flight.followers_place", A.placeFollowers) end
     V.try("flight.followers_show", F.showFollowers)
   else
+    -- (1.6.3: cut short over a clifftop, it is seen to like a save made there)
+    if V.depth and V.depth.lookAgain then V.depth.lookAgain() end
     if A then V.try("flight.restore", A.restore, landed) end
     if A and landed then V.try("flight.followers_place", A.placeFollowers) end
     V.try("flight.followers_show", F.showFollowers)
@@ -563,6 +630,20 @@ local function finish(reason, landed, perch)
 end
 
 
+-- (1.6.3) On foot on a clifftop the 3D field raises, not by a landing: a save
+-- made up there, or Papermon switched on underfoot. Held there from now on.
+function F._stoodOnTop()
+  local D = V.depth
+  if not (D and D.stoodOnTop) then return end
+  local A = arm()
+  if not A then return end
+  local okC, cx, cy = pcall(A.cell)
+  if not (okC and cx) or not D.stoodOnTop(cx, cy) then return end
+  if F.perchKind(cx, cy) ~= "top" then return end
+  S.perch = { kind = "top", mapKey = A.mapKey(), raised = true }
+  hookPerch()
+end
+
 -- Off the perch: walked off it (WALL WALK), carried off it (the game's own
 -- Fly, a warp, a script), or a game loaded. The follower comes back; it is
 -- set down beside the player only where they now stand on the same map.
@@ -570,6 +651,7 @@ function F.endPerch(reason)
   if not S.perch then return end
   local A = arm()
   local sameMap = A ~= nil and A.mapKey() == S.perch.mapKey
+  if sameMap and V.depth and V.depth.lookAgain then V.depth.lookAgain() end
   S.perch = nil
   unhookPerchLink()
   if A then V.try("flight.restore", A.restore, true) end
@@ -906,7 +988,16 @@ function F.tick(input)
     if tg.surf then
       still = F.surfLandable(tg.cx, tg.cy)
     else
-      still = F.landable(tg.cx, tg.cy) or (tg.perch ~= nil and F.perchKind(tg.cx, tg.cy) == tg.perch)
+      still = F.landable(tg.cx, tg.cy)
+      local kind = nil
+      if not still then kind = F.perchKind(tg.cx, tg.cy) end
+      -- (1.6.3: over the spot itself the 3D field has said by now how high it
+      -- stands a person there: ground after all, or a top)
+      if still then
+        if tg.perch == "top" then tg.perch = nil end
+      elseif kind and (kind == tg.perch or kind == "top") then
+        still, tg.perch = true, kind
+      end
     end
     if still then
       touchdown()
@@ -4657,6 +4748,7 @@ function F.install()
       pcall(events.on, events, name, function()
         F.abort(reason)
         if name ~= "battle.started" then
+          if V.depth and V.depth.lookAgain then V.depth.lookAgain() end
           F.endPerch(reason)
           dropSurf()
           SR.pending = nil
@@ -4745,6 +4837,7 @@ function F.frame(input)
   if V.ride and V.ride.frame then V.try("ride.frame", V.ride.frame, input) end
   V.try("flight.veto", F.vetoTouchBattles)
   F.restoreAfterSave()
+  if S.phase == "idle" and not S.perch then V.try("flight.stood_on_top", F._stoodOnTop) end
   if S.perch and S.phase == "idle" then
     V.try("flight.ground", F._ground.frame, input)
     V.try("flight.perch", perchFrame)

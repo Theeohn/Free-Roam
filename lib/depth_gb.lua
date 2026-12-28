@@ -396,7 +396,7 @@ end
 
 local function wanted()
   local F = flight()
-  return F ~= nil and (F.aloft() or S.view ~= 0 or S.slide ~= 0)
+  return F ~= nil and (F.aloft() or S.view ~= 0 or S.slide ~= 0 or D.looking())
 end
 
 local function frame(inner, id, ctx)
@@ -434,12 +434,13 @@ local function frame(inner, id, ctx)
   if not ok then error(out, 0) end
   if out then
     S.drawn, S.missed = true, 0
-    if F.aloft() then
+    if F.aloft() or D.looking() then
       local x, z = p.px / 16 + 0.5, p.py / 16 + 0.78
       V.try("depth_gb.measure", function()
         local list = meshesOf(world)
         if #list > 0 and D.stale(x, z, list) then D.measure(x, z, list) end
       end)
+      if D.looking() and not F.aloft() then D.looked() end
     end
   else
     -- (a fade, a menu closing, a frame it could not draw: the same roofs)
@@ -463,10 +464,14 @@ function M.install(World)
   if Pipelines.freeRoamDepthHook then return true end
   D.use({ px = 0, py = 0 }, Pipelines)
   D.FEET, D.MOST = D.FINE / 2, 0.5
+  S.street = true   -- (its people always stand at height 0)
 
   local drawWorld = Pipelines.drawWorld
   Pipelines.drawWorld = function(id, ctx, ...)
-    if id ~= D.PIPELINE or type(ctx) ~= "table" then return drawWorld(id, ctx, ...) end
+    if id ~= D.PIPELINE or type(ctx) ~= "table" then
+      D.lookAgain()   -- (switched on again, it looks what you stand on)
+      return drawWorld(id, ctx, ...)
+    end
     local world = ctx.state
     if type(world) ~= "table" or not (world.player and tonumber(world.player.px) and world.map and ctx.cam)
        or not flight() then
@@ -477,7 +482,8 @@ function M.install(World)
     if wanted() then
       okD, out = pcall(frame, drawWorld, id, ctx)
     else
-      S.y, S.rel, S.probe = nil, nil, nil
+      if not S.looked then S.probe = nil end
+      S.y, S.rel = nil, nil
       okD, out = pcall(drawWorld, id, ctx, ...)
     end
     showAgain()
@@ -487,6 +493,7 @@ function M.install(World)
 
   local drawPeople = World.drawPeople
   World.drawPeople = function(self, s, billboard, ...)
+    if S.inside and billboard and ground == 0 then ground = count end   -- (what's drawn so far is the ground)
     -- (on a dense screen it calls itself again at the window's own px)
     if not (S.inside and S.cloaked and billboard)
        or not self.pixelDrawing and require("src.render.Playfield").ratio() ~= 1 then

@@ -54,6 +54,7 @@ local S = {
   y = nil,         -- the height the player's feet are drawn at (cells), nil: untouched
   rel = nil,       -- ...with nothing measured yet: this far above the ground they're over
   cruise = nil, land = nil, view = 0, followerY = nil,
+  look = 2,        -- (D.LOOKS) times to measure on foot yet
   ahead = 0, landAhead = 0, slide = 0,   -- cells south of their own (a rock's top is a little north)
   probe = nil, dx = 0, dz = 0, frames = 0, at = nil, liveAt = -1,
 }
@@ -390,11 +391,184 @@ function D.covered(cx, cz)
   return roofsOf(p)[key(cx, cz)] ~= nil
 end
 
+-- ------- ground drawn higher than people are stood on it (1.6.3) -------------------
+--
+-- A clifftop can be open ground to the game although no path leads up there.
+-- Papermon raises the rock, and stands whoever is there at the height of the
+-- paths below: landed on such a top, you sank into it to your cap. No list of
+-- places, tiles or games tells them here: ground is "raised" where the surface
+-- measured is higher than where the field stands a person (D.base). It is held
+-- like a roof then (lib/flight: a "top"), at the height it is drawn at.
+D.HIGH = 0.5              -- cells: raised by this much or more (a kerb, a ledge are 0.3 at most; clifftops 0.6 up)
+D.EDGE = 0.45             -- ...and ground this much higher or lower is another level
+D.LOOKS = 2               -- times it is measured on foot, on coming into the 3D field
+
+local function inProbe(cx, cz)
+  local p = S.probe
+  return p ~= nil and p.key == mapKey() and cx >= p.x and cz >= p.z and cx < p.x + D.SPAN and cz < p.z + D.SPAN
+end
+
+-- how high (cx, cz) is drawn, or nil where it isn't measured
+function D.topAt(cx, cz)
+  if not (D.on() and inProbe(cx, cz)) then return nil end
+  local p = S.probe
+  p.tops = p.tops or {}
+  local k = key(cx, cz)
+  local h = p.tops[k]
+  if h == nil then
+    h = cellTop(cx, cz) or false
+    p.tops[k] = h
+  end
+  return h or nil
+end
+
+-- How high the field stands a person on (cx, cz). Crystal's: always the street
+-- (S.street). FireRed's says it of the player's own cell, drawing them (D.patch);
+-- a cell they have not been over yet goes by the last one.
+function D.base(cx, cz)
+  if S.street then return 0 end
+  local known = S.bases and S.basesKey == mapKey() and S.bases[key(cx, cz)]
+  return known or S.support or 0
+end
+
+local function open(cx, cz)
+  local A = V.flightArm
+  local okB, inside = pcall(A.inBounds, cx, cz)
+  if not (okB and inside) then return false end
+  local okL, yes = pcall(A.landable, cx, cz)
+  return okL and yes == true
+end
+
+-- A top, or only something over a path: an arch, an awning, a sign, tall
+-- grass? A top ends at rock, or at a rim the game has walled; from under the
+-- others you walk straight out onto the lower ground beside them. Decided for
+-- the whole of it at once.
+local WAYS = { { 1, 0, "right" }, { -1, 0, "left" }, { 0, 1, "down" }, { 0, -1, "up" } }
+local function across(cx, cz, dir)
+  local A = V.flightArm
+  if not A.stepOpen then return true end
+  local ok, yes = pcall(A.stepOpen, cx, cz, dir)
+  return not ok or yes ~= false
+end
+D.ISLAND = 400            -- cells looked over before it is a top whatever is round it
+local function island(cx, cz)
+  local p = S.probe
+  p.isles = p.isles or {}
+  local k0 = key(cx, cz)
+  if p.isles[k0] ~= nil then return p.isles[k0] end
+  local cells, queue, head, low = { [k0] = true }, { { cx, cz } }, 1, 0
+  while queue[head] and head <= D.ISLAND do
+    local c = queue[head]
+    head = head + 1
+    local h = D.topAt(c[1], c[2])
+    for _, d in ipairs(WAYS) do
+      local x, z = c[1] + d[1], c[2] + d[2]
+      local k = key(x, z)
+      local t = not cells[k] and D.topAt(x, z)
+      if t and open(x, z) then
+        if abs(t - h) <= D.EDGE then
+          cells[k] = true
+          queue[#queue + 1] = { x, z }
+        elseif t < h and across(c[1], c[2], d[3]) then low = low + 1 end
+      end
+    end
+  end
+  local top = low <= #queue * D.SHORE
+  p.alone = p.alone or {}
+  for k in pairs(cells) do p.isles[k], p.alone[k] = top, top and low == 0 end
+  p.isleInfo = { n = #queue, low = low }
+  return top
+end
+D.SHORE = 0.5             -- open cells right below it, to each of its own, for it still to be a top
+
+-- is the ground at (cx, cz) a top people sink into? (Asked only of cells the
+-- game lets you stand on, or any with WALL WALK.)
+function D.raised(cx, cz)
+  if not D.on() then return false end
+  local h = D.topAt(cx, cz)
+  if not h then
+    -- (not measured yet: where you already stand on one still holds you)
+    local P = flight().state.perch
+    return P ~= nil and P.raised == true and P.kind == "top"
+      and floor(Player.px / 16 + 0.5) == cx and floor(Player.py / 16 + 0.5) == cz
+  end
+  return h - D.base(cx, cz) >= D.HIGH and island(cx, cz)
+end
+
+-- The lane behind a house can lie under the back of its roof: seen from the air
+-- it is roof, as high as the rest of it, and set down there you stood hidden
+-- underneath. From above such a cell is part of that roof (lib/flight asks in
+-- the air and on a roof only: whoever walks the lane goes on walking it).
+function D.eave(cx, cz)
+  if not D.on() then return false end
+  if not inProbe(cx, cz) then
+    local P = flight().state.perch
+    return P ~= nil and P.kind == "roof"
+      and floor(Player.px / 16 + 0.5) == cx and floor(Player.py / 16 + 0.5) == cz
+  end
+  local p = S.probe
+  if not p.eaves then
+    p.eaves = {}
+    local queue, head = {}, 1
+    for k, h in pairs((roofsOf(p))) do queue[#queue + 1] = { k % 4096, floor(k / 4096), h } end
+    while queue[head] do
+      local c = queue[head]
+      head = head + 1
+      for _, d in ipairs(WAYS) do
+        local x, z = c[1] + d[1], c[2] + d[2]
+        local k = key(x, z)
+        local t = not p.eaves[k] and not p.roofs[k] and D.topAt(x, z)
+        if t and abs(t - c[3]) <= D.JOIN and t - D.base(x, z) >= D.OFF_GROUND and open(x, z) and not island(x, z) then
+          p.eaves[k] = t
+          queue[#queue + 1] = { x, z, t }
+        end
+      end
+    end
+  end
+  return p.eaves[key(cx, cz)] ~= nil
+end
+
+-- from (fx, fz) to (tx, tz): the same level? nil where the field is flat, or
+-- not measured there
+function D.sameLevel(fx, fz, tx, tz)
+  local a, b = D.topAt(fx, fz), D.topAt(tx, tz)
+  if not (a and b) then return nil end
+  return abs(a - b) <= D.EDGE
+end
+
+-- Come into the 3D field on foot (a save made up there, Papermon switched on):
+-- the ground is measured a time or two, and never again while you walk.
+function D.lookAgain() S.look, S.waited = D.LOOKS, 0 end
+function D.looking() return (S.look or 0) > 0 end
+local function looked()
+  -- (its map not all there yet: a little longer)
+  if not inProbe(floor(Player.px / 16 + 0.5), floor(Player.py / 16 + 0.5)) then
+    S.waited = (S.waited or 0) + 1
+    if S.waited < 60 then return end
+  end
+  S.look = S.look - 1
+  S.looked = true
+end
+D.looked = looked
+-- (lib/flight, every frame on foot) true once, where the player stands on a top
+function D.stoodOnTop(cx, cz)
+  -- (switched off, F7: on again, it looks what you stand on)
+  if S.look < D.LOOKS and Pipelines and type(Pipelines.level) == "function" then
+    local ok, level = pcall(Pipelines.level, D.PIPELINE)
+    if ok and (tonumber(level) or 0) == 0 then S.look, S.looked = D.LOOKS, false end
+  end
+  if not S.looked then return false end
+  S.looked = false
+  -- (only where no path leads down off it at all: the lane behind a house is
+  -- under its eaves here, and whoever walked in there stays in the lane)
+  return S.probe ~= nil and D.raised(cx, cz) and S.probe.alone ~= nil and S.probe.alone[key(cx, cz)] == true
+end
+
 -- on foot up there: a step onto the next roof is a step, not a climb
 function D.stepAllowed(fx, fz, tx, tz)
   local p = S.probe
   if not (D.on() and p and p.roofs) then return true end
-  local a, b = p.roofs[key(fx, fz)], p.roofs[key(tx, tz)]
+  local a, b = p.roofs[key(fx, fz)] or p.eaves and p.eaves[key(fx, fz)], p.roofs[key(tx, tz)] or p.eaves and p.eaves[key(tx, tz)]
   return not (a and b) or abs(a - b) <= D.CLIMB
 end
 
@@ -699,6 +873,11 @@ function D.patch(m)
   local dx, dz = floor(me.x - ex + 0.5), floor(me.z - ez + 0.5)
   if abs(me.x - ex - dx) > 0.3 or abs(me.z - ez - dz) > 0.3 then return false end
   S.dx, S.dz = dx, dz
+  -- (1.6.3) the height Papermon itself stands them at here (D.base)
+  local here = mapKey()
+  if S.basesKey ~= here then S.bases, S.basesKey = {}, here end
+  S.support = me.support
+  S.bases[key(floor(Player.px / 16 + 0.5), floor(S.realPy / 16 + 0.5))] = me.support
   if S.rode then S.quadPx = (me.top - me.bottom) / D.BOX_H end
   if S.y then raise(m, me, S.y, S.ahead) elseif S.rel then raise(m, me, me.support + S.rel) end
   if S.marker and quads > 1 then
@@ -822,7 +1001,7 @@ end
 
 local function wanted()
   local F = flight()
-  return F ~= nil and (F.aloft() or F.visible() or S.view ~= 0 or S.slide ~= 0)
+  return F ~= nil and (F.aloft() or F.visible() or S.view ~= 0 or S.slide ~= 0 or D.looking())
 end
 
 local function frame(inner, id, ctx)
@@ -848,9 +1027,10 @@ local function frame(inner, id, ctx)
   if cam then cam.y = camY end
   if not ok then error(out, 0) end
   if out and S.patched then S.drawn = true elseif not out then S.drawn = false end
-  if out and F.aloft() and S.patched then
+  if out and S.patched and (F.aloft() or D.looking()) then
     local x, z = Player.px / 16 + 0.5, Player.py / 16 + 0.78
     if stale(x, z) then V.try("depth.measure", D.measure, x, z) end
+    if D.looking() and not F.aloft() then D.looked() end
   end
   -- (nothing of Papermon's is held on to between frames)
   meshes, placed = {}, {}
@@ -887,7 +1067,12 @@ function D.install(player)
   local drawWorld = Pipelines.drawWorld
   Pipelines.drawWorld = function(id, ctx, ...)
     if id ~= D.PIPELINE or type(ctx) ~= "table" or not Player.px or not wanted() then
-      if id == D.PIPELINE then S.y, S.rel, S.probe = nil, nil, nil end
+      if id == D.PIPELINE then
+        if not S.looked then S.probe = nil end
+        S.y, S.rel = nil, nil
+      else
+        D.lookAgain()
+      end
       return drawWorld(id, ctx, ...)
     end
     return frame(drawWorld, id, ctx)

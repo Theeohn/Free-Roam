@@ -26,6 +26,10 @@
 -- A new arm (another game) needs: F.ground(owner, rules) for its engine, and
 -- F.perchTick(input) called where it calls F.tick in the air -- once the game
 -- has nothing else going on. Without either, the log says so (M.frame).
+-- (1.6.3) And Arm.entrance(cx, cy), its doors and caves' mouths outdoors, with
+-- F.behindEntrance asked in its free walk and its grid step: none is walked
+-- into from behind. Clifftops need nothing of an arm (lib/depth: D.raised);
+-- one that has walls on a tile's side says so in Arm.stepOpen.
 
 local V = ...
 local C = V.require("core")

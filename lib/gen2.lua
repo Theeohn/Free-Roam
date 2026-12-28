@@ -356,6 +356,8 @@ function M.install()
 
   local function blockedCell(world, p, cx, cy)
     if cx == p.cellX and cy == p.cellY then return nil end
+    -- (1.6.3) never into a door or a cave from behind it (lib/flight)
+    if V.flight and V.flight.behindEntrance(p.cellX, p.cellY, cx, cy) then return "tile" end
     local dx, dy = cx - p.cellX, cy - p.cellY
     local dir = (dx == 1 and "right") or (dx == -1 and "left")
       or (dy == 1 and "down") or (dy == -1 and "up") or nil
@@ -1184,6 +1186,25 @@ function M.install()
     local map = w and w.map
     return map ~= nil and map:inBounds(cx, cy) and COLL_DOORS[map:cellCollision(cx, cy)] == true
   end
+  -- (1.6.3) between two cells side by side, both open: does the game let you
+  -- step across? (the walls its tiles have on one side: a cliff's rim)
+  Arm.stepOpen = function(fx, fy, dir)
+    local w = worldNow()
+    if not (w and w.map and Permissions and type(Permissions.stepPermitted) == "function") then return true end
+    lookWorld, lookMap = w, w.map
+    return Permissions.stepPermitted(lookAcross, fx, fy, dir) ~= false
+  end
+  -- (1.6.3) a way in that opens to the south, outdoors: a door or a cave's
+  -- mouth (COLL_CAVE). (Indoors a lift's door is below you; warp carpets are
+  -- walked onto along the road, from any side.)
+  Arm.entrance = function(cx, cy)
+    local w = worldNow()
+    local map = w and w.map
+    local env = map and map.def and map.def.environment
+    if not (map and map:inBounds(cx, cy)) or env ~= "TOWN" and env ~= "ROUTE" then return false end
+    local coll = map:cellCollision(cx, cy)
+    return coll == 0x7b or COLL_DOORS[coll] == true
+  end
   -- part of something that stands there: a wall, a roof, a door
   Arm.solidCell = function(cx, cy)
     local w = worldNow()
@@ -1873,9 +1894,27 @@ function M.install()
     -- collision), warp mats, ledges, the map's edge, boulders, the hill
     F.ground(World, {
       no = { "runForcedMovement", "checkCarpetWhileStanding", "tryLedgeJump", "tryConnection",
-             "tryPushBoulder", "downhill" },
-      as = { playerCollision = 0x00, useBike = "nowhere" },   -- COLL_FLOOR
+             "tryPushBoulder", "downhill",
+             -- (1.6.3) nor any warp at all: one a talk or a script up here
+             -- armed at the door below is let go of, not kept for later
+             "takeWarp", "armWarpCheck" },
+      as = { playerCollision = 0x00, useBike = "nowhere",   -- COLL_FLOOR
+             takePendingWarp = function(_, world)
+               if type(world) == "table" then world.pendingWarp = nil end
+               return false
+             end },
     })
+    -- (1.6.3) the game's own grid step: a door or a cave is no way down
+    if Player and type(Player.tryMove) == "function" then
+      local tryMove = Player.tryMove
+      Player.tryMove = function(self, dir, ...)
+        if dir == "down" and not self.moving and F.behindEntrance(self.cellX, self.cellY, self.cellX, self.cellY + 1) then
+          self.facing, self.bumpFrames = dir, 1
+          return "blocked"
+        end
+        return tryMove(self, dir, ...)
+      end
+    end
     World.freeRoamFlightHook = true
     -- (1.5.0) and stays the outermost word on the A press (lib/flight)
     F.guardTalk(World, "interact", false)

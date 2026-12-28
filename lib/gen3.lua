@@ -66,8 +66,19 @@ function M.install()
   if Player.freeRoamHook then return end
 
   local innerUpdate = Player.update
-  local innerTry = Player.tryMove
-  if type(innerUpdate) ~= "function" or type(innerTry) ~= "function" then return end
+  local gameTry = Player.tryMove
+  if type(innerUpdate) ~= "function" or type(gameTry) ~= "function" then return end
+  -- (1.6.3) the game's own step, but never into a door or a cave from behind
+  -- it (lib/flight): a door or a cave is no way down
+  local function innerTry(dir, ...)
+    local F = V.flight
+    if dir == "down" and F and not Player.moving
+       and F.behindEntrance(Player.cellX, Player.cellY, Player.cellX, Player.cellY + 1) then
+      Player.facing = dir
+      return "blocked", "tile"
+    end
+    return gameTry(dir, ...)
+  end
 
   local Collision = optional("src.core.game3.collision")
   local MapMod = optional("src.core.game3.map")
@@ -333,6 +344,7 @@ function M.install()
     if not Collision or type(Collision.canEnter) ~= "function" then return "tile" end
     local fx, fy = Player.cellX, Player.cellY
     if cx == fx and cy == fy then return nil end
+    if V.flight and V.flight.behindEntrance(fx, fy, cx, cy) then return "tile" end   -- (1.6.3)
     if cx ~= fx and cy ~= fy then
       return hop(game, fx, fy, cx, fy) or hop(game, cx, fy, cx, cy)
         or hop(game, fx, fy, fx, cy) or hop(game, fx, cy, cx, cy)
@@ -1455,6 +1467,31 @@ function M.install()
     if not okB or beh == nil then return false end
     return (type(Collision.isWarpDoor) == "function" and Collision.isWarpDoor(beh) == true)
       or (type(Collision.isNonAnimDoor) == "function" and Collision.isNonAnimDoor(beh) == true)
+  end
+  -- (1.6.3) between two cells side by side, both open: does the game let you
+  -- step across? (walls on one side of a tile, and its own levels)
+  local STEP = { up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } }
+  Arm.stepOpen = function(fx, fy, dir)
+    local d = STEP[dir]
+    if not (d and Collision) then return true end
+    local tx, ty = fx + d[1], fy + d[2]
+    if type(Collision.directionallyImpassable) == "function" and Collision.directionallyImpassable(fx, fy, tx, ty, dir) then
+      return false
+    end
+    if type(Collision.elevationMismatchOn) == "function" and type(Collision.elevationAt) == "function" then
+      if Collision.elevationMismatchOn(Collision._mapDef, Collision.elevationAt(fx, fy), tx, ty) then return false end
+    end
+    return true
+  end
+  -- (1.6.3) a way in that opens to the south, outdoors: a door or a cave's
+  -- mouth (Hoenn's DEEP_SOUTH_WARP is walked into southwards)
+  Arm.entrance = function(cx, cy)
+    if not (Arm.doorCell(cx, cy) and MapMod and type(MapMod.currentDef) == "function") then return false end
+    local def = MapMod.currentDef()
+    local kind = tonumber(def and def.mapType)
+    -- (town, city, route, the sea floor's hatch aside, ocean route)
+    if not (kind == 1 or kind == 2 or kind == 3 or kind == 6) then return false end
+    return not (type(Collision.isDeepSouthWarp) == "function" and Collision.isDeepSouthWarp(Collision.behavior(cx, cy)))
   end
   Arm.flatPerch = function(cx, cy) return flatPerch(cx, cy) end
   flatPerch = function(cx, cy)

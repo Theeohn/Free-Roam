@@ -131,6 +131,8 @@ function M.install()
 
   local function blockedCell(state, p, cx, cy)
     if cx == p.cellX and cy == p.cellY then return nil end
+    -- (1.6.3) never into a door or a cave from behind it (lib/flight)
+    if V.flight and V.flight.behindEntrance(p.cellX, p.cellY, cx, cy) then return "tile" end
     local why = cellVerdict(state, p, cx, cy)
     if why == nil or why == "shore" then
       local okF, forced = pcall(forcedCell, state, p, cx, cy)
@@ -506,6 +508,20 @@ function M.install()
     if okT and tile ~= nil and ledgeTile(ow, tile) then return false end
     if occupant(ow, ow.entities, cx, cy, p) then return false end
     return true
+  end
+  -- (1.6.3) a way in that opens to the south, outdoors: the game's own door
+  -- tiles, which are its caves' mouths too
+  Arm.entrance = function(cx, cy)
+    local ow = owNow()
+    local map = ow and ow.map
+    if not (map and map:inBounds(cx, cy) and tileSays(map, "isDoorTileCell", cx, cy)) then return false end
+    local MapMod = require("src.world.Map")
+    if type(MapMod.isOutside) ~= "function" then return false end
+    local Game = gameOf()
+    local okF, sets = pcall(function()
+      return require("src.world.FieldDefaults").field(Game and Game.data, "outsideTilesets")
+    end)
+    return MapMod.isOutside(map.def, okF and sets or nil) == true
   end
   Arm.isPlayer = function(m)
     local ow = owNow()
@@ -1169,6 +1185,21 @@ function M.install()
     -- (1.6.2) on a roof, nothing the tile under it does to a walker: spinners,
     -- currents, the bicycle's gates, badge guards, ledges, the map's edge,
     -- boulders, doors and warp mats, and the map's own step scripts
+    if F then
+      -- (1.6.3) the game's own grid step: a door or a cave is no way down
+      local okP, Player = pcall(require, "src.world.Player")
+      if okP and type(Player) == "table" and type(Player.tryMove) == "function" and not Player.freeRoamEntranceHook then
+        local tryMove = Player.tryMove
+        Player.tryMove = function(self, dir, ...)
+          if dir == "down" and not self.moving and F.behindEntrance(self.cellX, self.cellY, self.cellX, self.cellY + 1) then
+            self.facing, self.bumpFrames = dir, self.stepFrames or 16
+            return "blocked", "tile"
+          end
+          return tryMove(self, dir, ...)
+        end
+        Player.freeRoamEntranceHook = true
+      end
+    end
     if F and F.ground then
       F.ground(OverworldState, { no = { "checkForcedMovement", "checkSpinner", "checkBadgeGate",
         "checkSeafoamCurrent", "checkEdgeExit", "checkLedgeHop", "checkBoulderPush",
