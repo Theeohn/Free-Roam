@@ -71,10 +71,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.6.2.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.6.3.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.6.2.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.6.3.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -498,6 +498,12 @@ and (from its 1.13.0) Crystal in 3D. In its 3D, Original and HGSS views:
 - **What's under a roof stays under it** (1.6.2, every game). A roof can lie
   over the building's own door, a cave mouth, a warp mat or a moving tile: up
   there they do nothing to you.
+- **Clifftops hold you up** (1.6.3). Ground the game never lets you walk to is
+  raised in 3D, and people on it were drawn down at the level of the paths,
+  sunk to their caps. You and your follower stand on top now, and stay up: the
+  edge is an edge, and so is the edge of the map. Take off to leave.
+- **Doors and caves are entered from the front** (1.6.3, every game, with or
+  without Papermon). From the roof or the clifftop over one there is no way in.
 
 Nothing needs setting up. The heights are measured from Papermon's own 3D
 field as it's drawn, so they follow whatever version of Papermon you have.

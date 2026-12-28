@@ -19,6 +19,7 @@ return {
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
+      "1.6.3: doors and caves can't be entered from above, and Papermon's raised clifftops hold you up instead of letting you sink (Crystal, FireRed, LeafGreen)",
       "1.6.2: no tile under a roof can hold or move you up there (doors, cave mouths, warp mats, ice, currents, spinners, ledges), in every game",
       "1.6.1: Papermon's 3D Crystal: every rooftop can be landed on and walked where you see it, you and your follower stand at its real height, flights climb over buildings, trees and cliffs, and there is one shadow under a flight instead of two; F7 on a roof keeps you on that building",
       "1.6.0: Papermon (FireRed / LeafGreen in 3D): roofs, sloped roofs, clifftops and rocks hold you and your follower at their real height, flights climb over tall buildings and come down onto them, and the Pokemon you fly, surf and ride on is drawn; Kanto Gear: a Flight app (a feather) takes off with one touch, and lands you in the air, in every language it has; exports.flight.quick; every connection between maps flown without a jump, Saffron's gates included; the GBA games' bicycles ride free; Cycling Road works as surfing does",

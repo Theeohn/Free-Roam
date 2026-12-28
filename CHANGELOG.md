@@ -3,6 +3,35 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.6.3] - 2026-12-27
+
+### Fixed
+- **Doors and caves can't be entered from above**, in any game, with Free
+  Roam's walk on or off, in the flat view or in 3D. Landing on the rock over a
+  cave's mouth (the Ruins of Alph's one-tile huts, Route 31, Mt. Silver and
+  every other cave of Johto and Kanto) counted as ordinary ground, so a step
+  south walked you in from the roof. Outdoors, a door or a cave's mouth is now
+  entered from its front only (on Gen 1 and 2 with WALL WALK on too). A talk or a script up on a
+  roof can't set off the door under it either (Gold / Silver / Crystal).
+- **Papermon's 3D: clifftops hold you up.** Its cliffs are raised, but anybody
+  on top was drawn at the height of the paths below, sunk to the cap. Crystal
+  had it on over 8,000 tiles of 40-odd maps, FireRed and LeafGreen on a few (a
+  mesa on Route 11, Route 22's edge). You and your follower now stand on top,
+  walk about up there and stop at the edge.
+  - Also where you didn't land there: a save made up there, Papermon switched
+    on (F7) underfoot, or a flight cut short.
+  - A save made up there is recorded on real ground, as one on a roof is.
+- **FireRed / LeafGreen in 3D: the back edge of a roof is roof.** Where it
+  hangs over the lane behind a shop or a gatehouse, landing on it set you down
+  hidden underneath. (Walking the lane is as it was.)
+
+### Internal
+- `lib/depth.lua` `D.raised`: a clifftop is wherever the surface drawn is higher
+  than the field stands a person, measured, with no list of places, tiles or
+  games: another game Papermon draws gets it as it is.
+- `F.behindEntrance` (`lib/flight.lua`): one rule for every game's doors. A new
+  game's arm names them in `Arm.entrance`; one that doesn't says so in the log.
+
 ## [1.6.2] - 2026-12-27
 
 ### Fixed
