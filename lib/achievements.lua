@@ -140,7 +140,7 @@ function M.isSafari(key)
 end
 
 M.PROVIDER = "free-roam"             -- our id with Recomp Achievements (never change it)
-M.VERSION = "1.3.0"
+M.VERSION = "1.4.0"
 M.NICE_VIEW_FRAMES = 5 * 60 * 60     -- five minutes of flight
 M.SAFARI_CELLS = 60                   -- cells flown over the Safari Zone, one flight
 M.AROUND_FRAMES = 5 * 60              -- "around": five seconds aloft / afloat
@@ -172,7 +172,7 @@ function M.definitions(fam)
     { id = "masked_menace", title = "Masked Menace", points = 25, goal = 50, unit = "ROOFS",
       description = "Land on 50 different roofs in one game." },
     { id = "stay_up_there", title = "Fine, Stay Up There", points = 5,
-      description = "Save on a roof or rock." },
+      description = "Save on a roof, rock or other overworld geometry." },
     { id = "splashdown", title = "Splashdown", points = 10,
       description = "Land on open water from a flight and surf on your Pokémon's back." },
     { id = "nice_view", title = "Nice View Up Here", points = 15,
@@ -195,6 +195,10 @@ function M.definitions(fam)
       description = "Land on top of a single rock out at sea." },
     { id = "forbidden_zone", title = "The Forbidden Zone", points = 15,
       description = "Fly and surf within a typically out-of-bounds area." },
+    { id = "time_traveler", title = "Time Traveler?", points = 10, games = GSC,
+      description = "Land on the shrine in Ilex Forest." },
+    { id = "a_whole_new_world", title = "A Whole New World", points = 10, games = GSC,
+      description = "Fly between Johto and Kanto over the mountains that part them." },
   }
   -- (1.3.0) the riding achievements (lib/ach_ride)
   local RA = M.ride()
@@ -337,6 +341,7 @@ function M.sync()
   if got >= nAll then unlock("town_map_tourist") end
   M.checkSightseer(t)
   if t.oobFly and t.oobSurf then unlock("forbidden_zone") end
+  if t.border then unlock("a_whole_new_world") end
   local RA = M.ride()
   if RA then RA.sync(t) end
 end
@@ -408,6 +413,8 @@ end
 
 local function roofLanded(cx, cy)
   local A = arm()
+  -- (Ilex Forest's shrine: no building)
+  if M.norm(A and A.mapKey and A.mapKey()) == "ILEXFOREST" then return unlock("time_traveler") end
   -- (a palm tree's crown is a perch, not a building)
   if A and A.treeTop then
     local okT, tree = pcall(A.treeTop, cx, cy)
@@ -521,87 +528,55 @@ M._flownTo = flownTo
 
 -- ------- out of bounds ---------------------------------------------------------
 --
--- A map's out-of-bounds: ground or water that play can't reach -- walked,
--- surfed, cut through or jumped down a ledge to -- from where play enters
--- the map (each warp, each edge with a connection). Worked out once per map
--- from the arm's own tile data (Arm.reach); a map whose entrances can't be
--- read has no out-of-bounds at all.
-local reachMap = { key = nil }
--- one pair of buffers for every map's walk (a map's answer is only ever
--- read for the map it was worked out for): grown, never made anew
-local reachBuf, queueBuf, bufCells = {}, {}, 0
-function M.reachOf(key)
-  if reachMap.key == key and reachMap.done then return reachMap end
-  local A = arm()
-  reachMap = { key = key, done = true }
-  if not (A and A.reach) then return reachMap end
-  local ok, R = pcall(A.reach)
-  if not (ok and type(R) == "table" and R.W and R.H and #R.seeds > 0) then return reachMap end
-  if R.W * R.H > 160000 then return reachMap end
-  local W, Hh, cls = R.W, R.H, R.cls
-  -- reached[k + 1] for cell k = y * W + x: an array, filled with false first
-  -- so the walk writes into it, never grows a hash
-  local n = W * Hh
-  local reached = reachBuf
-  for i = 1, n do reached[i] = false end
-  if n > bufCells then bufCells = n end
-  local queue, head, tail = queueBuf, 1, 0
-  local seeds = R.seeds
-  for si = 1, #seeds do
-    local s = seeds[si]
-    if s.edge then
-      local horizontal = s.edge == "north" or s.edge == "south"
-      local fixed = (s.edge == "north" or s.edge == "west") and 0 or (horizontal and Hh - 1 or W - 1)
-      for i = 0, (horizontal and W or Hh) - 1 do
-        local x, y = horizontal and i or fixed, horizontal and fixed or i
-        local k = y * W + x
-        if not reached[k + 1] and cls(x, y) then
-          reached[k + 1] = true
-          tail = tail + 1
-          queue[tail] = k
-        end
-      end
-    else
-      local x, y = tonumber(s[1]), tonumber(s[2])
-      if x and y and x >= 0 and y >= 0 and x < W and y < Hh and not reached[y * W + x + 1] then
-        reached[y * W + x + 1] = true
-        tail = tail + 1
-        queue[tail] = y * W + x
-      end
-    end
+-- Out of bounds is inside the map, but outside the play area: ground nobody can
+-- ever walk to and water nobody can ever swim to, a plateau or the sea behind a
+-- line of rocks. Not what is only closed for now, and never what is past the
+-- edge of a map.
+--
+-- (1.9.9) It goes by the whole world and no longer by one map: from every town,
+-- over every edge and through every door, past everybody and with every field
+-- move (lib/story). What that never comes to is out of bounds. Up to 1.6.3 a
+-- map's whole edge counted as a way in, and with it whatever was cut off there.
+-- It is worked out once a session, a millisecond a frame.
+M.OOB_BUDGET = 0.001
+local bounds = nil       -- { look = , wait = }
+function M.boundsTick()
+  if bounds == nil then
+    bounds = {}
+    local A = arm()
+    local world = A and A.story and V.try("ach.bounds", A.story)
+    if world and world.towns then
+      bounds.look = V.require("story").new(setmetatable({ start = world.towns }, { __index = world }), {})
+    elseif not world then bounds = nil end
   end
-  while head <= tail do
-    local k = queue[head]
-    head = head + 1
-    local x, y = k % W, floor(k / W)
-    for i = 1, 4 do
-      local nx, ny = x + DX[i], y + DY[i]
-      if nx >= 0 and ny >= 0 and nx < W and ny < Hh then
-        local nk = ny * W + nx
-        if not reached[nk + 1] and cls(nx, ny) then
-          reached[nk + 1] = true
-          tail = tail + 1
-          queue[tail] = nk
-        end
-      end
-    end
+  local look = bounds and bounds.look
+  if look and look.phase < 3 then
+    local ok, err = pcall(look.update, look, M.OOB_BUDGET)
+    if not ok then V.warnOnce("ach.bounds_look", err) bounds.look = nil end
   end
-  reachMap.R, reachMap.reached = R, reached
-  return reachMap
 end
+function M._bounds() return bounds end
 
 -- the class ("land" / "water") of an out-of-bounds cell, else nil
+local classes = { key = nil }
 function M.outOfBounds(cx, cy)
   local A = arm()
-  if not (A and A.mapKey) then return nil end
+  local look = bounds and bounds.look
+  if not (look and look.phase >= 3 and A and A.mapKey and A.reach) then return nil end
   local okK, key = pcall(A.mapKey)
-  if not (okK and key ~= nil) then return nil end
-  local rm = M.reachOf(key)
-  local R = rm.R
-  if not R or cx < 0 or cy < 0 or cx >= R.W or cy >= R.H then return nil end
-  if rm.reached[cy * R.W + cx + 1] then return nil end
-  local ok, c = pcall(R.cls, cx, cy)
-  if ok then return c end
+  local cells = okK and key ~= nil and look.seen[key]
+  -- (a map nobody comes to that way says nothing about its ground)
+  if not cells or cells[cy * V.require("story").WIDE + cx] then return nil end
+  if classes.key ~= key then
+    local okR, R = pcall(A.reach)
+    classes = { key = key, cls = okR and type(R) == "table" and R.cls or nil }
+  end
+  if not classes.cls then return nil end
+  local ok, c = pcall(classes.cls, cx, cy)
+  if ok and c then return c end
+  -- a flat clifftop the game walls off: up there is out of bounds as well
+  local Fl = F()
+  if Fl and Fl.perchKind and Fl.perchKind(cx, cy) == "top" then return "land" end
   return nil
 end
 
@@ -647,6 +622,25 @@ function M.on(name, payload)
 end
 
 -- one airborne frame, the world idle
+-- A Whole New World: onto the clifftop between Johto and Kanto (lib/clifftop_gsc)
+-- from one side and off it on the other, in one flight. (HeartGold and SoulSilver
+-- note it in the save as well, lib/gen4: Recomp Achievements isn't there yet)
+M.CLIFFTOP = "FREEROAMCLIFFTOP"
+M.SIDE = { ROUTE26 = "johto", ROUTE28 = "johto", ROUTE22 = "kanto" }
+local function border(key)
+  local was, now = M.norm(flight.key), M.norm(key)
+  if now == M.CLIFFTOP and was ~= now then flight.from = M.SIDE[was]
+  elseif was == M.CLIFFTOP and now ~= was then
+    local to = M.SIDE[now]
+    if to and flight.from and to ~= flight.from then
+      local t = M.store()
+      if not t.border then t.border = true; keep(t) end
+      unlock("a_whole_new_world")
+    end
+    flight.from = nil
+  end
+end
+
 function M.airTick()
   local Fl, A = F(), arm()
   if not (Fl and A and Fl.airborne()) then return end
@@ -657,6 +651,7 @@ function M.airTick()
   local S = Fl.state
   local okK, key = pcall(A.mapKey)
   if not okK then return end
+  if key ~= flight.key then border(key) end
   -- the Safari Zone, flown over
   if S.x and S.z then
     if flight.key == key and flight.lx then
@@ -710,6 +705,8 @@ function M.frame(input)
   local d = M.frameDt or dt()
   local Fl, A = F(), arm()
   if not (Fl and A) then return end
+
+  if H then M.boundsTick() end
 
   -- Slow and Steady: the player moves by their own hand (a direction held,
   -- and the player moved) -- never a warp, a script or a map's setup
@@ -810,11 +807,14 @@ function M.steering(input)
   return false
 end
 
--- save.writing: a save made on a roof or a rock
+-- save.writing: a save made up on something: a roof, a rock, a clifftop, a tree
+-- (Gold, Silver and Crystal let one walk on their clifftops: there it goes by
+-- where nobody else gets to)
 function M.saveWriting()
-  local Fl = F()
-  local P = Fl and Fl.state and Fl.state.perch
-  if P and (P.kind == "roof" or P.kind == "rock") then unlock("stay_up_there") end
+  local Fl, A = F(), arm()
+  if Fl and Fl.state and Fl.state.perch then return unlock("stay_up_there") end
+  local okC, cx, cy = pcall(function() return A.cell() end)
+  if okC and cx and M.outOfBounds(cx, cy) == "land" then unlock("stay_up_there") end
 end
 
 function M.install()
@@ -838,7 +838,7 @@ function M._state() return { flight = flight, fly = fly, steady = steady, surf =
 function M._reset()
   flight, fly, surf, balance, clock = nil, nil, nil, nil, nil
   steady.armed, steady.x, steady.z = false, nil, nil
-  reachMap = { key = nil }
+  bounds, classes = nil, { key = nil }
   M._mem = nil
   familyCache = nil
   if rideMod then rideMod.reset() end

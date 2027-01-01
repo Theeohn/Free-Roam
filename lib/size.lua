@@ -55,6 +55,7 @@ function Z.heightIn(mon)
   -- (1.5.0) a form with a height of its own (Alolan Raichu, Wishiwashi's
   -- School Form, Hisuian Growlithe ...), by sprite id or engine slot
   local sp = mon.species
+  if A and A.speciesId then sp = A.speciesId(mon) or sp end    -- (HeartGold and SoulSilver: a dex mod's own name)
   local fdm = nil
   if type(sp) == "string" then
     local row = Data.FORM_DM and Data.FORM_DM[sp:upper()]

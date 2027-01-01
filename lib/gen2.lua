@@ -542,8 +542,9 @@ function M.install()
     local frames = framesPerCell(world)
     local foot = C.footFactor(V.option("truePace", false) == true,
       not biking and not surfing(world), frames)
-    -- RIDE (1.2.1): on the follower's back, 1.2x the walk, whatever the run
+    -- RIDE (1.2.1): on the follower's back, 5.3 tiles a second, whatever the run
     if V.ridePace then foot = V.ridePace(frames, foot) end
+    if surfing(world) then foot = C.surfPace(V.option("truePace", false) == true) / C.pace(frames) end
     local pace = C.pace(frames) * foot
     V.followPace, V.followNative = pace, C.pace(frames)
     local dx, dz = hx * pace, hy * pace
@@ -1236,6 +1237,8 @@ function M.install()
     if coll == COLL_BUOY then return "rock" end
     if map:isWalkable(cx, cy) then return nil end
     if boulderAt(map, cx, cy) then return "rock" end
+    -- (1.9.9) the shrine in Ilex Forest: one cell, in every version the same
+    if map.id == "ILEX_FOREST" and cx == 8 and cy == 22 then return "roof" end
     if Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(coll) then return nil end
     if towerTop(map, cx, cy) then return "roof" end
     local roofs = roofsOf(w, map)
@@ -1251,6 +1254,36 @@ function M.install()
     return w ~= nil and w.flyAnim ~= nil
   end
 
+  -- (1.9.9) the map over that edge, and the world as the story's look at it
+  -- needs it (lib/story)
+  Arm.ahead = function(dir)
+    local w = worldNow()
+    local conn = w and w.map and w.map:connection(DIR_CONN[dir])
+    if not (conn and conn.mapId) then return nil end
+    -- ...and the cell come to there
+    local dest, p = w.maps and w.maps[conn.mapId], w.player
+    if not (dest and p and MapG) then return conn.mapId end
+    return conn.mapId, MapG.connectionLanding(dest, conn, dir, p.cellX, p.cellY)
+  end
+  -- aside: the player is up where nobody walks (a range that runs on into maps
+  -- that aren't open), so that is no place to look from
+  Arm.story = function(aside)
+    local w = worldNow()
+    local save = w and w.game and w.game.save
+    if not (w and w.map and w.events and save and MapG and Permissions and FieldMoves) then return nil end
+    local Clifftop = V.require("clifftop_gsc")
+    return V.require("story").gen2({ like = { [Clifftop.ID] = Clifftop.LIKE }, w = w, Map = MapG, Permissions = Permissions, FieldMoves = FieldMoves, save = save,
+      can = function(move)
+        return V.require("hm").badge(move, FieldMoves.hasBadge(save, FieldMoves.BADGE[move]))
+          and FieldMoves.partyMoveUser(save.party or {}, move, { save = save, data = w.game.data }) ~= nil
+      end,
+      bicycle = (save.inventory and tonumber(save.inventory.BICYCLE) or 0) > 0, here = function()
+        local p = w.player
+        if w.map.id == Clifftop.ID then return Clifftop.GROUND.map, Clifftop.GROUND.x, Clifftop.GROUND.y, false end
+        if aside then return nil end
+        return w.map.id, p.cellX, p.cellY, FieldMoves.isSurfing(w.playerState) == true
+      end })
+  end
   Arm.cross = function(dir)
     local w = worldNow()
     local p = w and w.player
@@ -1360,6 +1393,28 @@ function M.install()
       p.cellX, p.cellY, p.px, p.py, p.facing = kx, ky, kpx, kpy, kf
     end
   end
+  -- up on the clifftop between Johto and Kanto a save is made outside the gate at
+  -- the foot of it (lib/clifftop_gsc)
+  Arm.stray = function()
+    local w = worldNow()
+    return w ~= nil and w.map ~= nil and w.map.id == V.require("clifftop_gsc").ID
+  end
+  -- ...and a game saved there goes on there, as long as the mod is still here
+  Arm.goStray = function(cx, cy, facing)
+    local w = worldNow()
+    local id = V.require("clifftop_gsc").ID
+    if not (w and w.maps and w.maps[id] and type(w.setMap) == "function") then return false end
+    return w:setMap(id, cx, cy, facing or "down", { seamless = true }) ~= false and w.map.id == id
+  end
+  Arm.saveStray = function()
+    local at = V.require("clifftop_gsc").GROUND
+    local w = worldNow()
+    local def = w and w.maps and w.maps[at.map]
+    if not (def and MapG and w.player) then return nil end
+    local back, map = Arm.saveAt(at.x, at.y, at.facing), w.map
+    w.map = MapG.new(def, w.tilesets[def.tileset])
+    return function() w.map = map back() end
+  end
   -- Cycling Road (lib/road): Route 17's hill, and the part of Route 16 that
   -- leads down to it (the one other map whose own script asks for the bicycle)
   Arm.onRoad = function(cx, cy)
@@ -1434,7 +1489,7 @@ function M.install()
     if type(FieldMoves.hasBadge) == "function" and FieldMoves.BADGE then
       local save = (ctx and ctx.save) or (w.game and w.game.save)
       local okH, has = pcall(FieldMoves.hasBadge, save, FieldMoves.BADGE.SURF)
-      if not (okH and has) then return nil end
+      if not V.require("hm").badge("SURF", okH and has) then return nil end
     end
     local ok, mon = pcall(FieldMoves.partyMoveUser, party, "SURF", ctx)
     if ok and type(mon) == "table" then return mon end
@@ -1552,12 +1607,23 @@ function M.install()
   Arm.flyRow = function(row, onSelect)
     return { id = "FREE_ROAM_FLIGHT", label = row.label or "FLY", onSelect = onSelect }
   end
+  -- (1.9.9) a forest is open to the sky, whatever the game files it under:
+  -- free FLIGHT inside Ilex Forest, a CAVE to the game. (Not the town map: that
+  -- is no way out. National Park is a ROUTE: FLY works there as it is.)
+  Arm.forest = function()
+    local w = worldNow()
+    return w ~= nil and w.map ~= nil and w.map.id == "ILEX_FOREST"
+  end
   -- FlyFunction.TryFly: STORMBADGE, then a ROUTE or TOWN map
   Arm.gate = function(game, mon)
     local w = (game and game.world) or worldNow()
     if not (w and w.map and w.player and FieldMoves) then return false, nil end
     local ctx = w:fieldContext(mon)
+    if Arm.forest() then ctx.environment = "ROUTE" end
     local res = FieldMoves.flyFromMenu(ctx)
+    if res and res.badge and V.require("hm").free("FLY") and (ctx.environment == "ROUTE" or ctx.environment == "TOWN") then
+      return true
+    end
     if not (res and res.ok) then return false, res and res.text end
     return true
   end
@@ -2315,12 +2381,50 @@ function M.install()
 
   World.freeRoamHook = true
 
+  -- the clifftop between Johto and Kanto, as soon as the maps are there
+  local function clifftop(w)
+    local data = w and w.game and w.game.data
+    if w and w.maps then
+      V.try("gen2.clifftop", V.require("clifftop_gsc").add, w.maps, data and data.audio and data.audio.mapSongs)
+    end
+  end
+  if type(World.load) == "function" and not World.freeRoamClifftopHook then
+    local innerLoad = World.load
+    World.load = function(self, ...)
+      local a, b, c = innerLoad(self, ...)
+      clifftop(self)
+      return a, b, c
+    end
+    World.freeRoamClifftopHook = true
+  end
+  clifftop(worldNow())
+
+  -- (up on a range nobody walks to: no ledge down into what the story hasn't opened)
+  if type(World.ledgeLanding) == "function" and not World.freeRoamLedgeHook then
+    local innerLedge = World.ledgeLanding
+    function World:ledgeLanding(x, y, dir, ...)
+      local tx, ty, more = innerLedge(self, x, y, dir, ...)
+      if tx and F and F.state.high and self == worldNow() and self.player and x == self.player.cellX and y == self.player.cellY
+        and not F.footStep(tx, ty) then return nil end
+      return tx, ty, more
+    end
+    World.freeRoamLedgeHook = true
+  end
   -- A map connection crossed: the free follower carries its trail into the
   -- new map's coordinates (lib/follow).
   if type(World.tryConnection) == "function" and not World.freeRoamSeamHook then
     local innerConn = World.tryConnection
-    function World:tryConnection(...)
-      local a, b, c = innerConn(self, ...)
+    function World:tryConnection(dir, ...)
+      -- (up on a range, the edge to a map that the story hasn't opened)
+      local conn = F and F.footGo and self.map and self.map:connection(DIR_CONN[dir])
+      local up = nil
+      if conn and conn.mapId and self.player and self == worldNow() then
+        local go, high = V.try("flight.foot_go", F.footGo, dir, conn.mapId)
+        if go == false then return false end
+        up = high and conn.mapId or nil
+      end
+      local a, b, c = innerConn(self, dir, ...)
+      if a and up then F.footWent(up) end
       if a then V.seamSerial = (V.seamSerial or 0) + 1 end
       return a, b, c
     end
@@ -2328,8 +2432,8 @@ function M.install()
   end
 
   -- The party follower (Vivid Worlds OG's companion, or Untamed Tohjo's own
-  -- follower NPC). FOLLOWER = FREE (lib/follow): it walks the player's real
-  -- path, off the grid. FOLLOWER = GRID: 0.5.24's governor (lib/core's
+  -- follower NPC). With FREE ROAM on (lib/follow) it walks the player's
+  -- real path, off the grid. Where it doesn't: 0.5.24's governor (lib/core's
   -- C.followerGovernor) -- each grid step timed to land as the player moves
   -- on, a step back through the player held while they cross over it, and
   -- a steady facing. World:step runs it right after stepBody, so the player

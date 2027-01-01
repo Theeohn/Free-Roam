@@ -12,8 +12,8 @@
 --   Untamed Tohjo, and any other follower: after its own text, the same.
 --
 -- Ride: the player climbs onto its back and walks on it -- the walk itself,
--- every rule the grid has (walls, grass, ledges, trainers), at 1.2x the
--- walk's pace whatever the running shoes say. Drawn as the surf ride is
+-- every rule the grid has (walls, grass, ledges, trainers), at 5.3 tiles a second,
+-- whatever the running shoes say. Drawn as the surf ride is
 -- (lib/flight F.drawGroundRide): the Pokemon under the player, walking its
 -- own walk, the player seated on its back as drawn by whatever draws the
 -- player (Emerald Lens and other player-sprite mods ride along). The
@@ -35,8 +35,7 @@ local V = ...
 
 local R = {}
 
-R.PACE = 1.2              -- of the walk's pace
-R.STEP_FRAMES = 13        -- the grid's step while riding: 16 / 1.2, whole (FREE ROAM off)
+R.STEP_FRAMES = 11        -- the grid's step while riding: 60 / 5.3, whole (FREE ROAM off)
 R.ASK_WAIT = 40           -- frames after a follower's talk before asking, when no text came
 R.ASK_EXPIRE = 900        -- a talk's question waits at most this long (frames)
 R.LOOK_EVERY = 120        -- frames between looks for the follower mods' menus
@@ -173,12 +172,13 @@ function R.stop(reason)
   end
 end
 
--- the free walk's pace on its back: 1.2x the walk's, whatever the run or a
--- speed mod says; `frames` is the step the engine gave (13 while riding)
+-- the free walk's pace on its back: 5.3 tiles a second, whatever the run or a
+-- speed mod says; `frames` is the step the engine gave (11 while riding)
 function R.pace(frames, foot)
   if not R.riding() then return foot end
   local f = tonumber(frames) or 16
-  return R.PACE * f / 16
+  local C = V.require("core")
+  return C.RIDE_TILES * f / 60 * C.mountFactor(V.option("truePace", false) == true)
 end
 
 -- ------- asking -----------------------------------------------------------------
@@ -442,7 +442,7 @@ function R.install()
   V.ridePace = R.pace
   V.riding = R.riding
   -- the grid's own step, while riding (FREE ROAM off, or a step the engine
-  -- takes itself): 13 frames, the bicycle and the water excepted
+  -- takes itself): 11 frames, the bicycle and the water excepted
   if mod and mod.hooks and type(mod.hooks.wrap) == "function" then
     pcall(mod.hooks.wrap, mod.hooks, "movement.speed", function(nxt, frames, ctx, ...)
       local f = nxt(frames, ctx, ...)

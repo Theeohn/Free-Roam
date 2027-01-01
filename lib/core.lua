@@ -199,6 +199,13 @@ function C.footFactor(on, onFoot, frames)
   return C.TRUE_PACE_WALK
 end
 
+-- On a Pokemon, off the grid, tiles a second (a frame is a 60th): the same in every game.
+C.FLY_TILES, C.SURF_TILES, C.RIDE_TILES = 7, 6.3, 5.3
+-- TRUE PACE on a Pokemon: the run's factor, like every step shorter than a walk's
+function C.mountFactor(on) return on and C.TRUE_PACE_RUN or 1 end
+-- px a frame on the water
+function C.surfPace(on) return C.SURF_TILES * 16 / 60 * C.mountFactor(on) end
+
 local unpackList = table.unpack or unpack
 
 -- fill `t` with the call's results (t.n = how many) and return it; a table

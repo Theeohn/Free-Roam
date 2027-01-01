@@ -620,8 +620,11 @@ function M.install()
     -- slows with the body by itself.
     local foot = C.footFactor(V.option("truePace", false) == true,
       not (Player.surfing or Player.underwater or biking), frames)
-    -- RIDE (1.2.1): on the follower's back, 1.2x the walk, whatever the run
+    -- RIDE (1.2.1): on the follower's back, 5.3 tiles a second, whatever the run
     if V.ridePace and not biking then foot = V.ridePace(frames, foot) end
+    if Player.surfing and not Player.underwater then
+      foot = C.surfPace(V.option("truePace", false) == true) / C.pace(frames)
+    end
     local pace = C.pace(frames) * foot
     V.followPace, V.followNative = pace, C.pace(frames)
     b.moving = false
@@ -1547,7 +1550,11 @@ function M.install()
           return false, "perch"
         end
       end
-      return innerEnter(game, tx, ty, opts)
+      local ok, why, x = innerEnter(game, tx, ty, opts)
+      -- (up on a range nobody walks to)
+      if ok and F.state.high and type(opts) == "table" and tonumber(opts.fromX) == Player.cellX
+        and tonumber(opts.fromY) == Player.cellY and not F.footStep(tx, ty) then return false, "story" end
+      return ok, why, x
     end
     Collision.freeRoamPerchHook = true
   end
@@ -1627,7 +1634,7 @@ function M.install()
     end
   end
   -- from the city out over the copy's edge: onto the route that joins it there
-  Arm.innerEdge = function(fx, fy, tx, ty)
+  Arm.innerEdge = function(fx, fy, tx, ty, may)
     local here = currentMap()
     if type(here) ~= "string" or not here:find("_SAFFRON_CITY$") then return false end
     local maps, game = gameMaps()
@@ -1650,6 +1657,7 @@ function M.install()
         local lx = (dir == "north" or dir == "south") and x - off or (dir == "west" and dw + x or x - w)
         local ly = (dir == "west" or dir == "east") and y - off or (dir == "north" and dh + y or y - h)
         if lx >= 0 and ly >= 0 and lx < dw and ly < dh then
+          if may and not may(c.map, lx, ly) then return "held" end   -- (1.9.9: lib/story)
           -- (set down one short of it: the step that brought us here takes us in)
           return loadAt(c.map, lx - (tx - fx), ly - (ty - fy))
         end
@@ -1720,9 +1728,63 @@ function M.install()
       return hill(x, y) or (y == 0 and joins("north", x)) or (y == h - 1 and joins("south", x)) or false
     end)
   end
+  -- (1.9.9) the map over that edge, and the world as the story's look at it
+  -- needs it (lib/story)
+  Arm.ahead = function(dir)
+    local Conn = optional("src.core.game3.connections")
+    local compass = ({ up = "north", down = "south", left = "west", right = "east" })[dir]
+    local def = MapMod and type(MapMod.currentDef) == "function" and MapMod.currentDef() or nil
+    for _, c in ipairs(Conn and def and Conn.each(def) or {}) do
+      if c.dir == compass then
+        local at = (dir == "up" or dir == "down") and Player.cellX or Player.cellY
+        local maps, game = gameMaps()
+        local dest = maps and maps[c.map]
+        if dest then
+          if type(MapMod.ensureMidLayout) == "function" then MapMod.ensureMidLayout(game, c.map, dest) end
+          local w, h = Conn.sizeOf(dest)
+          local from = tonumber(c.offset) or 0
+          local span = (dir == "up" or dir == "down") and w or h
+          if at >= from and at < from + span then
+            -- ...and the cell come to there
+            local x, y
+            if Collision and Collision.connectionLanding then x, y = Collision.connectionLanding(dest, c, dir, Player.cellX, Player.cellY) end
+            local name = c.map:gsub(COPY .. "$", "_SAFFRON_CITY")
+            if name ~= c.map then return name end
+            return name, x, y
+          end
+        end
+      end
+    end
+    return nil
+  end
+  local hasBike
+  Arm.story = function(aside)
+    local maps, game, RT = gameMaps()
+    local Conn, Flags = optional("src.core.game3.connections"), optional("src.core.game3.scripting.flags")
+    local Space = optional("src.core.game3.scripting.space")
+    local session = RT and type(RT.getSession) == "function" and RT.getSession() or nil
+    if not (maps and Conn and Flags and Space and Collision and MapMod and currentMap()) then return nil end
+    local Bag = optional("src.core.game3.bag")
+    local okG, goggles = pcall(function() return rseBike() and Bag.has(session.bag, 279) == true end)
+    local FM = optional("src.core.game3.field_moves")
+    local store = Space.store or session and (session.store or session)
+    local party = session and session.party or {}
+    local function can(move)
+      if not FM then return false end
+      local ctx = { game = game, session = session, store = store, party = party }
+      return V.require("hm").badge(move, FM.hasBadge(ctx, move)) and FM.partyMoveUser(party, move, ctx) ~= nil
+    end
+    return V.require("story").gen3({ can = can, ball = rseBike() and 59 or 92, game = game, maps = maps, Map = MapMod, Collision = Collision, Connections = Conn,
+      Flags = Flags, Space = Space, vars = (Flags.active and Flags.active(nil) or {}).VAR_IDS,
+      store = store, ctx = Space.vm and Space.vm.ctx or nil,
+      FieldMoves = FM, bicycle = hasBike(session) ~= nil, goggles = okG and goggles or false, here = function()
+        return currentMap(), Player.cellX, Player.cellY, Player.surfing == true or Player.underwater == true,
+          tonumber(Player.currentElevation) or 0, aside
+      end })
+  end
   local ridden = nil   -- (Hoenn: which bicycle was left behind at takeoff)
-  local function hasBike(session)
-    local Bag, Items = optional("src.core.game3.bag"), optional("src.core.game3.items_data")
+  function hasBike(session)
+    local Bag = optional("src.core.game3.bag")
     local function has(id)
       if not (Bag and type(Bag.has) == "function" and session and session.bag and id) then return false end
       local ok, yes = pcall(Bag.has, session.bag, id)
@@ -1897,7 +1959,7 @@ function M.install()
     -- the badge first, as trySurfOW asks it
     if type(FM.hasBadge) == "function" then
       local okH, has = pcall(FM.hasBadge, ctx, "SURF")
-      if not (okH and has) then return nil end
+      if not V.require("hm").badge("SURF", okH and has) then return nil end
     end
     local ok, mon = pcall(FM.partyMoveUser, party, "SURF", ctx)
     if ok and type(mon) == "table" then return mon end
@@ -2057,6 +2119,9 @@ function M.install()
       canEscapeRope = mapFlag(mapDef, "allowEscaping"),
     }
     local res = FM.flyFromMenu(ctx)
+    if res and res.badge and V.require("hm").free("FLY") and FM.isOutdoors(ctx.mapType) then
+      res = { ok = true, action = "fly", mon = mon }
+    end
     lastFly = res
     if not (res and res.ok) then
       return false, { text = res and res.text, badge = res and res.badge }
@@ -2446,6 +2511,32 @@ function M.install()
       no = { "tryWarpAt", "tryConnection" },
     })
     F.ground(Player, { no = { "cyclingRoadPull" } })
+    -- (up on a range: no ledge down into what the story hasn't opened)
+    if type(Collision.ledgeLanding) == "function" and not Collision.freeRoamLedgeHook then
+      local innerLedge = Collision.ledgeLanding
+      Collision.ledgeLanding = function(game, x, y, dir, ...)
+        local tx, ty, more = innerLedge(game, x, y, dir, ...)
+        if tx and F.state.high and x == Player.cellX and y == Player.cellY and not F.footStep(tx, ty) then return nil end
+        return tx, ty, more
+      end
+      Collision.freeRoamLedgeHook = true
+    end
+    -- (up on a range, the edge to a map that the story hasn't opened)
+    if type(Collision.tryConnection) == "function" and not Collision.freeRoamEdgeHook then
+      local innerEdge = Collision.tryConnection
+      Collision.tryConnection = function(game, x, y, dir, ...)
+        local to, up = V.try("gen3.ahead", Arm.ahead, dir), nil
+        if to then
+          local go, high = V.try("flight.foot_go", F.footGo, dir, to)
+          if go == false then return false end
+          up = high and to or nil
+        end
+        local a, b, c = innerEdge(game, x, y, dir, ...)
+        if a and up then F.footWent(up) end
+        return a, b, c
+      end
+      Collision.freeRoamEdgeHook = true
+    end
     F.ground("src.core.game3.forced_movement", { no = { "onStepFinished", "isForcedMovementTile", "runStepCallback",
       "isForced" } })
     F.ground("src.core.game3.field", { no = { "tryCoordEvents", "tryWalkIntoSign" } })
@@ -2826,8 +2917,8 @@ function M.install()
   Player.freeRoamHook = true
 
   -- A follower mod's companion (Wilds of Hoenn, HG/SS or PMD art).
-  -- FOLLOWER = FREE (lib/follow): it walks the player's real path, off the
-  -- grid. FOLLOWER = GRID: 0.5.24's governor (lib/core's
+  -- With FREE ROAM on (lib/follow) it walks the player's real path, off the
+  -- grid. Where it doesn't: 0.5.24's governor (lib/core's
   -- C.followerGovernor) -- each step timed by how far it really goes (Gen 3
   -- walks straight to its goal, two cells at once in half the step length
   -- when it can), a step back through the player held while they cross over

@@ -21,7 +21,7 @@ local FM = {}
 FM.MAX_ROWS = 8
 -- on the hook chains (higher runs first): outside QoL Comp's links (0), so
 -- its rows are seen and replaced, and inside Free Roam's FLIGHT ones (100),
--- so TRUE SPECIES still turns away a FLY or SURF too small to carry you
+-- so FLIGHT is asked for on the FLY rows put in here, too
 FM.PRIORITY = 50
 
 local function data(game) return (game and game.data) or (FM.game and FM.game.data) end
@@ -109,7 +109,7 @@ local function gen1()
     local badge = gates[id] and gates[id].badge
     if not badge then return true end
     local inv = game and game.save and game.save.inventory or {}
-    return (tonumber(inv[badge]) or (inv[badge] and 1) or 0) > 0
+    return V.require("hm").badge(id, (tonumber(inv[badge]) or (inv[badge] and 1) or 0) > 0)
   end
   local DIG_TILESETS = { FOREST = true, CEMETERY = true, CAVERN = true, FACILITY = true, INTERIOR = true }
   function A.usable(game, mon, id)
@@ -446,6 +446,9 @@ end
 -- the party member that may run `id` out of battle: one that knows it, else
 -- one that may use it under the rule
 function FM.eligibleMon(A, game, party, id)
+  -- (Red, Blue and Yellow ask for the Badge and the move in one go, so a no
+  -- can mean the Badge: knowing the move is not enough then either)
+  if A.badgeOk and not A.badgeOk(game, id) then return nil end
   for _, mon in ipairs(party or {}) do
     if not isEgg(A, mon) and A.knows(mon, id) then return mon end
   end

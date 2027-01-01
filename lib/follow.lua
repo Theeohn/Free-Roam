@@ -77,7 +77,7 @@ M.UNTAMED_SLOT = "OWM_FOLLOWER_SLOT"
 -- ------- options ------------------------------------------------------------
 
 function M.free()
-  return V.option("enabled", true) ~= false and V.option("follower", "free") ~= "grid"
+  return V.option("enabled", true) ~= false
 end
 
 -- ------- the record ---------------------------------------------------------

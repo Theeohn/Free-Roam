@@ -8,7 +8,7 @@
 -- F.quick): the badge, outdoors, the size, a follower mod to draw it.
 --
 -- It is offered while FLIGHT is on and a follower mod that can carry you is
--- installed. Nothing at all without Kanto Gear, or with one too old to take
+-- installed (HeartGold and SoulSilver need none). Nothing at all without Kanto Gear, or with one too old to take
 -- apps (it has no `modules`).
 
 local V = ...
@@ -58,6 +58,7 @@ M.CARRIERS = {
 function M.available()
   local F = V.flight
   if not (F and F.enabled() and V.flightArm) then return false end
+  if V.generation == 4 then return true end   -- (the game has the art itself)
   for _, id in ipairs(M.CARRIERS[V.generation or 1] or {}) do
     if F.Mount.find(id) then return true end
   end

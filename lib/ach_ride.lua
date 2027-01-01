@@ -32,7 +32,7 @@ RA.BIG_ENOUGH_INCHES = 42     -- shorter than 3'06"
 -- the species, by national dex number
 local N = {
   TAUROS = 128, MILTANK = 241, BOUFFALANT = 626, SNORLAX = 143, ONIX = 95, STEELIX = 208,
-  ARCANINE = 59, HO_OH = 250, LUGIA = 249, RAYQUAZA = 384, WAILORD = 321, MACHAMP = 68,
+  HO_OH = 250, LUGIA = 249, RAYQUAZA = 384, WAILORD = 321, MACHAMP = 68,
   LAPRAS = 131, SHARPEDO = 319, CHARIZARD = 6, RHYHORN = 111, CAMERUPT = 323, MUDSDALE = 750,
 }
 RA.N = N
@@ -74,8 +74,6 @@ function RA.definitions(fam)
       description = "Ride a Snorlax over the spot where the sleeping Snorlax blocked the way." },
     { id = "rock_and_roll", title = "Rock and Roll", points = 10,
       description = "Ride an Onix or Steelix through " .. (ROCK_NAMES[fam] or "Rock Tunnel") .. "." },
-    { id = "no_pets_allowed", title = "No Pets Allowed", points = 10,
-      description = "Ride an Arcanine inside a Pokémon Center." },
     { id = "where_it_belongs", title = "Where It Belongs", points = 25, games = join(GSC, RSE),
       description = home },
     { id = "whale_watching", title = "Whale Watching", points = 10,
@@ -225,7 +223,6 @@ function RA.frame()
   if (nat == N.TAUROS or nat == N.MILTANK or nat == N.BOUFFALANT) and P and P.isMart(key) then
     M.unlock("bull_china_shop")
   end
-  if nat == N.ARCANINE and P and P.isCenter(key) then M.unlock("no_pets_allowed") end
   if (nat == N.ONIX or nat == N.STEELIX) and has(key, RA.ROCK_CAVES[fam]) and not (P and P.isCenter(key)) then
     M.unlock("rock_and_roll")
   end

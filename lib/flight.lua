@@ -42,7 +42,7 @@
 -- failure ends the flight on the spot and leaves the walk untouched.
 
 local V = ...
-local C = V.core
+local C = V.core or V.require("core")
 local Mount = V.require("mount")
 
 local F = {}
@@ -53,7 +53,9 @@ local floor, max, min, sqrt, abs = math.floor, math.max, math.min, math.sqrt, ma
 local CELL = 16
 F.CRUISE = 28             -- px the mount flies above the ground (a tile higher than 12)
 F.RISE_FRAMES = 20        -- takeoff and touchdown, frames
-F.PACE = 1.69             -- px per frame: 15% under the bicycle's 2 (about 9.5 frames a cell)
+F.PACE = C.FLY_TILES * 16 / 60   -- px per frame: 7 tiles a second (the bicycle's is 7.5)
+-- (TRUE PACE slows a flight as it slows a run)
+function F.pace() return F.PACE * C.mountFactor(V.option("truePace", false) == true) end
 F.BOB = 1                 -- px the ride rises on the wing beat (art whose body holds still)
 F.SHIFT_MAX = 3           -- px: a body shift between wing frames larger than this is a wing, not the body
 F.DIP_FRAMES = 18         -- B where no landing is allowed: down and back up
@@ -96,6 +98,7 @@ local dropSurf                   -- (below, with the surf ride)
 local RD = { on = false, mon = nil, art = nil, geo = {}, clock = 0 }
 F.groundRide = RD
 local frameNo = 0                -- frames F.frame has seen
+function F.stepFrame() frameNo = frameNo + 1 end     -- (lib/mount_ds: F.frame isn't run there)
 
 function F.enabled() return V.option("flight", true) == true end
 function F.airborne() return S.phase ~= "idle" end
@@ -431,10 +434,10 @@ function F.perchAllows(cx, cy)
     local A = arm()
     if A and A.topGround then
       local ok, yes = pcall(A.topGround, cx, cy)
-      if ok and yes == true then return true end
+      if ok and yes == true then return F.topGo(cx, cy) end
     end
     -- (1.6.3: ground on that level the 3D field does stand people on)
-    if P.raised and level and F.landable(cx, cy) then return true end
+    if P.raised and level and F.landable(cx, cy) then return F.topGo(cx, cy) end
   end
   return false
 end
@@ -502,6 +505,88 @@ function F.groundForSave()
   return true
 end
 
+-- Where the player is up on something, for the save: { map, x, y, facing, kind }
+function F._upNow()
+  local A = arm()
+  if not A or S.phase ~= "idle" then return nil end
+  local stray = A.stray and A.stray()
+  local aside = not S.perch and not stray and F._asideNow()
+  if not (S.perch or stray or aside) then return nil end
+  local cx, cy = A.cell()
+  return { map = A.mapKey(), x = cx, y = cy, facing = A.facing(), kind = S.perch and S.perch.kind or nil,
+    stray = stray or nil, aside = aside or nil }
+end
+-- On a range nobody walks to, a save has the player on the nearest ground of that map
+-- which one can walk to: without Free Roam nothing holds them up there.
+function F.asideForSave()
+  local A = arm()
+  if not (A and A.saveAt) then return false end
+  local key = A.mapKey()
+  local look = F._footLook(A, key)
+  local x, y = A.cell()
+  if not look or look:cost(key, x, y) == 0 then return false end
+  local best, bx, by = math.huge, nil, nil
+  for cx, cy in look:ground(key) do
+    local d = (cx - x) ^ 2 + (cy - y) ^ 2
+    if d < best and realGround(cx, cy) then best, bx, by = d, cx, cy end
+  end
+  if not bx then return false end
+  F.restoreAfterSave()
+  local ok, restore = pcall(A.saveAt, bx, by, A.facing())
+  if not ok or type(restore) ~= "function" then return false end
+  S.saveRestore = restore
+  return true
+end
+-- ...with the ground the save itself says (called while the player is put there)
+function F._keepUp(up)
+  local save = V.mod and V.mod.save
+  if not (save and type(save.set) == "function") then return end
+  local A = arm()
+  if up and A then
+    up.gmap = A.mapKey()
+    up.gx, up.gy = A.cell()
+  end
+  pcall(save.set, save, "up", up or false)
+end
+-- A game loaded: back up to where it was saved. Only from the very ground that the
+-- save has in its place, and only if one can still stand up there.
+F.RESTAND_FRAMES = 180    -- (a 3D field's roofs take a moment to be there)
+function F.restand()
+  local ok, up = pcall(function() return V.mod.save:get("up") end)
+  S.restand = ok and type(up) == "table" and { up = up, left = F.RESTAND_FRAMES } or nil
+  F._restandTry()
+end
+function F._restandTry()
+  local r, A = S.restand, arm()
+  if not (r and A) then return end
+  r.left = r.left - 1
+  if r.left <= 0 then S.restand = nil return end
+  local up = r.up
+  local okC, cx, cy = pcall(A.cell)
+  if not (okC and cx) then return end
+  if S.phase ~= "idle" or S.perch or A.mapKey() ~= up.gmap or cx ~= up.gx or cy ~= up.gy then S.restand = nil return end
+  if up.stray then
+    S.restand = nil
+    if A.goStray then V.try("flight.go_stray", A.goStray, up.x, up.y, up.facing) end
+    V.try("flight.followers_place", A.placeFollowers)
+    return
+  end
+  if up.aside then
+    S.restand = nil
+    V.try("flight.land", A.land, up.x, up.y, up.facing)
+    F._setAside(up.map)
+    V.try("flight.followers_place", A.placeFollowers)
+    return
+  end
+  local kind = F.perchKind(up.x, up.y)
+  if kind == nil or kind ~= up.kind then return end
+  S.restand = nil
+  V.try("flight.prepare", A.prepare)
+  S.target = { perch = kind }
+  V.try("flight.land", A.land, up.x, up.y, up.facing)
+  F._perchHere(kind)
+end
+
 function F.restoreAfterSave()
   local restore = S.saveRestore
   if not restore then return end
@@ -526,6 +611,14 @@ local function perchLink(nxt, allowed, ctx, ...)
       local ok = F.perchAllows(ctx.toX, ctx.toY) == true
       if not ok then ctx.reason = "perch" end
       return ok
+    end
+  -- (on foot on a range nobody walks to: F.footStep)
+  elseif r and S.high and type(ctx) == "table" then
+    local A = arm()
+    local okP, mine = pcall(A and A.isPlayer or notPlayer, ctx.mover)
+    if okP and mine and tonumber(ctx.toX) and tonumber(ctx.toY) and not F.footStep(ctx.toX, ctx.toY) then
+      ctx.reason = "story"
+      return false
     end
   end
   return r
@@ -562,6 +655,203 @@ local function resolveArt()
   S.geo = {}
 end
 
+-- (1.9.9) The Story-progress block (lib/story): over no seam to a map that can't
+-- be got to yet, past no roadblock inside a map, and down on no ground that
+-- can't be. The places stood on before are kept in the save, so that nowhere
+-- you've been is closed. It has no switch: nothing of the story can be skipped.
+F.STORY = "Story-progress block"
+local function beenList()
+  local save = V.mod and V.mod.save
+  local ok, list = pcall(function() return save:get("been") end)
+  if not ok or type(list) ~= "table" then
+    S.been = S.been or {}
+    list = S.been
+  end
+  return list
+end
+-- Landed where nobody ever walks to (Gold, Silver and Crystal's ranges are ground
+-- like any other)? Kept in the save: a look from up there would take the maps that
+-- the range runs on into for open.
+-- (the map it is on: anywhere else that is over)
+function F._asideMap()
+  local ok, key = pcall(function() return V.mod.save:get("aside") end)
+  return ok and key or false
+end
+function F._setAside(key)
+  if F._asideMap() ~= key then pcall(function() V.mod.save:set("aside", key) end) end
+end
+function F._asideNow()
+  local key, A = F._asideMap(), arm()
+  return key ~= false and A ~= nil and A.mapKey() == key
+end
+-- on the ground, once a map: where the player stands on it
+function F._stand()
+  local A = arm()
+  if not (A and A.story) then return end
+  local key = A.mapKey()
+  -- (up on a range one's steps are looked at: S.high)
+  local high = F._asideNow() or A.stray and A.stray() or false
+  if high ~= (S.high or false) then
+    S.high = high
+    if high then hookPerch() elseif not S.perch then unhookPerchLink() end
+  end
+  if type(key) ~= "string" or key == S.stoodOn then return end
+  local okC, cx, cy = pcall(A.cell)
+  if not (okC and cx and A.inBounds(cx, cy)) then return end
+  S.stoodOn = key
+  -- (up on a range nobody walks to is no way into the map below, and the clifftop
+  -- between Johto and Kanto no map of the game's)
+  if F._asideNow() or A.stray and A.stray() then return end
+  F._setAside(false)
+  local list = beenList()
+  list[key] = { cx, cy, (pcall(A.surfing) and A.surfing()) == true }
+  pcall(function() V.mod.save:set("been", list) end)
+end
+-- high: from up on something, or a range nobody walks to. That is no place to look
+-- from (what lies beside it is not open for that), so the ones stood on before are
+local function storyBegin(A, high)
+  S.story, S.storyHeld, S.landWait = nil, nil, nil
+  -- (GameShark's WALL WALK walks past everything as it is)
+  if not A.story or F.wallWalk() then return end
+  local Story = V.require("story")
+  local world = V.try("flight.story", A.story, high == true)
+  local okC, cx, cy = pcall(A.cell)
+  -- (a game it can't read: nothing is open but the place it took off from)
+  S.story = world and Story.new(world, beenList()) or Story.closed(S.mapKey, okC and cx, okC and cy)
+  if not world then V.warnOnce("flight.story_none", "no look at what the story has opened") end
+end
+local function storyTick(budget)
+  if not S.story then return end
+  local ok, err = pcall(S.story.update, S.story, budget)
+  -- (what is known by now stays open, and the rest stays closed)
+  if not ok then V.warnOnce("flight.story_look", err) S.story:stop() end
+end
+-- may the flight go to a map / come down on a cell of this one?
+local function storyMap(map)
+  if not S.story or map == nil then return true end
+  local ok, why = S.story:map(map)
+  if not ok and why == "wait" then
+    storyTick(F.STORY_HURRY)
+    ok, why = S.story:map(map)
+  end
+  return ok, why
+end
+local function storyCell(cx, cy)
+  if not S.story or F.wallWalk() then return true end
+  local ok, why = S.story:cell(S.mapKey, cx, cy)
+  if not ok and why == "wait" then
+    storyTick(F.STORY_HURRY)
+    ok, why = S.story:cell(S.mapKey, cx, cy)
+  end
+  return ok, why
+end
+-- past a roadblock inside a map? (once past one, however that came about, the
+-- way back is free)
+local function storyPast(map, cx, cy, fromX, fromY)
+  if not S.story or map == nil or not cx then return true end
+  if S.story:held(map, cx, cy) == "wait" then
+    storyTick(F.STORY_HURRY)
+  end
+  local held = S.story:held(map, cx, cy)
+  if not held then return true end
+  if fromX and S.story:held(map, fromX, fromY) == true then return true end
+  return false, held == "wait" and "wait" or "story"
+end
+-- What the story has opened, for somebody on foot up there. All of it at once: a
+-- tenth of a second, the first time after a load; a flight has it already.
+function F._footLook(A, key)
+  if not S.upStory then
+    if S.perch and S.story then S.upStory = S.story
+    else
+      S.mapKey = key
+      storyBegin(A, true)
+      S.upStory = S.story
+    end
+  end
+  local look = S.upStory
+  if not look then return nil end
+  local ok, err = pcall(look.update, look, 5)
+  if not ok then V.warnOnce("flight.story_look", err) look:stop() end
+  return look
+end
+F.TELL_AGAIN = 10         -- seconds, or a few steps elsewhere
+local function footTell(A, key, dir, cx, cy)
+  local told, now = S.footTold, os.clock()
+  local t = love and love.timer and love.timer.getTime
+  if t then now = t() end
+  if told and told[1] == key and (told[2] == dir and max(abs(told[3] - cx), abs(told[4] - cy)) <= 2 or now - told[5] < F.TELL_AGAIN) then return end
+  S.footTold = { key, dir, cx, cy, now }
+  if A.fieldText then V.try("flight.story_text", A.fieldText, F.STORY) end
+end
+-- On foot up on a range nobody walks to: one step. Held before whatever the story
+-- hasn't opened (somebody's spot, a cave's mouth, the foot of a ledge), so that all of
+-- the range can be landed on and walked about. True where it's none of this.
+function F.footStep(cx, cy)
+  local A = arm()
+  if not (A and A.story) or S.phase ~= "idle" or S.perch or F.wallWalk() then return true end
+  local stray = A.stray and A.stray() or false
+  if not stray and not F._asideNow() then return true end
+  local key = A.mapKey()
+  local look = F._footLook(A, key)
+  if not look then return true end
+  local x, y = A.cell()
+  -- (down from there after all, by a cheat or a script)
+  if not stray and look:cost(key, x, y) == 0 then
+    F._setAside(false)
+    S.upStory = nil
+    return true
+  end
+  if look:step(key, cx, cy) then return true end
+  footTell(A, key, "step", cx, cy)
+  return false
+end
+-- From a clifftop on onto ground at its height (F.perchAllows): not where that leads
+-- down into what the story hasn't opened.
+function F.topGo(cx, cy)
+  local A = arm()
+  if not (A and A.story) or F.wallWalk() then return true end
+  local key = A.mapKey()
+  local look = F._footLook(A, key)
+  if not look or look:step(key, cx, cy) then return true end
+  footTell(A, key, "top", cx, cy)
+  return false
+end
+
+-- On foot, over the edge from here to that map? Not from a place nobody walks to
+-- into a map the story hasn't opened: the edge holds, and says so once.
+function F.footGo(dir, to)
+  local A = arm()
+  if not (A and A.story) or S.phase ~= "idle" or F.wallWalk() then return true end
+  local stray = A.stray and A.stray() or false
+  if not stray and not F._asideNow() then return true end
+  local key = A.mapKey()
+  local cx, cy = A.cell()
+  local look = F._footLook(A, key)
+  if not look then return true end
+  -- (down from there after all, by a cheat or a script)
+  if not stray and look:cost(key, cx, cy) == 0 then
+    F._setAside(false)
+    S.upStory = nil
+    return true
+  end
+  if look:map(to) then
+    local name, lx, ly
+    if A.ahead then name, lx, ly = A.ahead(dir) end
+    if not (lx and name == to) or look:step(to, lx, ly) then return true, true end
+  end
+  footTell(A, key, dir, cx, cy)
+  return false
+end
+-- (gone over it, still up there)
+function F.footWent(to) F._setAside(to) end
+F.STORY_HURRY = 0.008     -- seconds a frame while something waits for its answer
+-- said once, and again only after going another way
+local function storyTell(A)
+  if S.storyHeld then return end
+  S.storyHeld = true
+  if A.fieldText then V.try("flight.story_text", A.fieldText, F.STORY) end
+end
+
 -- the flight begins (menus closed by the caller): the body is where the
 -- player stands now
 function F.begin(game, mon)
@@ -569,11 +859,12 @@ function F.begin(game, mon)
   if not A then return false end
   -- (1.4.0: never a flight with nothing drawn carrying you)
   if not F.hasMount(mon, game) then return false end
-  S.game, S.mon = game, mon
+  S.game, S.mon, S.lastMon = game, mon, mon
   S.species = type(mon) == "table" and mon.species or nil
   local px, pz = A.center()
   if not px then return false end
   S.x, S.z = px, pz
+  local high = S.perch ~= nil or F._asideNow()
   if S.perch then
     S.perch = nil   -- (taking off from a roof or a rock)
     unhookPerchLink()
@@ -582,6 +873,8 @@ function F.begin(game, mon)
   S.target = nil
   S.facing = A.facing() or "down"
   S.mapKey = A.mapKey()
+  S.upStory = nil
+  storyBegin(A, high)
   resolveArt()
   -- (a follower mod's touch battles wait from the very first frame)
   V.try("flight.veto", F.vetoTouchBattles, true)
@@ -629,6 +922,8 @@ local function finish(reason, landed, perch)
   S.mon, S.art, S.artIndex = nil, nil, nil
 end
 
+-- up on a perch without a flight there: a game loaded (F.restand)
+function F._perchHere(kind) finish("loaded", true, kind) end
 
 -- (1.6.3) On foot on a clifftop the 3D field raises, not by a landing: a save
 -- made up there, or Papermon switched on underfoot. Held there from now on.
@@ -655,7 +950,12 @@ function F.endPerch(reason)
   S.perch = nil
   unhookPerchLink()
   if A then V.try("flight.restore", A.restore, true) end
-  if A and sameMap and reason == "walked" then V.try("flight.followers_place", A.placeFollowers) end
+  if A and sameMap and reason == "walked" then
+    -- (onto a range nobody walks to: still up there, for the edges of its map)
+    local look, okC, cx, cy = S.upStory, pcall(A.cell)
+    if look and okC and cx and look:apart(A.mapKey(), cx, cy) then F._setAside(A.mapKey()) else S.upStory = nil end
+    V.try("flight.followers_place", A.placeFollowers)
+  end
   V.try("flight.followers_show", F.showFollowers)
   emit("flight_perch_left", { reason = reason })
 end
@@ -672,6 +972,9 @@ F.NOBODY = "Nobody in your\nparty can fly you!"
 
 local function now()
   return love and love.timer and love.timer.getTime() or 0
+end
+local function pressed(input, key)
+  return input and type(input.wasPressed) == "function" and input:wasPressed(key) == true
 end
 
 -- the first Pokemon in the party that can carry the player, or nil
@@ -724,7 +1027,15 @@ local function quickFrame()
     local okG, g = pcall(A.game)
     if okG then game = g end
   end
-  local mon = F.firstFlier()
+  local mon = nil
+  if S.quickMon and F.canCarryFly(S.quickMon) then
+    local okP, party = pcall(function() return A.party and A.party() end)
+    for _, m in ipairs(okP and type(party) == "table" and party or {}) do
+      if m == S.quickMon then mon = m end
+    end
+  end
+  S.quickMon = nil
+  mon = mon or F.firstFlier()
   if not mon then
     if A.fieldText then V.try("flight.quick_nobody", A.fieldText, F.NOBODY) end
     return
@@ -737,6 +1048,25 @@ local function quickFrame()
   F.flyFrom(game, mon)
 end
 F._quickFrame = quickFrame
+
+-- (1.9.9) A on a roof or a rock: off again, on the Pokemon that
+-- brought you up there. Only where the press would do nothing else: not at the
+-- follower beside you (that is a talk), and not the press that closed a menu or
+-- a text on this very frame (the field has to have been idle before it).
+-- A clifftop is ground like any other: no A to take off there (FLY from the
+-- party menu, the follower or Kanto Gear, as on the ground).
+local restless = true
+local function perchPress(input)
+  local A = arm()
+  local okI, idle = pcall(A.fieldIdle)
+  idle = okI and idle and true or false
+  local was = not restless
+  restless = not idle
+  if not (was and idle and F.enabled() and pressed(input, "a")) or F.facingFollower()
+    or S.perch and S.perch.kind == "top" then return end
+  S.quickAt, S.landAt, S.quickMon = now(), nil, S.lastMon
+end
+F._perchPress = perchPress
 
 -- the flight ends where it is, at once (the game's own Fly, a warp, a
 -- blackout, a failure, the option switched off)
@@ -765,6 +1095,9 @@ local function touchdown()
   elseif A then
     V.try("flight.land", A.land, cx, cy, S.facing)
   end
+  local aside = not perch and not surf and S.story ~= nil and S.story:apart(S.mapKey, cx, cy)
+  F._setAside(aside and S.mapKey or false)
+  S.upStory, S.footTold = aside and S.story or nil, nil
   if perch then
     finish("perched", true, perch)
   elseif surf then
@@ -787,15 +1120,15 @@ local function heading(input)
   return C.heading(input, headingOpts)
 end
 
-local function isDown(input, key)
-  return input and type(input.isDown) == "function" and input:isDown(key) == true
-end
-local function pressed(input, key)
-  return input and type(input.wasPressed) == "function" and input:wasPressed(key) == true
-end
-
 -- one axis of motion: stays on the map, or crosses its edge through the
 -- engine. Returns "crossed" when the engine moved the player to a new map.
+-- (a map the story hasn't opened is held at like the edge of the world)
+local function mayGo(A, map, cx, cy)
+  local ok, why = storyMap(map)
+  if ok then ok, why = storyPast(map, cx, cy) end
+  if not ok and why == "story" then storyTell(A) end
+  return ok
+end
 local function axis(A, horizontal, v)
   if v == 0 then return nil end
   local x, z = S.x, S.z
@@ -808,11 +1141,21 @@ local function axis(A, horizontal, v)
     -- Saffron): over that edge is the next route
     local out = false
     if A.innerEdge and (cx ~= floor(x / CELL) or cy ~= floor(z / CELL)) then
-      local okE, went = pcall(A.innerEdge, floor(x / CELL), floor(z / CELL), cx, cy)
+      local okE, went = pcall(A.innerEdge, floor(x / CELL), floor(z / CELL), cx, cy,
+        function(map, mx, my) return mayGo(A, map, mx, my) end)
       if not okE then V.warnOnce("flight.inner_edge", went) end
+      if okE and went == "held" then return nil end
       out = okE and went == true
     end
     if not out then
+      local fromX, fromY = floor(x / CELL), floor(z / CELL)
+      if S.story and (cx ~= fromX or cy ~= fromY) then
+        local ok, why = storyPast(S.mapKey, cx, cy, fromX, fromY)
+        if not ok then
+          if why == "story" then storyTell(A) end
+          return nil
+        end
+      end
       S.x, S.z = nx, nz
       return nil
     end
@@ -839,7 +1182,13 @@ local function axis(A, horizontal, v)
   local ox = x - (floor(x / CELL) * CELL + 8)
   local oz = z - (floor(z / CELL) * CELL + 8)
   local okX, crossed
-  if inside then okX, crossed = true, true else okX, crossed = pcall(A.cross, dir) end
+  if inside then
+    okX, crossed = true, true
+  elseif S.story and A.ahead and not parked and not mayGo(A, A.ahead(dir)) then
+    okX, crossed = true, false
+  else
+    okX, crossed = pcall(A.cross, dir)
+  end
   if okX and crossed then
     local bx, bz = A.center()
     if bx then
@@ -885,6 +1234,19 @@ end
 local function startDescent()
   local cx, cy = floor(S.x / CELL), floor(S.z / CELL)
   local perch, surf = nil, false
+  S.landWait = nil
+  if F.landable(cx, cy) or not F.perchKind(cx, cy) and F.surfLandable(cx, cy) then
+    -- (1.9.9) ground the story hasn't opened is no place to come down
+    local ok, why = storyCell(cx, cy)
+    if not ok then
+      if why == "wait" then S.landWait = true return false end
+      if not (S.dip and S.dip > 0) then S.dip = F.DIP_FRAMES end
+      S.storyHeld = nil
+      storyTell(arm())
+      S.storyHeld = nil
+      return false
+    end
+  end
   if not F.landable(cx, cy) then
     perch = F.perchKind(cx, cy)
     if not perch then
@@ -931,6 +1293,7 @@ function F.tick(input)
     S.x, S.z = bx, bz
   end
   S.wasBusy = false
+  storyTick(S.phase == "rise" and F.STORY_HURRY or nil)
   -- one airborne frame with the world idle (lib/achievements)
   if V.ach and V.ach.airTick then V.try("ach.air", V.ach.airTick) end
 
@@ -944,13 +1307,14 @@ function F.tick(input)
     S.t = min(1, S.t + 1 / riseFrames())
     if S.t >= 1 then S.phase = "air" end
   elseif S.phase == "air" then
-    if pressed(input, "b") or F.takeLandAsk() then
+    if pressed(input, "b") or F.takeLandAsk() or S.landWait then
       startDescent()
     else
       local hx, hz = heading(input)
+      if not (hx and (hx ~= 0 or hz ~= 0)) then S.storyHeld = nil end
       if hx and (hx ~= 0 or hz ~= 0) then
         S.facing = C.quantise(hx, hz, S.facing, C.TIE)
-        local pace = F.PACE
+        local pace = F.pace()
         moveBody(A, hx, hz, r2(pace))
       end
     end
@@ -960,7 +1324,7 @@ function F.tick(input)
     local tg = S.target
     local dx, dz = tg.x - S.x, tg.z - S.z
     local d = sqrt(dx * dx + dz * dz)
-    local pace = F.PACE
+    local pace = F.pace()
     if d > pace then
       -- (it settles over the middle of the tile facing the way it flew: turned
       -- to that middle, it spun right round whenever it had just passed it)
@@ -1424,6 +1788,7 @@ end
 -- icons, other mods') just carries you directly on top of it
 function F.layered(art)
   if not art then return false end
+  if art.source == "hgss" then return true end        -- (HeartGold and SoulSilver's own)
   if art.source == "wilds_of_hoenn" then return art.style == "hgss" or art.style == "pmd" end
   return art.source == "vivid_worlds_og" and art.style == "hgss"
 end
@@ -1433,7 +1798,7 @@ function F.drawNearer(G, art, seat, mon, facing, px, py, camX, camY, fx, fy, A, 
   if not (line and F.layered(art) and G.intersectScissor and G.getScissor and G.transformPoint) then return end
   local tail = facing == "up"
   if tail then
-    local n = Mount.national(V.generation or 1, S.game, mon)
+    local n = art.source == "hgss" and art.dex or Mount.national(V.generation or 1, S.game, mon)
     if not (n and F.TAILS[n]) then return end
   elseif facing ~= "down" then
     return
@@ -1754,36 +2119,6 @@ end
 -- and it's 2'06" or taller. (The badge and outdoors: the takeoff's own
 -- checks, as ever.) true, or false and why ("move" | "learn" | "small" |
 -- "unknown").
--- the field move's user, under TRUE SPECIES: `who` (the game's and the
--- mods' answer) if it's big enough, else the first other party member big
--- enough that knows the move, else nobody
-local SIZE_OF = { FLY = "fly", SURF = "surf" }
-local function moveName(id)
-  if type(id) == "string" then return (id:upper():gsub("^MOVE_", "")) end
-  local n = tonumber(id)
-  if n == 19 then return "FLY" elseif n == 57 then return "SURF" end
-  return nil
-end
-local function knowsMove(mon, name)
-  if type(mon) ~= "table" or type(mon.moves) ~= "table" then return false end
-  for _, m in ipairs(mon.moves) do
-    local id = type(m) == "table" and (m.id or m.move or m.name) or m
-    if moveName(id) == name then return true end
-  end
-  return false
-end
-function F.eligible(who, moveId, ectx)
-  local name = moveName(moveId)
-  local kind = name and SIZE_OF[name]
-  if not kind or type(who) ~= "table" then return who end
-  if F.bigEnough(who, kind) then return who end
-  local party = type(ectx) == "table" and (ectx.party or (type(ectx.save) == "table" and ectx.save.party)) or nil
-  for _, m in ipairs(type(party) == "table" and party or {}) do
-    if m ~= who and not isEgg(m) and knowsMove(m, name) and F.bigEnough(m, kind) then return m end
-  end
-  return nil
-end
-
 function F.canCarryFly(mon, granted)
   local A = arm()
   if isEgg(mon) or not A then return false, "move" end
@@ -2189,7 +2524,6 @@ function F.onBody(geo, art, shiftX, seatH, s, facing)
     if m then on, dx = on - m.dy, dx + m.dx end
   end
   on = on * s
-  local side = facing == "left" or facing == "right"
   -- (1.4.0: the seat measured on its body, every way you face: on its
   -- middle, your feet on it, never sunk in by its height alone)
   return floor(dx * s + 0.5), on
@@ -3466,6 +3800,13 @@ F.BACKS[463], F.BACKS[464] = { 0.70, 0.42 }, { 0.70, 0.30 }
 F.BACKS[646], F.BACKS["647-resolute"], F.BACKS["080-galar"] = { 0.50, 0.45 }, { 0.58, 0.50 }, { 0.62, 0.42 }
 F.BACKS_SWIM = { [226] = { 0.62, 0.42 }, [445] = { 0.55, 0.35 } }
 F.BACKS[226] = { 0.60, 0.38 }   -- Mantine: behind the wing it lifts
+-- (1.9.9) and on the HG/SS sprites, by eye: behind the head of whoever has one up front,
+-- behind Yanma's raised wings, on a small turtle's back and not over its head, on the hump
+-- of a Mamoswine
+F.BACKS_HGSS = { [422] = { 0.74, 0.62 }, [423] = { 0.66, 0.50 }, [218] = { 0.68, 0.58 }, [89] = { 0.66, 0.40 },
+  [208] = { 0.62, 0.40 }, [193] = { 0.62, 0.60 }, [473] = { 0.66, 0.30 },
+  [776] = { 0.68, 0.45 }, [493] = { 0.62, 0.50 }, [152] = { 0.68, 0.58 },
+  [7] = { 0.68, 0.46 }, [8] = { 0.68, 0.53 }, [387] = { 0.70, 0.50 }, [388] = { 0.68, 0.46 } }
 -- the F.BACKS entry for this art, or nil (not PMD: other shapes)
 -- (1.4.0) and on Wilds of Hoenn's PMD art, which draws them its own way
 F.BACKS_PMD = { ["646-black"] = { 0.51, 0.64 }, [487] = { 0.55, 0.45 },
@@ -3475,7 +3816,13 @@ F.BACKS_PMD = { ["646-black"] = { 0.51, 0.64 }, [487] = { 0.55, 0.45 },
   ["888-crowned"] = { 0.46, 0.46 }, [586] = { 0.62, 0.62 }, ["586-summer"] = { 0.72, 0.64 },
   ["586-autumn"] = { 0.62, 0.62 }, ["586-winter"] = { 0.60, 0.62 }, ["889-crowned"] = { 0.62, 0.42 },
   -- behind the neck, before the shell or the tail
-  ["706-hisui"] = { 0.38, 0.27 }, [699] = { 0.56, 0.56 }, [716] = { 0.50, 0.64 } }
+  ["706-hisui"] = { 0.38, 0.27 }, [699] = { 0.56, 0.56 }, [716] = { 0.50, 0.64 },
+  -- (1.9.9) on Solgaleo's back behind the mane, not off the end of it
+  [791] = { 0.60, 0.50 }, [34] = { 0.70, 0.50 },
+  -- (a trunk or tusks on the ground are no front legs; flames, a ring and big heads are no back)
+  [473] = { 0.66, 0.24 }, [878] = { 0.60, 0.20 }, [879] = { 0.56, 0.13 }, [493] = { 0.58, 0.50 },
+  [78] = { 0.58, 0.42 }, [152] = { 0.68, 0.60 }, [506] = { 0.70, 0.58 }, [744] = { 0.70, 0.58 },
+  [698] = { 0.88, 0.64 }, [483] = { 0.60, 0.40 } }
 -- (1.6.0) coming and going, px from the tile's middle to its own, where a
 -- tail curled to one side pulls the measured one off (Dragapult)
 F.MIDDLE_PMD = { [887] = { down = 0, up = 0 } }
@@ -3503,6 +3850,7 @@ function F.backOf(art)
   end
   local key = art.r and art.r.dex
   if not (type(key) == "string" and not tonumber(key)) then key = tonumber(key) or art.dex or false end
+  if F.hgss(art) and F.BACKS_HGSS[key] then return F.BACKS_HGSS[key] end
   return art.water and F.BACKS_SWIM[key] or F.BACKS[key]
 end
 
@@ -3990,6 +4338,7 @@ end
 -- sit on top of from the side: the top of it is its head. Going away you hang
 -- on its back, below the head; side on you're at that same height, against
 -- the edge of its back. Where the seat measured side on is as low, it stands.
+F.UP_SHARE = 0.45          -- (HG/SS sprites) how far up it you sit going away: F.measureRideSeat
 F.UPRIGHT_RISE = 3         -- px higher side on than going away: on its head
 F.UPRIGHT_WIDE = 1.05      -- of its height, how wide it may be to be upright
 F.UPRIGHT_HOLD = 3         -- px of your middle inside the edge of its back
@@ -3997,11 +4346,166 @@ F.UPRIGHT_HOLD = 3         -- px of your middle inside the edge of its back
 F.ROUND = { [45] = true, [47] = true, [70] = true, [76] = true, [92] = true, [100] = true, [101] = true, [113] = true,
   [165] = true, [205] = true, [320] = true, [332] = true, [337] = true, [344] = true, [352] = true, [592] = true,
   [593] = true, [786] = true, [838] = true }
+-- (1.9.9) The HG/SS sprites -- the game's own in HeartGold and SoulSilver, Wilds of
+-- Hoenn's and Vivid Worlds OG's in every other game -- are the same drawings, so they are
+-- sat on the same way everywhere: on the back, never on the head.
+function F.hgss(art) return art ~= nil and art.style == "hgss" end
+local function numbers(list)
+  local out = {}
+  for n in list:gmatch("%d+") do out[tonumber(n)] = true end
+  return out
+end
+-- What carries you on its very top, because that is no head: a mushroom, balls, a shell, a
+-- whale, a rock, a jellyfish's cap, a clam, a table's top. From 494 on by the same kinds of
+-- body, told by the shapes in Wilds of Hoenn's list of species.
+F.TOP_HGSS = numbers("47 73 76 91 92 100 101 102 109 110 205 221 222 320 321 337 338 344 362 372 376 436 437 462 "
+  .. "525 526 544 583 584 592 593 598 615 770 793 805 838 874 947 948 949 969 970")
+-- Fliers ("wings" in that list) and two balloons: on the back between or before the wings,
+-- side on as well, not hanging behind them. Not those that stand like a person: Gligar,
+-- Decidueye, Reshiram, Sirfetch'd.
+F.FLIERS_HGSS = numbers("41 42 83 163 164 166 169 178 198 225 381 396 425 426 441 "
+  .. "521 528 561 567 581 628 630 662 663 715 717 723 733 792 804 822 823 845 941 962 973 987 1016 1028")
+-- Side on, a seat this high up it and this far forward is over its head: then it's the back
+-- behind the head instead, F.BEHIND across it, on the line of the back there
+F.HEAD_HIGH, F.HEAD_FORWARD = 0.6, 0.655   -- of its height; of its length, from the front
+F.BEHIND = 0.68
+F.BEHIND_SINK, F.BEHIND_MIN, F.BEHIND_MAX = 0.16, 0.44, 0.62   -- where your feet go, down it
+-- (1.9.9) The same on PMD art for whoever stands like a person there: on the back behind
+-- the head, side on and going away. By eye, all 998 species that art has.
+F.STAND_PMD = numbers("67 107 115 122 124 127 195 199 217 235 237 257 281 282 308 386 428 454 461 475 478 503 "
+  .. "531 534 539 549 555 560 576 614 619 620 645 648 654 655 693 701 720 724 727 740 763 787 795 802 815 861 892 "
+  .. "898 903 905 913 936 937 998 1006")
+-- (1.9.9) What goes on all fours: you sit in the saddle, over the middle of its legs, on the
+-- line of its back there, its neck and head in front of you -- as anybody sits a horse.
+-- ("quadruped" in Wilds of Hoenn's size lists, less the ones that stand up, and a few of the
+-- other shapes that go on fours or like it.)
+F.FOURS = numbers("1 2 3 19 20 29 30 32 33 37 38 53 58 59 77 78 79 111 128 133 134 135 136 152 153 154 156 162 179 "
+  .. "196 197 203 220 221 228 229 231 232 234 243 244 245 261 262 263 264 300 301 304 305 309 310 322 323 324 359 "
+  .. "372 387 388 399 400 403 404 405 410 411 431 432 434 435 443 449 450 470 471 473 483 485 492 493 498 503 506 "
+  .. "507 508 509 510 522 523 551 564 585 586 626 633 634 638 639 640 646 647 653 667 668 672 673 676 696 698 699 700 712 "
+  .. "713 716 721 725 726 734 744 745 749 750 757 758 772 773 782 791 819 820 827 828 831 832 833 834 835 836 878 "
+  .. "879 888 889 896 897 899 901 906 909 911 915 916 926 927 942 943 967 971 972 978 980 981 984 986 990 1002 1003 "
+  .. "1009 1010 1020 1021 1022 1023 1029 1030 1031")
+F.SADDLE = 0.56            -- from its front legs to its hind ones, where your middle is
+F.SADDLE_SINK = 2          -- px of you under the line of its back there
+F.SADDLE_NECK, F.SADDLE_CLEAR = 4, 9   -- px over its back is its neck; your middle, px behind that
+F.SADDLE_LAST = 0.9        -- ...and no further back than here
+local function numberOf(art) return tonumber(art.r and art.r.dex) or tonumber(art.dex) or false end
+local function backBehindHead(art, clock, seat, always)
+  local G = love.graphics
+  -- (its first frame, whichever one it's at)
+  local still, keep = art.beat == nil and type(art.showFrame) == "function", nil
+  if still then
+    local okK, k = pcall(art.clockState, art)
+    keep = okK and k or nil
+    pcall(art.showFrame, art, 0)
+  end
+  local data = frameAt(G, art, "left", art.beat ~= nil and clockFor(art, 0, 2) or nil)
+  if still and keep then V.try("flight.seat_clock", art.restoreClock, art, keep) end
+  if not data then return nil end
+  local okR, rows, y0, y1 = pcall(opaqueRows, data)
+  if type(data.release) == "function" then pcall(data.release, data) end
+  if not still then V.try("flight.seat_tick", art.tick, art, clock or 0) end
+  if not (okR and y0) then return nil end
+  rows, y0, y1 = F.bodyRows(rows, y0, y1)
+  local lo, hi, top = nil, nil, {}
+  for y = y0, y1 do
+    for x in pairs(rows[y] or {}) do
+      lo, hi = min(lo or x, x), max(hi or x, x)
+      top[x] = min(top[x] or y, y)
+    end
+  end
+  if not lo then return nil end
+  local w, h = hi - lo + 1, y1 - y0 + 1
+  if not always then
+    local high = (seat.seatH - (SHIFT_H - CELL - 1 - y1)) / h
+    local across = (SHIFT_W / 2 + (seat.dx or 0) - lo) / w
+    if high < F.HEAD_HIGH or across >= F.HEAD_FORWARD then return nil end
+  end
+  local tops, at = {}, floor(lo + F.BEHIND * w)
+  for x = at - 3, at + 3 do if top[x] then tops[#tops + 1] = top[x] end end
+  table.sort(tops)
+  local line = ((tops[math.ceil(#tops / 2)] or y0) - y0) / h
+  return { F.BEHIND, max(F.BEHIND_MIN, min(F.BEHIND_MAX, line + F.BEHIND_SINK)) }
+end
+-- { across it, down it } of its saddle, from its side view: as F.BACKS has them by hand
+local function saddleOf(art, clock)
+  local G = love.graphics
+  local still, keep = art.beat == nil and type(art.showFrame) == "function", nil
+  if still then
+    local okK, k = pcall(art.clockState, art)
+    keep = okK and k or nil
+    pcall(art.showFrame, art, 0)
+  end
+  local data = frameAt(G, art, "left", art.beat ~= nil and clockFor(art, 0, 2) or nil)
+  if still and keep then V.try("flight.seat_clock", art.restoreClock, art, keep) end
+  if not data then return nil end
+  local okR, rows, y0, y1 = pcall(opaqueRows, data)
+  if type(data.release) == "function" then pcall(data.release, data) end
+  if not still then V.try("flight.seat_tick", art.tick, art, clock or 0) end
+  if not (okR and y0) then return nil end
+  rows, y0, y1 = F.bodyRows(rows, y0, y1)
+  local lo, hi, top = nil, nil, {}
+  for y = y0, y1 do
+    for x in pairs(rows[y] or {}) do
+      lo, hi = min(lo or x, x), max(hi or x, x)
+      top[x] = min(top[x] or y, y)
+    end
+  end
+  if not lo then return nil end
+  local w, h = hi - lo + 1, y1 - y0 + 1
+  -- (a neck or a tail curled over it, with air between: the back is what's under that)
+  local heart = floor(y0 + 0.62 * h)
+  for x in pairs(top) do
+    if rows[heart] and rows[heart][x] then
+      local y = heart
+      while y > y0 and rows[y - 1] and rows[y - 1][x] do y = y - 1 end
+      top[x] = y
+    end
+  end
+  -- its legs: what's on the lowest rows
+  local a, b = nil, nil
+  for y = y1 - max(1, floor(h * 0.14)), y1 do
+    for x in pairs(rows[y] or {}) do a, b = min(a or x, x), max(b or x, x) end
+  end
+  if not a or b - a < w * 0.3 then a, b = lo + floor(w * 0.15), hi - floor(w * 0.15) end
+  local function lineAt(at)
+    local tops = {}
+    for x = at - 4, at + 5 do if top[x] then tops[#tops + 1] = top[x] end end
+    if #tops == 0 then return nil end
+    table.sort(tops)
+    -- (the lower half of what's there: a mane, a wing or a tail over the back isn't the back)
+    return tops[math.ceil(#tops * 0.7)]
+  end
+  local at = floor(a + F.SADDLE * (b - a) + 0.5)
+  local line = lineAt(at)
+  if not line then return nil end
+  -- (what rises before it is its neck and head: you're behind those, as far back as its hind
+  -- legs let you -- a small one's are as long as all of you)
+  local neck = nil
+  for x = lo, floor(lo + 0.6 * w) do if top[x] and top[x] <= line - F.SADDLE_NECK then neck = x end end
+  local back = floor(a + F.SADDLE_LAST * (b - a) + 0.5)
+  if neck and at < neck + F.SADDLE_CLEAR and back > at then
+    at = min(back, neck + F.SADDLE_CLEAR)
+    line = lineAt(at) or line
+  end
+  return { (at - lo) / w, (line + F.SADDLE_SINK - y0) / h }
+end
+-- its seat is on the back behind the head, not where its outline is highest
+function F.behindHead(art)
+  if F.hgss(art) then return true end
+  return art ~= nil and art.style == "pmd" and F.STAND_PMD[numberOf(art)] == true
+end
 function F.onUprightBack(seat, art, facing, clock, R)
   if not (seat and seat.seatH and (facing == "left" or facing == "right") and F.layered(art)) then return seat end
   if F.backOf(art) or F.shellOf(art) then return seat end
   local key = art.r and art.r.dex
-  if F.ROUND[tonumber(key) or art.dex or false] then return seat end
+  if F.hgss(art) then
+    local n = numberOf(art)
+    if F.TOP_HGSS[n] or F.FLIERS_HGSS[n] then return seat end
+  elseif F.ROUND[tonumber(key) or art.dex or false] then
+    return seat
+  end
   local G = love.graphics
   -- (its first frame, the one its seat is measured on)
   local still, keep = art.beat == nil and type(art.showFrame) == "function", nil
@@ -4024,6 +4528,10 @@ function F.onUprightBack(seat, art, facing, clock, R)
   end
   if not lo or (hi - lo + 1) > F.UPRIGHT_WIDE * (y1 - y0 + 1) then return seat end
   local away = F.measureSeatFacing(art, "up", clock, R)
+  -- (1.9.9: as high as you sit going away on HG/SS sprites, F.UP_SHARE)
+  if away and away.seatH and F.hgss(art) then
+    away.seatH = min(away.seatH, floor((away.topC or away.seatH) * F.UP_SHARE + 0.5))
+  end
   if not (away and away.seatH) or seat.seatH - away.seatH < F.UPRIGHT_RISE then return seat end
   -- its back's edge, over the height you sit at
   local feet = SHIFT_H - CELL
@@ -4054,6 +4562,82 @@ end
 -- not as the left ones mirrored. So you're seated facing left, and facing
 -- right you sit as far the other way from the line its body is mirrored
 -- about, as high over its top -- the same spot on the Pokemon.
+-- (1.9.9) HG/SS sprites, in every game: going away from you, you are between the camera and
+-- the Pokemon, on its back. The top of what's drawn is its head, further off: on that you
+-- would stand. So you sit F.UP_SHARE of the way up it, over the back of its head, and
+-- never higher than its back is side on (Lapras' shell, a Rapidash behind its mane).
+-- (1.9.9) One spot on its body, whichever way it goes. Where you sit side on is the seat:
+-- so high over the ground, so far behind or before its middle. Going away from you that is
+-- as high up, its neck and head beyond you; coming toward you as well, its head before you.
+-- Measured on the outline those two came out at the top of it, which is its head: you rode a
+-- horse's neck there. (What lies further off is higher up the picture: F.DEPTH of it.)
+F.DEPTH, F.DEPTH_MAX = 0.5, 5
+F.DOWN_SHOW = 0.45         -- coming toward you: of your head to be seen past its neck and head, at least
+F.DOWN_HEAD = 0.56         -- (your head and hat, of your height)
+-- the lowest you can sit behind its front and still be seen: a horse's head hides your legs,
+-- a giraffe's neck is narrow enough to look past
+local function seenFrom(art, seat, clock, R, from, to)
+  local G = love.graphics
+  local still, keep = art.beat == nil and type(art.showFrame) == "function", nil
+  if still then
+    local okK, k = pcall(art.clockState, art)
+    keep = okK and k or nil
+    pcall(art.showFrame, art, 0)
+  end
+  local data = frameAt(G, art, "down", art.beat ~= nil and clockFor(art, 0, 2) or nil)
+  if still and keep then V.try("flight.seat_clock", art.restoreClock, art, keep) end
+  if not data then return to end
+  local okR, rows, y0, y1 = pcall(opaqueRows, data)
+  if type(data.release) == "function" then pcall(data.release, data) end
+  if not still then V.try("flight.seat_tick", art.tick, art, clock or 0) end
+  if not (okR and y0 and y1) then return to end
+  local Rr = F.riderSpec(R)
+  local c = floor(SHIFT_W / 2 + (seat.dx or 0))
+  local feet, tall = SHIFT_H - CELL, max(6, floor(Rr.h * F.DOWN_HEAD + 0.5))
+  for h = floor(from + 0.5), floor(to) do
+    local all, free = 0, 0
+    for up = h - Mount.SINK + Rr.h - tall, h - Mount.SINK + Rr.h - 1 do
+      local row = rows[feet - 1 - up]
+      for x = c + Rr.x0 - 3, c + Rr.x1 + 3 do   -- (your head is wider than your hips)
+        all = all + 1
+        -- (what stands behind you hides nothing)
+        if not (row and row[x]) or (seat.line and up > seat.line) then free = free + 1 end
+      end
+    end
+    if free >= all * F.DOWN_SHOW then return h end
+  end
+  return to
+end
+local function oneSpot(art, facing, seat, clock, R)
+  if not (seat and seat.seatH) then return seat end
+  -- (with your own outline side on, as there: the two are the same seat then)
+  local okS, side = pcall(F.riderShape, "left")
+  local okL, left = pcall(F.measureSideSeat, art, "left", clock, okS and side or R)
+  if not (okL and left and left.seatH) then return seat end
+  -- (less on a low one: it isn't that long, and you'd be in the ground or the water)
+  local most = min(F.DEPTH_MAX, left.seatH * 0.2)
+  local fwd = max(-most, min(most, -(left.dx or 0) * F.DEPTH))
+  local h = left.seatH + (facing == "up" and fwd or -fwd)
+  if facing == "down" then
+    if type(F.backOf(art)) == "table" and F.backOf(art).down then return seat end
+    if seat.seatH <= h then return seat end
+    h = seenFrom(art, seat, clock, R, h, seat.seatH)
+  end
+  h = floor(h + 0.5)
+  if h == seat.seatH and facing == "down" then return seat end
+  local out = {}
+  for k, v in pairs(seat) do out[k] = v end
+  -- (going away, what of its tail is over you comes along with you; coming, its head stays)
+  if out.line and facing == "up" then
+    out.line = out.line - (out.seatH - h)
+    -- (in the saddle it's the neck that stands over your seat there, and that's beyond you:
+    -- only a tail held high is between you and the camera)
+    if F.FOURS[numberOf(art)] and not F.tailUp(art) then out.line = nil end
+  end
+  out.seatH, out.lift = h, max(0, h - Mount.SINK)
+  return out
+end
+
 function F.measureRideSeat(art, facing, clock, R)
   if (facing == "up" or facing == "down") and F.shellOf(art) then
     local seat = F.measureSideSeat(art, facing, clock, R)
@@ -4062,31 +4646,91 @@ function F.measureRideSeat(art, facing, clock, R)
     if not (okL and left and left.seatH) then return seat end
     local out = {}
     for k, v in pairs(seat) do out[k] = v end
+    -- (1.9.9: on its shell, as high as side on, whichever way it goes)
+    if F.layered(art) and facing == "up" then
+      local okO, one = pcall(oneSpot, art, facing, seat, clock, R)
+      if okO and one then one.shell = true return one end
+    end
     out.seatH = max(seat.seatH or left.seatH, left.seatH)
     out.lift = out.seatH - Mount.SINK
     out.shell = true
     return out
   end
-  return F.measureSideSeat(art, facing, clock, R)
+  local seat = F.measureSideSeat(art, facing, clock, R)
+  if (facing == "up" or facing == "down") and F.layered(art) then
+    local okO, one = pcall(oneSpot, art, facing, seat, clock, R)
+    if okO then return one end
+    V.warnOnce("flight.one_spot", one)
+  end
+  return seat
 end
 
+-- (1.9.9) Your own outline isn't quite the same in a mirror, and now and then that
+-- was the one pixel between its back and its head, so you sat higher one way than the other.
+-- Where the two are apart, the lower is the seat both ways.
+local function mirrorOf(R)
+  local Rr = F.riderSpec(R)
+  local out = {}
+  for k, v in pairs(Rr) do out[k] = v end
+  out.x0, out.x1 = -Rr.x1 - 1, -Rr.x0 - 1
+  out.key = tostring(Rr.key) .. ":mirror"
+  return out, Rr
+end
+F.EVEN = 2   -- px they may be apart
 function F.measureSideSeat(art, facing, clock, R)
+  if facing ~= "left" or not art or not F.layered(art) then return F.measureOneSide(art, facing, clock, R) end
+  local seat = F.measureOneSide(art, facing, clock, R)
+  local Rl, Rr = mirrorOf(R)
+  local other = seat and F.measureOneSide(art, facing, clock, Rl)
+  if not (other and other.seatH and seat.seatH) or seat.seatH - other.seatH <= F.EVEN then return seat end
+  local shift = -(Rr.x0 + Rr.x1 + 1)
+  other.dx = (other.dx or 0) + shift
+  if other.cols then
+    for c, m in pairs(other.cols) do other.cols[c] = { dx = (m.dx or 0) + shift, dy = m.dy } end
+  end
+  return other
+end
+
+-- on all fours, and no seat put by hand for it
+function F.onFours(art)
+  return F.layered(art) and F.FOURS[numberOf(art)] == true and not F.backOf(art) and not F.shellOf(art)
+end
+
+function F.measureOneSide(art, facing, clock, R)
+  if facing == "left" and F.onFours(art) then
+    local okS, back = pcall(saddleOf, art, clock)
+    if not okS then V.warnOnce("flight.saddle", back) end
+    if okS and back then
+      local spec = {}
+      for k, v in pairs(F.riderSpec(R)) do spec[k] = v end
+      spec.behind = back
+      local seat = F.measureSeatFacing(art, facing, clock, spec)
+      if seat then return seat end
+    end
+  end
   -- (GBC art and icons are seated as their mirror by F.settle)
   if facing ~= "right" or not F.layered(art) then
     local seat = F.measureSeatFacing(art, facing, clock, R)
     local okU, u = pcall(F.onUprightBack, seat, art, facing, clock, R)
-    if okU then return u end
-    V.warnOnce("flight.upright", u)
-    return seat
+    if not okU then V.warnOnce("flight.upright", u) return seat end
+    -- (1.9.9) over its head? then on the back behind it
+    if facing == "left" and u and u.seatH and not u.upright and F.behindHead(art) and F.layered(art)
+        and not F.backOf(art) and not F.shellOf(art) and not F.TOP_HGSS[numberOf(art)] then
+      local okB, back = pcall(backBehindHead, art, clock, u, F.FLIERS_HGSS[numberOf(art)])
+      if not okB then V.warnOnce("flight.behind_head", back) return u end
+      if back then
+        local spec = {}
+        for k, v in pairs(F.riderSpec(R)) do spec[k] = v end
+        spec.behind = back
+        return F.measureSeatFacing(art, facing, clock, spec) or u
+      end
+    end
+    return u
   end
   -- (1.6.0) facing right, HG/SS and PMD art is its left side in a mirror (PMD
   -- made so by lib/mount art:draw): seated on its left side, then turned
   -- about the middle of the tile, exactly
-  local Rr = F.riderSpec(R)
-  local Rl = {}
-  for k, v in pairs(Rr) do Rl[k] = v end
-  Rl.x0, Rl.x1 = -Rr.x1 - 1, -Rr.x0 - 1
-  Rl.key = tostring(Rr.key) .. ":mirror"
+  local Rl = mirrorOf(R)
   local left = F.measureSideSeat(art, "left", clock, Rl)
   if not left then return nil end
   local out = {}
@@ -4121,7 +4765,7 @@ function F.measureSeatFacing(art, facing, clock, R)
     for k, v in pairs(F.riderSpec(R)) do spec[k] = v end
     spec.layered = true
     spec.tailUp = F.tailUp(art)
-    spec.back = F.backOf(art)
+    spec.back = F.backOf(art) or spec.behind
     spec.middle = F.middleOf(art)
     spec.downHide = F.downHideOf(art)
     spec.shell = art.style ~= "pmd" and F.shellOf(art) or nil
@@ -4457,24 +5101,8 @@ end
 function F.submenu(game, list, mon, ctx)
   local A = arm()
   if type(list) ~= "table" or not A or (ctx and ctx.battle) then return list end
-  -- (1.3.0) TRUE SPECIES: a Pokemon too small to carry the player has no FLY
-  -- (2'06") or SURF (2'00") row of any kind, the game's own included
-  if type(mon) == "table" then
-    local smallFly = not F.bigEnough(mon, "fly")
-    local smallSurf = not F.bigEnough(mon, "surf")
-    if smallFly or smallSurf then
-      local kept = {}
-      for _, row in ipairs(list) do
-        local mv = nil
-        if type(row) == "table" then
-          local okM, m = pcall(A.rowMove, row)
-          if okM then mv = m end
-        end
-        if not ((mv == "FLY" and smallFly) or (mv == "SURF" and smallSurf)) then kept[#kept + 1] = row end
-      end
-      list = kept
-    end
-  end
+  -- (1.9.9: TRUE SPECIES has no say here. The game's own FLY, to a town on the map, and its
+  -- own SURF are for whoever knows them; only FLIGHT, below, asks for the size)
   -- the Pokemon whose menu this is: if its SURF row is picked, it carries
   -- the surf ride (a menu with no SURF row forgets any earlier pick)
   local hasSurf = false
@@ -4534,6 +5162,14 @@ function F.askTwice(ask, onChoose)
   end)
 end
 
+-- (1.9.9) in a forest there is only the free flight to ask for: the town map
+-- is no way out of one (Viridian Forest in Red / Blue / Yellow, Ilex Forest)
+local function inForest(A)
+  if not (A and A.forest) then return false end
+  local ok, yes = pcall(A.forest)
+  return ok and yes == true
+end
+
 local function takeOff(game, mon)
   local A = arm()
   V.try("flight.close_menus", A.closeMenus, game)
@@ -4541,6 +5177,9 @@ local function takeOff(game, mon)
   if not okB then
     V.warn("flight.begin", err)
     F.abort("failed")
+  elseif err == false and inForest(A) then
+    -- (nothing drawn to fly on, and the town map is no way out of here)
+    if A.fieldText then V.try("flight.refuse_forest", A.fieldText, F.CANT_FLY_HERE) end
   elseif err == false then
     -- (no follower mod to draw it: the game's own FLY, the town map)
     V.try("flight.map", A.mapFly, game, mon)
@@ -4611,6 +5250,10 @@ function F.select(game, mon)
     townMap(game, mon)
     return
   end
+  if inForest(A) then
+    takeOff(game, mon)
+    return
+  end
   local okP, err = pcall(A.prompt, game, F.PROMPT, function(choice)
     if choice == 1 then
       takeOff(game, mon)
@@ -4677,17 +5320,6 @@ function F.install()
   local mod = V.mod
   -- above QoL Comp and every other row-adding mod (they run inside this
   -- wrap), so FLY rows they add without the move are seen too
-  -- (1.3.0) TRUE SPECIES: the game's own FLY and SURF (a Surf prompt at the
-  -- water, FLY's checks, a mod's way in) never pick a Pokemon too small to
-  -- carry the player; another in the party that knows the move, if any
-  mod.hooks:wrap("fieldmove.eligibility", function(nxt, moveId, ectx, ...)
-    local who = nxt(moveId, ectx, ...)
-    local ok, out = pcall(F.eligible, who, moveId, ectx)
-    if ok then return out end
-    V.warnOnce("flight.eligibility", out)
-    return who
-  end, 100)
-
   mod.hooks:wrap("ui.party.submenu", function(nxt, game, items, mon, ctx)
     local list = nxt(game, items, mon, ctx)
     local ok, out = pcall(F.submenu, game, list, mon, ctx)
@@ -4713,8 +5345,22 @@ function F.install()
   end, 100)
   mod.hooks:wrap("save.write", function(nxt, ...)
     if F.airborne() then return false end
-    if not F.perched() then return nxt(...) end
-    if not F.groundForSave() then return false end
+    local A = arm()
+    -- (1.9.9) ...and beside it where the player really is: with Free Roam still
+    -- there the game goes on up there (F.restand)
+    local up = V.try("flight.save_up", F._upNow)
+    if not F.perched() and A and A.stray and A.stray() then
+      -- (on a map that is only there with this mod)
+      F.restoreAfterSave()
+      S.saveRestore = A.saveStray()
+      if not S.saveRestore then return false end
+    elseif not F.perched() then
+      if not (up and up.aside and F.asideForSave()) then
+        F._keepUp(nil)
+        return nxt(...)
+      end
+    elseif not F.groundForSave() then return false end
+    F._keepUp(up)
     local ok, r = pcall(nxt, ...)
     -- refused further down (or failed): put the player back at once
     if not ok or r == false then F.restoreAfterSave() end
@@ -4752,7 +5398,9 @@ function F.install()
           F.endPerch(reason)
           dropSurf()
           SR.pending = nil
+          S.upStory, S.story, S.footTold, S.restand, S.stoodOn, S.high = nil, nil, nil, nil, nil, nil
         end
+        if name == "save.loaded" then V.try("flight.restand", F.restand) end
       end)
     end
     -- the save has its snapshot: back into the air
@@ -4837,11 +5485,16 @@ function F.frame(input)
   if V.ride and V.ride.frame then V.try("ride.frame", V.ride.frame, input) end
   V.try("flight.veto", F.vetoTouchBattles)
   F.restoreAfterSave()
-  if S.phase == "idle" and not S.perch then V.try("flight.stood_on_top", F._stoodOnTop) end
+  if S.restand then V.try("flight.restand", F._restandTry) end
+  if S.phase == "idle" and not S.perch then
+    V.try("flight.stood_on_top", F._stoodOnTop)
+    V.try("flight.stand", F._stand)
+  end
   if S.perch and S.phase == "idle" then
     V.try("flight.ground", F._ground.frame, input)
     V.try("flight.perch", perchFrame)
-  end
+    if S.perch then V.try("flight.perch_press", F._perchPress, input) end
+  else restless = true end
   V.try("flight.quick", F._quickFrame)
   -- (switching FLIGHT off mid-air never drops the player: it only stops the
   -- next takeoff)

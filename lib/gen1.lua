@@ -311,8 +311,11 @@ function M.install()
     local basePace, frames = paceOf(p, facing)
     local foot = C.footFactor(V.option("truePace", false) == true,
       not (Game.save and Game.save.onBike) and not p.surfing, frames)
-    -- RIDE (1.2.1): on the follower's back, 1.2x the walk, whatever the run
+    -- RIDE (1.2.1): on the follower's back, 5.3 tiles a second, whatever the run
     if V.ridePace then foot = V.ridePace(frames, foot) end
+    if p.surfing and not (Game.save and Game.save.onBike) then
+      foot = C.surfPace(V.option("truePace", false) == true) / basePace
+    end
     local pace = basePace * foot
     V.followPace, V.followNative = pace, basePace
     -- Constant speed in every direction (unit heading * pace): a diagonal moves
@@ -625,6 +628,29 @@ function M.install()
 
   -- a map edge: the engine's own connection, its landing cell taken as it is
   -- (the air does not care what is below), riding the body's sideways offset
+  -- (1.9.9) the map over that edge, and the world as the story's look at it
+  -- needs it (lib/story)
+  Arm.ahead = function(dir)
+    local ow = owNow()
+    local conn = ow and ow.map and ow.map:connection(COMPASS[dir])
+    if not conn then return nil end
+    -- ...and the cell come to there
+    local def, p, off = gameOf().data.maps[conn.map], ow.player, (conn.offset or 0) * 2
+    if not (def and p and def.width and def.height) then return conn.map end
+    if dir == "up" then return conn.map, p.cellX - off, def.height * 2 - 1
+    elseif dir == "down" then return conn.map, p.cellX - off, 0
+    elseif dir == "left" then return conn.map, def.width * 2 - 1, p.cellY - off end
+    return conn.map, 0, p.cellY - off
+  end
+  Arm.story = function(aside)
+    local ow, Game = owNow(), gameOf()
+    if not (ow and ow.map and Game.data and Game.save) then return nil end
+    return V.require("story").gen1({ data = Game.data, save = Game.save, can = function(move) return Arm.moveMon(move) ~= nil end, here = function()
+      local p, last = ow.player, ow.lastOutdoor
+      if aside then return nil end
+      return ow.map.id, p.cellX, p.cellY, p.surfing == true, last and last.id or nil
+    end })
+  end
   Arm.cross = function(dir)
     local ow = owNow()
     local p = ow and ow.player
@@ -645,7 +671,7 @@ function M.install()
     if not ok then error(crossed, 0) end
     if crossed and p.moving then
       -- the seam step at flying speed (a cell at F.PACE)
-      p.stepFramesCur = math.max(1, math.floor(16 / ((F and F.PACE) or 2) + 0.5))
+      p.stepFramesCur = math.max(1, math.floor(16 / ((F and F.pace and F.pace()) or 2) + 0.5))
       startAt(p, along)
       seam = { dir = dir, perp = perp, tx = p.targetX, ty = p.targetY, player = p }
     end
@@ -792,8 +818,17 @@ function M.install()
   Arm.surfMon = function()
     local ow = owNow()
     if not (ow and type(ow.partyKnows) == "function") then return nil end
-    local ok, mon = pcall(ow.partyKnows, ow, "SURF")
+    return Arm.moveMon("SURF")
+  end
+  -- who in the party can use a field move now (the engine's check, its Badge
+  -- with it; another mod may say that it takes none: lib/hm)
+  Arm.moveMon = function(move)
+    local ow, Game = owNow(), gameOf()
+    local ok, mon = pcall(ow.partyKnows, ow, move)
     if ok and type(mon) == "table" then return mon end
+    if V.fieldMoves and V.require("hm").free(move) then
+      return V.fieldMoves.eligibleMon(V.fieldMoves.arm(), Game, Game.save.party, move)
+    end
     return nil
   end
   Arm.surfLandable = function(cx, cy)
@@ -906,6 +941,12 @@ function M.install()
   Arm.flyRow = function(row, onSelect)
     return { label = row.label or require("src.core.Strings")("FLY"), onSelect = onSelect }
   end
+  -- (1.9.9) a forest is open to the sky, whatever the game files it under:
+  -- free FLIGHT inside Viridian Forest. (Not the town map: that is no way out.)
+  Arm.forest = function()
+    local ow = owNow()
+    return ow ~= nil and ow.map ~= nil and ow.map.id == "VIRIDIAN_FOREST"
+  end
   -- the game's own FLY checks (start_sub_menus.asm .fly): THUNDERBADGE, then
   -- outdoors
   Arm.gate = function(game, mon)
@@ -918,14 +959,14 @@ function M.install()
     local gates = FieldDefaults.constant(data, "hmBadges") or {}
     local badge = gates.FLY and gates.FLY.badge
     local inv = Game.save and Game.save.inventory or {}
-    if badge and not inv[badge] then
+    if badge and not inv[badge] and not V.require("hm").free("FLY") then
       return false, romText(data, "_NewBadgeRequiredText", nil)
     end
     local def = data.pokemon and data.pokemon[mon and mon.species]
     local name = (mon and mon.nickname) or (def and def.name) or "POKéMON"
     local MapMod = require("src.world.Map")
     local outside = MapMod.isOutside(ow.map.def, FieldDefaults.field(data, "outsideTilesets"))
-    if not outside then
+    if not outside and not Arm.forest() then
       return false, romText(data, "_CannotFlyHereText", nil, name)
     end
     return true
@@ -1474,21 +1515,49 @@ function M.install()
     PlayerCls.freeRoamDrawHook = true
   end
 
+  -- (up on a range nobody walks to: no ledge down into what the story hasn't opened)
+  local Ledges = V.try("gen1.ledges", require, "src.world.Collision")
+  if type(Ledges) == "table" and type(Ledges.ledgeLanding) == "function" and not Ledges.freeRoamLedgeHook then
+    local innerLedge = Ledges.ledgeLanding
+    Ledges.ledgeLanding = function(map, ledges, x, y, dir, ...)
+      local tx, ty, more = innerLedge(map, ledges, x, y, dir, ...)
+      local F, ow = V.flight, owNow()
+      if tx and F and F.state and F.state.high and ow and map == ow.map and ow.player and x == ow.player.cellX and y == ow.player.cellY then
+        if map:inBounds(tx, ty) then
+          if not F.footStep(tx, ty) then return nil end
+        else
+          local to = Arm.ahead and Arm.ahead(dir)
+          if to and F.footGo(dir, to) == false then return nil end
+        end
+      end
+      return tx, ty, more
+    end
+    Ledges.freeRoamLedgeHook = true
+  end
   -- A map connection crossed (by the free walk or the grid walk): the free
   -- follower carries its trail into the new map's coordinates (lib/follow).
   if type(OverworldState.crossConnection) == "function" and not OverworldState.freeRoamSeamHook then
     local innerCross = OverworldState.crossConnection
-    function OverworldState:crossConnection(...)
+    function OverworldState:crossConnection(dir, conn, ...)
+      -- (up on a range, the edge to a map that the story hasn't opened)
+      local F, up = V.flight, nil
+      if F and F.footGo and type(conn) == "table" and conn.map and self == owNow() then
+        local go, high = V.try("flight.foot_go", F.footGo, dir, conn.map)
+        if go == false then return false end
+        up = high and conn.map or nil
+      end
       V.seamSerial = (V.seamSerial or 0) + 1
-      return innerCross(self, ...)
+      local a, b, c = innerCross(self, dir, conn, ...)
+      if a and up then F.footWent(up) end
+      return a, b, c
     end
     OverworldState.freeRoamSeamHook = true
   end
 
   -- The party follower (Yellow's Pikachu, Vivid Worlds OG's companion on
-  -- the same seam, or Untamed Tohjo's own follower NPC). FOLLOWER = FREE
-  -- (lib/follow): it walks the player's real path, off the grid. FOLLOWER =
-  -- GRID: 0.5.24's governor (lib/core's C.followerGovernor) -- each grid
+  -- the same seam, or Untamed Tohjo's own follower NPC). With
+  -- FREE ROAM on (lib/follow) it walks the player's real path, off the grid.
+  -- Where lib/follow doesn't have it: 0.5.24's governor (lib/core's C.followerGovernor) -- each grid
   -- step timed to land as the player moves on, a step back through the
   -- player held while they cross over it. Gen 1 steers that grid step by
   -- the follower's facing, so its facing is left to the engine there, and
