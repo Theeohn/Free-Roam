@@ -1,5 +1,6 @@
 -- Free Roam: omni-directional movement on the ordinary 2D overhead map, for
--- Generation 1, 2 and 3 of the recomp.
+-- Generation 1, 2 and 3 of the recomp, and (1.9.9) for HeartGold and SoulSilver,
+-- whose arm is lib/gen4 with files of its own (see the end of the options).
 --
 -- The engine walks a grid -- a fixed number of frames per cell, four
 -- directions, input locked mid-step. This mod replaces that WALK and nothing
@@ -52,6 +53,55 @@
 
 local mod = ...
 
+-- ------- which generation are we on?
+--
+-- GameVersion is generation-neutral (it is what the loader itself reads to
+-- pick a compat arm), so requiring it is safe on every boot. Absent / failing
+-- reads as Gen 1, the engine's own default.
+local function generation()
+  -- the loader stamps the boot's generation on the mod object (the same
+  -- value it built itself from GameVersion); GameVersion is the fallback
+  -- for engines that predate the field
+  local stamped = tonumber(mod.generation)
+  if stamped and stamped >= 1 and stamped <= 4 then return stamped end
+  local ok, GameVersion = pcall(require, "src.core.GameVersion")
+  if ok and GameVersion and type(GameVersion.generation) == "function" then
+    local n = GameVersion.generation()
+    if n == 2 or n == 3 or n == 4 then return n end
+  end
+  return 1
+end
+local GENERATION = generation()
+
+-- ------- one mod for every generation (1.9.9)
+--
+-- The DS games only load mods made for the third version of the mod API. On the
+-- games before them that version hands every hook and event over in a form of
+-- its own; what this mod's arms were written and tested on is the form the
+-- engine itself passes round. So there they get the engine's own two buses,
+-- under this mod's name, and nothing else about them changes.
+if GENERATION < 4 and (tonumber(mod.api) or 3) >= 3 then
+  local okR, Runtime = pcall(require, "src.mods.Runtime")
+  if okR and type(Runtime) == "table" and Runtime.hooks and Runtime.events then
+    local id = mod.id or "Free-Roam"
+    local own = "mod." .. id .. "."
+    local inner = mod
+    mod = setmetatable({
+      hooks = {
+        wrap = function(_, name, fn, priority) return Runtime.hooks:wrap(name, fn, priority, id) end,
+      },
+      events = {
+        on = function(_, name, fn, priority) return Runtime.events:on(name, fn, priority, id) end,
+        once = function(_, name, fn, priority) return Runtime.events:once(name, fn, priority, id) end,
+        emit = function(_, name, payload)
+          assert(type(name) == "string" and name:sub(1, #own) == own, "a mod's event is named after it")
+          return Runtime.events:emit(name, payload)
+        end,
+      },
+    }, { __index = inner, __newindex = inner })
+  end
+end
+
 -- ------- the mod namespace
 --
 -- lib/ modules are loaded with mod:read + load, the sandbox-approved way: a
@@ -77,16 +127,14 @@ function V.require(name)
   return value
 end
 
--- ------- options (shared by every arm)
-mod.options:define({
+-- ------- options (the same on every game)
+local rows = {
   { key = "enabled",   label = "FREE ROAM",     type = "toggle", default = true },
   { key = "analog",    label = "STICK 360",     type = "toggle", default = true },
   { key = "diagonals", label = "KEY DIAGONALS", type = "toggle", default = true },
   { key = "touchpad",  label = "TOUCHPAD",      type = "choice", default = "360",
     choices = { { "DEFAULT", "default" }, { "DIAGONAL", "diagonal" }, { "360", "360" } } },
   { key = "truePace",  label = "TRUE PACE",     type = "toggle", default = false },
-  { key = "follower",  label = "FOLLOWER",      type = "choice", default = "free",
-    choices = { { "FREE", "free" }, { "GRID", "grid" } } },
   -- FLY from the party menu asks FLIGHT (fly over the overworld, off the
   -- grid: lib/flight) or MAP (the game's own FLY); OFF keeps the game's FLY
   { key = "flight",    label = "FLIGHT",        type = "toggle", default = true },
@@ -97,7 +145,8 @@ mod.options:define({
   -- ridden, under 2'06" can't fly you (FLIGHT, or the game's own FLY), under
   -- 2'00" can't surf you (lib/size); OFF: any size carries you
   { key = "trueSpecies", label = "TRUE SPECIES", type = "toggle", default = true },
-})
+}
+mod.options:define(rows)
 
 -- ------- logging
 --
@@ -157,27 +206,85 @@ function V.option(key, default)
   return value
 end
 
--- ------- which generation are we on?
---
--- GameVersion is generation-neutral (it is what the loader itself reads to
--- pick a compat arm), so requiring it is safe on every boot. Absent / failing
--- reads as Gen 1, the engine's own default.
-local function generation()
-  -- the loader stamps the boot's generation on the mod object (the same
-  -- value it built itself from GameVersion); GameVersion is the fallback
-  -- for engines that predate the field
-  local stamped = tonumber(mod.generation)
-  if stamped == 1 or stamped == 2 or stamped == 3 then return stamped end
-  local ok, GameVersion = pcall(require, "src.core.GameVersion")
-  if ok and GameVersion and type(GameVersion.generation) == "function" then
-    local n = GameVersion.generation()
-    if n == 2 or n == 3 then return n end
-  end
-  return 1
-end
-
 V.core = V.require("core")
-V.generation = generation()
+V.generation = GENERATION
+
+-- ------- HeartGold and SoulSilver (1.9.9)
+--
+-- Their field is a 3D one with a camera, a motion and heights of its own, and
+-- hands all of that to one arm: nothing of the older games' FLIGHT, seats or
+-- smooth scroll is loaded.
+if V.generation == 4 then
+  local arm = V.require("gen4")
+  local ok, err = pcall(arm.install)
+  if not ok then
+    pcall(arm.remove)
+    V.warn("install", err)
+  end
+  -- (the engine's own functions are put back when the game is left)
+  mod.events:on("session.ending", function() arm.remove() end)
+  mod.exports.version = "1.9.9"
+  mod.exports.generation = 4
+  mod.exports.hmBadges = { rule = V.require("hm").rule, needed = function(move) return not V.require("hm").free(move) end }
+  mod.exports.takeoff = arm.takeoff
+  mod.exports.fieldMoves = true
+  -- the same questions every other game's mod can ask (see below)
+  local S = function() return arm.state or {} end
+  mod.exports.active = function()
+    return S().game ~= nil and S().game.player ~= nil and arm.free(S().game) and true or false
+  end
+  mod.exports.position = function()
+    local s = S()
+    local at = s.fly or s.perch or s.body
+    if at then return at.x * 16 + 8, at.z * 16 + 8 end
+  end
+  mod.exports.follower = function()
+    local m = S().mate
+    if m then return m.x * 16 + 8, m.z * 16 + 8, m.dir end
+  end
+  local airborne = function() return S().fly ~= nil end
+  mod.exports.flight = {
+    enabled = function() return V.option("flight", true) ~= false end,
+    airborne = airborne,
+    phase = function()
+      local f = S().fly
+      return f and (f.phase == "land" and "descend" or f.phase) or "idle"
+    end,
+    mount = function()
+      local f = S().fly
+      return f and { species = f.mon.species, art = "game", style = "HG/SS" } or nil
+    end,
+    altitude = function() local f = S().fly return f and math.max(0, f.y - (f.below or 0)) or 0 end,
+    quick = arm.quick,
+    perch = function() local at = S().perch return at and at.kind or nil end,
+  }
+  mod.exports.isFlying = airborne
+  mod.exports.ride = {
+    riding = function() return S().ride ~= nil end,
+    rideable = function(mon) return arm.carries(mon, "ride") end,
+    start = function(mon)
+      local game = S().game
+      for slot, own in ipairs(game and game.player and game.player.party or {}) do
+        if own == mon then return arm.ride(game, slot) end
+      end
+      return false
+    end,
+    stop = function() if S().game then arm.dismount(S().game) end end,
+    carries = function(mon, kind) return arm.carries(mon, kind) end,
+    canCarryFly = function(mon) return arm.canFly(mon) end,
+  }
+  -- the phone's d-pad as an 8-way / 360 heading (TOUCHPAD)
+  V.try("touch install", function() V.require("touch").install() end)
+  -- Kanto Gear's Flight app. (All it wants of FLIGHT is these three)
+  V.flight = { enabled = mod.exports.flight.enabled, quick = arm.quick, Mount = { find = function(id)
+    local okF, found = pcall(mod.find, id)
+    return okF and type(found) == "table" and type(found.exports) == "table" and found or nil
+  end } }
+  V.flightArm = arm
+  V.try("gear install", function() V.require("gear").install() end)
+  mod.exports._internal = { core = V.core, generation = 4, arm = arm, warnings = V.warnings }
+  do return end
+end
 
 -- FLIGHT (1.0.0): generation-neutral, handed an adapter by the arm below.
 -- Loaded first so each arm can wire its seams to it; a failure here leaves
@@ -318,11 +425,14 @@ if V.flight then
 end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.6.3"
+mod.exports.version = "1.9.9"
 -- (Free Roam adds field-move rows itself: another mod that does the same can
 -- stand back while this is true)
 mod.exports.fieldMoves = V.fieldMoves ~= nil
 mod.exports.generation = V.generation
+-- (1.9.9) a mod that lets field moves be used without their Badge says so here,
+-- and FLIGHT, landing to surf and the Story-progress block go by it (lib/hm)
+mod.exports.hmBadges = { rule = V.require("hm").rule, needed = function(move) return not V.require("hm").free(move) end }
 mod.exports.active = function()
   return V.option("enabled", true) ~= false and arm.active ~= nil and arm.active()
 end

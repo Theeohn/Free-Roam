@@ -3,6 +3,128 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.9.9] - 2027-01-01
+
+One mod for thirteen games: HeartGold and SoulSilver join the eleven others.
+
+### Added
+- **HeartGold and SoulSilver**: walk, cycle, surf and fly in any direction, land
+  on roofs, rocks and clifftops, ride your partner or fly on it from its own talk.
+  Everything the older games' Free Roam has is in it: every option (STICK 360, KEY
+  DIAGONALS, TOUCHPAD, TRUE PACE, FLIGHT, SURF RIDE, TRUE SPECIES), field
+  moves from the TMs and HMs in the Bag, your own Pokémon under you on the water,
+  your partner beside you on a roof, the menu, the rod and MAP in the air, changing
+  your mind on the way down, the dip where there is no landing, riding in caves and
+  in buildings that let Pokémon in, and Kanto Gear's Flight app. No follower mod is
+  needed: the game has the art. (Achievements don't count there yet.)
+- **You ride on the back, never on the head, on every HG/SS sprite, in every game**
+  (the game's own in HeartGold and SoulSilver, Wilds of Hoenn's and Vivid Worlds OG's in the
+  others). Riding, flying and surfing, in all four directions: behind the head, before or
+  between the wings, on the shells. Only what has no head up there carries you on its very
+  top: balls, a mushroom, a whale, Metagross. All 493 looked at, and sorted by the body
+  shapes and flying seats in Wilds of Hoenn's own species lists, which also place 494 to 1034.
+- **Works with Wooble's mods in HeartGold and SoulSilver** (Wilds of Hoenn 2.5.0, WoobOS
+  2.0.2, WoobleDex 2.0.1, WoobleSpawns 1.0.0, WoobleView 1.0.1, g9 battle sprites 1.14.0),
+  none of them needed. Wilds of Hoenn's partner walks off the grid with you and stands
+  beside you on a roof, its talk menu gains Ride and Fly, and you ride, fly and surf on
+  its art, in its Sprite Style and at its Species Sizes. Its wild Pokémon can't start a
+  battle with you in the air or on a roof.
+- **Kanto Gear 5.1.1's beta for HeartGold and SoulSilver**: the Flight app is in its Silph
+  Store there too, and takes off and lands with one touch.
+- **The mountains between Johto and Kanto (Gold, Silver, Crystal, HeartGold,
+  SoulSilver).** South of the
+  Indigo Plateau, in the middle of Route 28, Route 26 and Route 22, the games have
+  nothing you could fly over. It's clifftop now, made of the
+  game's own cliffs, with the three gates standing at the foot of it as in Gold,
+  Silver and Crystal: fly straight across, or land. It opens with Route 26. You can
+  walk about up there too: the edge to a route that isn't open yet holds you.
+- **Story-progress block, in every game.** A flight is held in the air where the
+  story's way ends: at the edge of a map that can't be got to yet, and inside a map
+  at whoever or whatever blocks the road (Sudowoodo, Snorlax, a guard, a scene that
+  waits). It doesn't come down on ground that can't be got to yet either. No list
+  of roadblocks: the mod looks where a walk or a swim can go right now, so a way
+  opens by itself. For water, trees, rocks and waterfalls the key is a Pokémon in
+  your party that can use the move, and the move's Badge. Every town you can FLY to
+  and every map you've stood on stays open. Roofs, rocks and clifftops are landed
+  on as before.
+- **All of a mountain range is yours**, in every game: land on it wherever nothing is in
+  the way and walk about up there. Only the one step that would lead somewhere the story
+  hasn't opened is held (the edge to a closed route, a ledge down behind a roadblock, a
+  closed cave's mouth, a spot where a scene waits). A save up there keeps you there.
+- **Badge rules of other mods.** A mod that lets field moves be used without their
+  Badge can say so (`exports.hmBadges`, see `lib/hm.lua`), and FLIGHT, landing on
+  water to surf and the Story-progress block go along.
+- **A on a roof or a rock takes off again**, on the Pokémon that brought you up
+  there. B still lands. A clifftop is ground like any other: take off from the
+  party menu, your follower or Kanto Gear.
+- **FLIGHT inside Viridian Forest (Red, Blue, Yellow) and Ilex Forest (Gold, Silver,
+  Crystal)**. The shrine in Ilex Forest can be landed on.
+- **Achievement: Time Traveler?** (Gold, Silver, Crystal): land on that shrine.
+- **Achievement: A Whole New World** (Gold, Silver, Crystal, HeartGold, SoulSilver): fly
+  between Johto and Kanto over those mountains. Recomp Achievements isn't made for
+  HeartGold and SoulSilver yet: there the game itself says so, and the save keeps it.
+- **A save up high keeps you there.** On a roof, a rock or a clifftop, in every game.
+  The save itself still has you on the ground beside it, so it loads without Free Roam.
+
+### Changed
+- Needs a version of the recomp with mod API 3.
+- **New speeds, in every game**: flying 7 tiles a second, surfing 6.3, riding 5.3 (walking is
+  3.75).
+- **TRUE PACE slows flying, surfing and riding too**, by as much as it slows a run: 5.1, 4.6
+  and 3.9 tiles a second.
+- **One spot on the Pokémon's back, whichever way it goes**, on the HG/SS and the PMD sprites,
+  in every game. Each direction used to be measured by itself, so going away from you, you sat
+  on a long neck or a head while side on you were on the back (Arceus, Amaura, Mudsdale ...).
+  Now it's as on a horse: what goes on all fours carries you over the middle of its legs, its
+  neck and head in front of you; going away, you see its rump and you at the same height as
+  side on; coming toward you, its head and neck are before you. All 1,025 species, both styles,
+  with Wilds of Hoenn's Species Sizes ON and OFF.
+- **PMD sprites: every species' seat checked** on the real art (the official sprites out of
+  Explorers of Sky and PMDCollab's for the rest, 1,025 species, all four directions). Whoever
+  stands like a person there (Kangaskhan, Gardevoir, Blaziken, Quagsire ...) carries you on
+  its back behind the head, as on the HG/SS sprites. You sit on Solgaleo's back, not off the
+  end of it, and as high facing left as facing right on everyone (Nidoking, Luxray, Arceus
+  and some others were uneven). The HG/SS sprites of 494 to 1025 were gone through as well.
+- **The FOLLOWER option is gone: the follower goes with FREE ROAM**, in every game. ON, it
+  walks off the grid as you do. OFF, you're both back on the grid.
+- **TRUE SPECIES is about FLIGHT, the surf ride and Ride only**, in every game. The
+  game's own FLY to a town and its own SURF work with a Pokémon of any size again. FLY
+  on one too small for FLIGHT goes straight to the town map.
+- **HeartGold and SoulSilver, checked in the real games** (both played from New Game to
+  Red with Free Roam there): the flight is two tiles higher than first planned, waterfalls,
+  whirlpools and Rock Climb walls count as ways for the Story-progress block, no landing
+  in the water by Olivine's pier posts or in National Park's fountain, and a corner
+  beside a stair no longer holds you.
+- **The Story-progress block knows its surroundings sooner** in the big games: out of
+  doors first, and whoever merely stands about is told from a roadblock at once.
+- **The Forbidden Zone** means the same in all eleven games: inside the map, outside
+  the play area. A plateau nobody can walk onto, water behind rocks nobody can swim
+  past. It is found from the whole world's own steps now. Before, a map's whole edge
+  counted as a way in, so much of what is cut off there never counted.
+- **Fine, Stay Up There** counts for a save on anything you can land on up high, not
+  only a roof or a rock.
+- **A landing sets no scene off.** You're put down where you are, and a scene
+  that waits there starts once you walk into it.
+
+### Removed
+- **Achievement: No Pets Allowed.** Big Pokémon stay out of a Pokémon Center as it is.
+
+### Fixed
+- **Field moves ask for the Badge in Red, Blue and Yellow too** when the Pokémon
+  knows the move itself. (A mod that lets them go without still does.)
+
+### Internal
+- `lib/clifftop_ds.lua`: that clifftop. The file holds heights only; the tiles
+  are copied out of the player's own game when they are first drawn.
+- `lib/clifftop_gsc.lua`: the same for Gold, Silver and Crystal, a map of its own
+  that is joined to the four routes when the game's maps are loaded.
+- `lib/story.lua`: the look at what is open, with one world for each generation;
+  the arms hand theirs over in `Arm.story`, and the map and cell over an edge in
+  `Arm.ahead`. Every step has a price: 0 open now, 1 past a person or a scene, 2 past
+  what a field move is missing for.
+- `main.lua`: the older games' arms get the engine's own hooks and events, as they
+  did under mod API 2.
+
 ## [1.6.3] - 2026-12-27
 
 ### Fixed

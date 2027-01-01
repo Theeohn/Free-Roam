@@ -3,14 +3,15 @@
 Walk, run, cycle and surf in any direction on the normal overhead map, instead
 of one tile at a time, and (new in 1.0.0) **fly**: ride the Pokémon you choose
 for FLY over the overworld, off the grid, and land wherever you could walk.
-Works on **Gen 1, Gen 2 and Gen 3**, all 11 games. The camera and view are
-unchanged: same flat 2D overworld, just no longer locked to the grid.
+Works on **Gen 1, Gen 2 and Gen 3**, all 11 games, and (new in 1.9.9) on
+**HeartGold and SoulSilver**: one mod for all thirteen. The camera and view are
+unchanged, just no longer locked to the grid.
 
 - **Keys / d-pad:** eight directions. Hold two together for a true 45° diagonal.
 - **Left stick:** a full 360°.
 - **Phone touch d-pad:** eight directions or a full 360° (see `TOUCHPAD`).
 - **Constant speed:** the stick sets the direction, not the speed.
-- **Bike, running shoes and Surf:** work at their usual speed, and so do other
+- **Bike and running shoes:** work at their usual speed (Surf has a speed of its own, below), and so do other
   mods that change walking speed.
 - **Your follower Pokémon walks free too:** it follows the exact path you
   walked, at your speed, about 1.4 tiles behind, in any direction and around any
@@ -30,7 +31,7 @@ unchanged: same flat 2D overworld, just no longer locked to the grid.
 Free Roam needs none of these. Each one it finds, it works with:
 
 - **[Recomp Achievements](https://github.com/ElvieBlooms/recomp_achievements)**
-  gives Free Roam its own **FREE ROAM** tab of 28 achievements, for roofs,
+  gives Free Roam its own **FREE ROAM** tab of 29 achievements, for roofs,
   flight, surfing and riding (see [Achievements](#achievements)).
 - The follower mods put a Pokémon behind you. Free Roam walks it off the
   grid with you, and its talk gains **Ride** (and **Fly**, when it can use
@@ -71,10 +72,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.6.3.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.9.9.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.6.3.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.9.9.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -94,8 +95,9 @@ aren't.
 Either way, finish by enabling **Free Roam** in the Mod Manager (`F10`) or a
 profile.
 
-Supports Red/Blue/Yellow, Gold/Silver/Crystal, and
-Ruby/Sapphire/Emerald/FireRed/LeafGreen.
+Supports Red/Blue/Yellow, Gold/Silver/Crystal,
+Ruby/Sapphire/Emerald/FireRed/LeafGreen and HeartGold/SoulSilver. It needs a
+version of the recomp with mod API 3.
 
 ## Options
 
@@ -103,18 +105,17 @@ In the Mod Manager (`F10`) → **Free Roam** → **OPTIONS**.
 
 | Option | Values | What it does |
 | --- | --- | --- |
-| `FREE ROAM` | ON / OFF | Turns the mod on or off. OFF gives you the normal grid walk back on the next frame, without restarting. |
+| `FREE ROAM` | ON / OFF | ON: you walk off the grid, in any direction, and so does the Pokémon following you. OFF: you're both back on the grid, tile by tile, on the next frame, without restarting. |
 | `STICK 360` | ON / OFF | ON: the left stick moves you in any direction. OFF: the stick acts like a d-pad (eight directions, or four with KEY DIAGONALS off). |
 | `KEY DIAGONALS` | ON / OFF | ON: holding two directions on the keys or d-pad walks a true diagonal. OFF: keys and d-pad go four ways only, but you still move freely between tiles rather than snapping to the grid. |
 | `TOUCHPAD` | DEFAULT / DIAGONAL / 360 | The on-screen d-pad on phones and tablets. DEFAULT: the game's own four directions. DIAGONAL: your thumb's angle picks one of eight directions. 360: you walk exactly where your thumb points, like a stick. Speed never depends on how far you push. |
-| `TRUE PACE` | OFF / ON | ON: walking and running are slower than the game's own pace (a tile takes 24 frames walking instead of 16, and 11 running instead of 8). The bicycle and surfing keep their normal speed. |
-| `FOLLOWER` | FREE / GRID | FREE: a follower Pokémon walks your real path off the grid, in any direction. GRID: it steps tile by tile behind you, as in 0.5.24. |
+| `TRUE PACE` | OFF / ON | ON: walking and running are slower than the game's own pace (a tile takes 24 frames walking instead of 16, and 11 running instead of 8). Flying, surfing and riding a Pokémon slow down by as much as a run does (7, 6.3 and 5.3 tiles a second become 5.1, 4.6 and 3.9). The bicycle keeps its speed. |
 | `FLIGHT` | ON / OFF | ON: FLY from the party menu asks FLIGHT (fly freely over the overworld, see [Flight](#flight)) or MAP (the game's own FLY). OFF: FLY is the game's own town map, as always, and none of Flight's features run. |
 | `SURF RIDE` | ON / OFF | ON: while surfing, the Pokémon you surf on is drawn under you (see [Surf ride](#surf-ride)). OFF: the game's own surf sprite, as always. |
-| `TRUE SPECIES` | ON / OFF | ON: a Pokémon too small to carry you can't: under 3'00" it can't be ridden, under 2'06" it can't fly you (FLIGHT or the game's own FLY), under 2'00" it can't surf you (see [Who can carry you](#who-can-carry-you)). OFF: any size carries you. |
+| `TRUE SPECIES` | ON / OFF | ON: a Pokémon too small to carry you can't: under 3'00" it can't be ridden, under 2'06" it can't take you up in FLIGHT, under 2'00" it isn't drawn under you on the water (see [Who can carry you](#who-can-carry-you)). The game's own FLY to a town and its own SURF never ask for a size. OFF: any size carries you. |
 
 `FREE ROAM`, `STICK 360` and `KEY DIAGONALS` start ON; `TOUCHPAD` starts on
-360; `TRUE PACE` starts OFF; `FOLLOWER` starts on FREE; `FLIGHT`,
+360; `TRUE PACE` starts OFF; `FLIGHT`,
 `SURF RIDE` and `TRUE SPECIES` start ON. Menus and everything else still read the d-pad the normal way.
 
 ## How it works
@@ -126,7 +127,7 @@ boulders, trainers, scripts and cutscenes. When you brush against a wall you
 slide along it instead of stopping dead. Each generation has its own movement
 code, so the mod hooks into the right one for the game you're playing.
 
-Surfing works the same way: on the water you move freely at Surf's own speed,
+Surfing works the same way: on the water you move freely, at 6.3 tiles a second in every game,
 and touching dry land steps you off as usual.
 
 ### Followers
@@ -172,7 +173,7 @@ the same distance from you instead of shaking by a pixel.
 The follower is handed back to the game (put down on its tile) whenever the
 game or its mod needs it: a cutscene or script that moves it, Yellow's Poké
 Center hop and its story scenes, Untamed Advanced's ball and talk. It is
-also handed back when `FOLLOWER` is set to GRID or `FREE ROAM` is OFF.
+also handed back when `FREE ROAM` is OFF: you both walk on the grid again.
 
 On diagonals the screen scrolls smoothly, the player sprite stays steady, and
 the walk animation is slowed slightly so it matches the actual speed. Walking
@@ -196,8 +197,8 @@ doesn't know when:
 The move then shows in its party menu, with its field moves. You still need
 the HM's badge. A move no TM/HM teaches (TELEPORT, SOFTBOILED, MILK DRINK)
 works only for a Pokémon that knows it. The menu still holds eight rows
-(CANCEL gives way first; B still backs out). With TRUE SPECIES on, FLY and
-SURF still turn away a Pokémon too small to carry you.
+(CANCEL gives way first; B still backs out). TRUE SPECIES has no say here: a
+Pokémon of any size FLYs you to a town and SURFs.
 
 This is QoL Comp's FIELD MOVES, now part of Free Roam. If QoL Comp's toggle
 is also on, Free Roam replaces its rows with its own, so a move is never
@@ -235,7 +236,7 @@ You're asked **FLIGHT** or **MAP**:
 | **A** (hold) | Fly faster |
 | START | The menu, as on foot |
 
-Speed is constant whatever way you fly: about 15% slower than the bicycle (1.69 pixels a frame, a tile every 9½ frames). (A held no longer speeds you up, as of 1.5.0.)
+Speed is constant whatever way you fly: 7 tiles a second, a little under the bicycle's 7.5. (A held no longer speeds you up, as of 1.5.0.)
 
 **Taking off.** The same checks as the game's own FLY, run by the game's own
 code: the badge FLY needs in that game (for example the Thunder Badge on
@@ -284,6 +285,35 @@ and the surf music starts. With no one to surf, or without the badge, it's a
 dip as before. Never onto a waterfall, a current or a whirlpool. Choose FLY
 to take off from the water again.
 
+#### Story-progress block
+
+New in 1.9.9, in every game. A flight can't skip the story. Where the way isn't
+open yet it is held in the air, and says "Story-progress block":
+
+- at the edge of a map you couldn't walk or swim to yet;
+- inside a map, at whoever or whatever blocks the road: Sudowoodo, Snorlax, a
+  guard, a scene that waits for you;
+- and B doesn't land you on ground you couldn't get to yet.
+
+Free Roam has no list of these places. It looks where a walk or a swim could go
+right now, so as soon as the story moves someone or plays a scene, the way is
+open. Water, trees, rocks and waterfalls are open when a Pokémon in your party can
+use the move and you have its Badge. Every town you can FLY to and every map
+you've stood on stays open. Roofs, rocks, clifftops and ground nobody can ever walk
+to are never blocked.
+
+There is no switch for it: nothing of the story can be skipped by flying. A landing
+sets no scene off either; one begins when you walk into it. Where a scene begins as
+soon as you come to a map, the map is closed to a flight until you've walked in. And
+what Free Roam can't make out counts as closed.
+
+**Between Johto and Kanto.** The square of mountains between Route 28, Route 26,
+Route 22 and the Indigo Plateau is clifftop you can fly over and land on, in Gold,
+Silver, Crystal, HeartGold and SoulSilver (the games have nothing there). It opens
+with Route 26: from then on you can land and walk all over the top. The edge to a
+route the story hasn't opened yet holds you, on foot as in the air, and says
+"Story-progress block".
+
 **Roofs, rocks and clifftops.** You can land on top of a building, on a
 rock wide and round enough to stand on, or on the flat top of a mountain or
 mesa that you can't walk onto, and walk around up there:
@@ -319,7 +349,8 @@ mesa that you can't walk onto, and walk around up there:
 - Up there you can only walk onto more of the same, so a roof's edges hold
   you in, and a rock is just its own tiles (a boulder's four). With
   GameShark's WALL WALK on you can walk off.
-- Choose FLY to take off again, or MAP to fly to a town.
+- **A** takes off again, on the Pokémon that brought you up there (1.9.9). Not
+  on a clifftop: that is ground like any other. FLY from the party menu works everywhere, and MAP flies to a town.
 - Nothing on the ground reaches you up there: no trainers, no wild battles,
   no talking to people below. Your follower comes back out beside you up
   there, just as it does after any landing, drawn over the roof with you,
@@ -327,10 +358,10 @@ mesa that you can't walk onto, and walk around up there:
 - A route gate's roof counts too, even where the map's seam cuts the
   building in two (the gate just outside New Bark Town: its roof is on
   Route 46, its wall on Route 29).
-- **Saving on a roof or a rock** records you on the nearest real ground
-  (up to 24 tiles away) that the game itself lets you stand on, even with
-  GameShark's WALL WALK on. So a save is always one the game can load as
-  normal, even if you later remove Free Roam.
+- **Saving up there keeps you there** (1.9.9): on a roof, a rock, a clifftop, or the
+  clifftop between Johto and Kanto. The save itself has you on the nearest real
+  ground, and Free Roam puts you back up when the game is loaded. Without Free Roam
+  you just start on that ground, so a save always loads as normal.
 
 Where the roofs come from:
 
@@ -381,10 +412,12 @@ ride along. Its art comes from the first of these you have installed:
 | --- | --- |
 | Ruby / Sapphire / Emerald / FireRed / LeafGreen | **Wilds of Hoenn** (HG/SS or PMD, in its own Sprite Style setting, with its rider seats), then **Untamed Advanced** |
 | Red / Blue / Yellow / Gold / Silver / Crystal | **Vivid Worlds OG** (HG/SS or GBC, in its own Sprite Style setting), then **Untamed Tohjo** (GBC) |
+| HeartGold / SoulSilver | the game's own walking Pokémon, all 493 with their forms and shiny colors (see [HeartGold and SoulSilver](#heartgold-and-soulsilver)) |
 
-**A follower mod is needed** (1.4.0): without one of these four, there's no
-riding, FLIGHT isn't offered (FLY is the game's own town map) and surfing
-looks as it does in the game. Party icons no longer stand in.
+**In the first eleven games a follower mod is needed** (1.4.0): without one of
+these four, there's no riding, FLIGHT isn't offered (FLY is the game's own town
+map) and surfing looks as it does in the game. Party icons no longer stand in.
+HeartGold and SoulSilver need none.
 
 So all three styles of overworld art, GBC, HG/SS and PMD, are covered. A Pokémon a dex mod adds flies with whichever of
 the above has art for it. Every Pokémon flies as itself: where Wilds of
@@ -471,7 +504,7 @@ Fliegen, Volar, Vol, Volo, Voar).
 
 It's offered while `FLIGHT` is on and a follower mod that can carry you is
 installed (Vivid Worlds OG or Untamed Tohjo on Gen 1 / 2, Wilds of Hoenn or
-Untamed Advanced on Gen 3). Kanto Gear looks when a game is loaded, so after
+Untamed Advanced on Gen 3; HeartGold and SoulSilver need none). Kanto Gear looks when a game is loaded, so after
 turning `FLIGHT` back on, load your save again if the app isn't there.
 
 ### Papermon
@@ -533,9 +566,40 @@ on a roof or rock;
 `reason` is `landed`, `perched`, `fly` (the game's own Fly took over),
 `warp`, `failed`, or the engine event that ended it.
 
+## HeartGold and SoulSilver
+
+New in 1.9.9. Everything above and below works there too, with nothing else
+installed: the Pokémon that walks behind you is the one you ride, and any
+Pokémon in your party has its walking picture in the game.
+
+- **Where you sit**: on the back, never on the head, whichever way you go. Behind the
+  head or the neck, before or between the wings, on the shell of Lapras and the turtles.
+  Only what has no head up there carries you on its very top: balls, a mushroom, a
+  whale, Metagross. Which kind of body a Pokémon has follows Wilds of Hoenn's species
+  list. The same sprites are sat on the same way in the other eleven games (Wilds of
+  Hoenn's and Vivid Worlds OG's HG/SS style).
+- **[Kanto Gear](#kanto-gear)** 5.1.1 and up runs there (its support is a beta): the
+  Flight app works as in the other games.
+- **Wooble's mods for HeartGold and SoulSilver** work with it, none of them needed.
+  Checked together with Free Roam in the real games: Wilds of Hoenn 2.5.0, WoobOS
+  2.0.2, WoobleDex 2.0.1, WoobleSpawns 1.0.0, WoobleView 1.0.1 and the g9 battle
+  sprites 1.14.0.
+  - The partner **Wilds of Hoenn** walks behind you goes off the grid with you, its
+    legs moving at your pace. Its talk menu gains **Ride** (and **Fly**) at the top,
+    on a roof as well.
+  - You ride, fly and surf on Wilds of Hoenn's own art, in its `Sprite Style`
+    (HG/SS or PMD) and at the size its Species Sizes gives the partner. PMD art is
+    sat on by the same seats as in the GBA games. A Pokémon it has no picture of is
+    drawn with the game's own.
+  - Its wild Pokémon can't start a battle with you in the air or up on a roof.
+  - While another mod has a message or a screen up, you stand still under it.
+- **Achievements** don't count there until Recomp Achievements supports the two
+  games.
+
 ## Riding
 
-New in 1.2.1. With a follower mod installed (Vivid Worlds OG, Wilds of
+New in 1.2.1. In HeartGold and SoulSilver, press **A** on your partner: after its
+talk you're asked, as below (with Wilds of Hoenn there, in its own menu). In the other games, with a follower mod installed (Vivid Worlds OG, Wilds of
 Hoenn, Untamed Tohjo, Untamed Advanced, or another that puts a Pokémon
 behind you), you can ride the Pokémon that follows you. None of them is
 needed: Free Roam finds each by its public exports and adds to what it
@@ -543,7 +607,8 @@ already does. Without one, nothing changes.
 
 Face your follower and press **A**, as you always would:
 
-- **Vivid Worlds OG** (Gen 1 / 2) and **Wilds of Hoenn** (Gen 3): their own
+- **Vivid Worlds OG** (Gen 1 / 2) and **Wilds of Hoenn** (Gen 3, HeartGold,
+  SoulSilver): their own
   follower menu (Interact / Role / Recall / Cancel) gains **Ride** at its
   top, and **Fly** above that when the Pokémon can use FLY.
 - **Untamed Advanced**, **Untamed Tohjo**, and any other follower mod: after
@@ -551,8 +616,8 @@ Face your follower and press **A**, as you always would:
   rows that apply).
 
 **Ride** puts you on its back. You walk as you always do, with the grid's
-rules (walls, grass, ledges, encounters, trainers), at **1.2× the walking
-pace**, with or without the running shoes. The Pokémon is drawn under you,
+rules (walls, grass, ledges, encounters, trainers), at **5.3 tiles a second**
+(a walk is 3.75), with or without the running shoes. The Pokémon is drawn under you,
 walking its own walk, with you seated on its back, so Emerald Lens and
 other player-sprite mods ride along. Where you sit is read from that
 Pokémon's own art (HG/SS, PMD, GBC or GBA), as it's drawn,
@@ -642,8 +707,11 @@ height:
 | | at least | too small |
 |---|---|---|
 | **Ride** (on foot) | 3'00" | Ride isn't offered |
-| **Fly** (FLIGHT, and the game's own FLY to the town map) | 2'06" | no FLY row on its party menu at all |
-| **Surf** (the game's own Surf, and the surf ride) | 2'00" | no SURF row; at the water, the game asks another Pokémon that knows Surf, or nobody |
+| **FLIGHT** | 2'06" | FLY goes straight to the town map, without asking FLIGHT or MAP |
+| **Surf ride** | 2'00" | you surf as the game draws it |
+
+Only these three ask for a size (1.9.9). The game's own FLY to a town and its own
+SURF work with a Pokémon of any size, as they do without Free Roam.
 
 With TRUE SPECIES off, any Pokémon carries you, whatever its size.
 
@@ -679,7 +747,7 @@ real heights, so the Pokédex heights are what counts.
 
 #### Can't fly you (under 2'06"): 395 species
 
-Neither in FLIGHT nor with the game's own FLY to the town map.
+In FLIGHT, that is. The game's own FLY to a town works for all of them that know it.
 
 **Generation I (42):** Bulbasaur 2'04", Charmander 2'00", Squirtle 1'08", Caterpie 1'00", Metapod 2'04", Weedle 1'00", Kakuna 2'00", Pidgey 1'00", Rattata 1'00", Raticate 2'04", Spearow 1'00", Pikachu 1'04", Sandshrew 2'00", Nidoran♀ 1'04", Nidoran♂ 1'08", Clefairy 2'00", Vulpix 2'00", Jigglypuff 1'08", Oddish 1'08", Paras 1'00", Diglett 0'08", Dugtrio 2'04", Meowth 1'04", Mankey 1'08", Growlithe 2'04", Poliwag 2'00", Bellsprout 2'04", Geodude 1'04", Magnemite 1'00", Shellder 1'00", Krabby 1'04", Voltorb 1'08", Exeggcute 1'04", Cubone 1'04", Koffing 2'00", Horsea 1'04", Goldeen 2'00", Ditto 1'00", Eevee 1'00", Omanyte 1'04", Kabuto 1'08", Mew 1'04".
 
@@ -699,7 +767,9 @@ Neither in FLIGHT nor with the game's own FLY to the town map.
 
 **Generation IX (43):** Sprigatito 1'04", Fuecoco 1'04", Quaxly 1'08", Lechonk 1'08", Tarountula 1'00", Nymble 0'08", Pawmi 1'00", Pawmo 1'04", Tandemaus 1'00", Maushold 1'00", Fidough 1'00", Dachsbun 1'08", Smoliv 1'00", Dolliv 2'00", Squawkabilly 2'00", Nacli 1'04", Naclstack 2'00", Charcadet 2'00", Tadbulb 1'00", Wattrel 1'04", Maschiff 1'08", Shroodle 0'08", Grafaiai 2'04", Bramblin 2'00", Capsakid 1'00", Rellor 0'08", Rabsca 1'00", Flittle 0'08", Tinkatink 1'04", Tinkatuff 2'04", Tinkaton 2'04", Glimmet 2'04", Greavard 2'00", Tatsugiri 1'00", Iron Bundle 2'00", Frigibax 1'08", Gimmighoul 1'00", Chi-Yu 1'04", Dipplin 1'04", Poltchageist 0'04", Sinistcha 0'08", Terapagos 0'08", Pecharunt 1'00".
 
-#### Can't surf you (under 2'00"): 261 species
+#### Not drawn under you on the water (under 2'00"): 261 species
+
+They surf all the same, as the game draws it.
 
 **Generation I (28):** Squirtle 1'08", Caterpie 1'00", Weedle 1'00", Pidgey 1'00", Rattata 1'00", Spearow 1'00", Pikachu 1'04", Nidoran♀ 1'04", Nidoran♂ 1'08", Jigglypuff 1'08", Oddish 1'08", Paras 1'00", Diglett 0'08", Meowth 1'04", Mankey 1'08", Geodude 1'04", Magnemite 1'00", Shellder 1'00", Krabby 1'04", Voltorb 1'08", Exeggcute 1'04", Cubone 1'04", Horsea 1'04", Ditto 1'00", Eevee 1'00", Omanyte 1'04", Kabuto 1'08", Mew 1'04".
 
@@ -723,7 +793,7 @@ Neither in FLIGHT nor with the game's own FLY to the town map.
 
 New in 1.2.0. With **Recomp Achievements**
 ([ElvieBlooms/recomp_achievements](https://github.com/ElvieBlooms/recomp_achievements))
-installed too, Free Roam adds 28 achievements of its own (12 of them for
+installed too, Free Roam adds 29 achievements of its own (11 of them for
 riding, new in 1.3.0), in their own
 **FREE ROAM** tab of the TROPHIES menu. Without Recomp Achievements nothing
 changes: Free Roam doesn't need it.
@@ -734,7 +804,7 @@ changes: Free Roam doesn't need it.
 | **Get Down From There!** | Land on a building's rooftop | all |
 | **Rooftop Regular** | Land on 25 different roofs in one game | all |
 | **Masked Menace** | Land on 50 different roofs in one game | all |
-| **Fine, Stay Up There** | Save on a roof or rock | all |
+| **Fine, Stay Up There** | Save on a roof, a rock, a clifftop or anything else you can land on up high | all |
 | **Splashdown** | Land on open water from a flight and surf on your Pokémon's back | all |
 | **Nice View Up Here** | Fly for 5 minutes without landing once | all |
 | **Tourist Trap** | Fly over the Safari Zone without landing (60 cells of it, one flight) | the GBA games |
@@ -746,6 +816,8 @@ changes: Free Roam doesn't need it.
 | **Perfect Balance** | Walk along 10 of the four-stone buoys in the water in one stay | Gold / Silver / Crystal |
 | **Aura Farming** | Land on a single rock with nothing but water around it | Gold / Silver / Crystal, Ruby / Sapphire / Emerald |
 | **The Forbidden Zone** | Fly over, and surf in, an area normal play can't reach (any two places, any time apart) | all |
+| **Time Traveler?** | Land on the shrine in Ilex Forest | Gold / Silver / Crystal |
+| **A Whole New World** | Fly between Johto and Kanto over the mountains that part them, in one flight | Gold / Silver / Crystal / HeartGold / SoulSilver (the game says so itself there, as Recomp Achievements isn't made for those two yet; your save keeps it) |
 
 Riding (1.3.0):
 
@@ -754,7 +826,6 @@ Riding (1.3.0):
 | **Bull in a China Shop** | Ride a Tauros, Miltank or Bouffalant inside a Poké Mart or department store (Celadon, Goldenrod, Lilycove) | all |
 | **Who's Blocking Now?** | Ride a Snorlax over the spot where the sleeping Snorlax blocked the way (Routes 12 and 16; Gold / Silver / Crystal: outside Diglett's Cave in Vermilion) | Red / Blue / Yellow, Gold / Silver / Crystal, FireRed / LeafGreen |
 | **Rock and Roll** | Ride an Onix or Steelix through Rock Tunnel (Gold / Silver / Crystal: or Union Cave; Ruby / Sapphire / Emerald: Granite Cave) | all |
-| **No Pets Allowed** | Ride an Arcanine inside a Pokémon Center | all |
 | **Where It Belongs** | Fly on Ho-Oh over Ecruteak City or on Lugia over the Whirl Islands (Route 41); Ruby / Sapphire / Emerald: on Rayquaza over Sky Pillar (Route 131) | Gold / Silver / Crystal, Ruby / Sapphire / Emerald |
 | **Whale Watching** | Surf on a Wailord | all |
 | **Ride Pager** | Ride a Tauros or Machamp, surf on a Lapras or Sharpedo, and fly on a Charizard (in FLIGHT), in any order | all |
@@ -802,10 +873,12 @@ How each is judged:
   water on every side. Red / Blue / Yellow and FireRed / LeafGreen have no
   rock you can land on out at sea (their sea rocks are the pointed kind), so
   it isn't on their lists.
-- **The Forbidden Zone**: out of bounds is ground or water on the map you're
-  on that can't be reached on foot, by Surf, by Cut or down a ledge from
-  where play enters the map (its warps and its connected edges). Both
-  halves are kept in your save, so they can come any time apart.
+- **The Forbidden Zone**: out of bounds is inside the map but outside the play
+  area: ground nobody can ever walk to (a plateau) and water nobody can ever
+  swim to (the sea behind a line of rocks), from any town, through any door and
+  with every field move. What is only closed for now doesn't count, and nothing
+  past a map's edge does. Both halves are kept in your save, so they can come
+  any time apart.
 
 Achievement records are kept by Recomp Achievements under the provider id
 `free-roam`. Free Roam keeps the roofs and towns it has counted in its own
@@ -846,10 +919,8 @@ save data, so they rewind and travel with your save.
 - You can always walk through your follower, even when it's out of sight
   (during a flight or surf ride, or recalled by its mod). The exception is
   Yellow's story scenes, where Pikachu stays put and solid as in the game.
-- If anything looks wrong with a follower, set `FOLLOWER` to GRID. It goes
-  back to stepping tile by tile on the next frame.
-- If anything looks wrong, set `FREE ROAM` to OFF. The normal walk returns on
-  the next frame.
+- If anything looks wrong with you or your follower, set `FREE ROAM` to OFF. The
+  normal walk returns for both on the next frame.
 - **Flight** works with `FREE ROAM` on or off; after landing you walk the way
   `FREE ROAM` says.
 - **Field moves in the party menu:**

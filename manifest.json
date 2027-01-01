@@ -1,15 +1,17 @@
 {
   "id": "Free-Roam",
   "name": "Free Roam",
-  "version": "1.6.3",
-  "api": 2,
+  "version": "1.9.9",
+  "api": 3,
   "entry": "main.lua",
   "profile": "content",
   "category": "MECHANIC",
   "games": [
     "gen1",
     "gen2",
-    "gen3"
+    "gen3",
+    "heartgold",
+    "soulsilver"
   ],
   "game_version": "0.0.0-dev || >=0.1.69 <3.0.0",
   "priority": 50,
@@ -23,6 +25,6 @@
     "engine_internals"
   ],
   "affects_link": false,
-  "description": "Walk, cycle, surf and fly in any direction on the overhead map in Gen 1, 2 and 3, with your follower Pokemon walking free behind you and rideable with a follower mod. Walls, warps, grass, encounters, trainers and scripts all still run on the game's own rules.",
+  "description": "Walk, cycle, surf and fly in any direction in Gen 1, 2 and 3 and in HeartGold and SoulSilver, with your follower Pokemon walking free behind you and rideable. Land on roofs, rocks and clifftops. Walls, warps, grass, encounters, trainers, scripts and the story's roadblocks all still run on the game's own rules.",
   "github": "Theeohn/Free-Roam"
 }
