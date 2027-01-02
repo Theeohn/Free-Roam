@@ -20,16 +20,18 @@
 --   top   level rock the game walls off: any piece with room for both feet.
 --         Also grass up there, the Magnet Train's track and the bottom of the pit
 --         on Cinnabar Island. Ground like any other: A doesn't take off from it
---   tip   the very point of a boulder, a sea rock, a crystal; wave-breakers, hedges
+--   tip   the very point of a boulder, a sea rock, a crystal; wave-breakers
 --   pool  the water of a fountain: waded in, not swum
 -- Of an object that isn't a building only its own top counts (M.THINGS), never
--- the pillars that hold it up. Everything else (treetops, ledges, signs) is
+-- the pillars that hold it up. Everything else (treetops, hedges, ledges, signs) is
 -- only flown over.
 
 local Nitro = require("src.core.game4.Nitro")
 local Model = require("src.core.game4.title.Model")
 local V = ...
 local Clifftop = V.require("clifftop_ds")
+local Open = V.require("openland_ds")
+local Track = V.require("maglev_ds")
 
 local floor, ceil, abs, max, min, sqrt = math.floor, math.ceil, math.abs, math.max, math.min, math.sqrt
 local tan, rad = math.tan, math.rad
@@ -218,11 +220,12 @@ M.ROCK = { cliff01gs = true, cliffkn = true, cliff02gs = true }
 M.BUILT = { ko_h02 = true, ko_h03 = true, ko_chika_a = true, bf_gate = true, bf_shop1 = true, bf_mini1 = true,
   -- ...a pavilion there, the Magnet Train's track up on its posts, an arch in Goldenrod
   bf_yane = true, senro_out = true, overpass = true, ko_arch = true }
+M.RAILS = { senro_out = true, overpass = true }          -- (where it starts to climb it is low)
 -- ...and where from left to right, so as not to let in the pillars beside it
 M.BETWEEN = { ko_arch = { 356.7, 360.3 } }
 
 -- Also the land's: what is solid all over, a pit one can be in, pointed rock, and grass
-M.SOLID = { ko_tetora = true, sek_teien = true }
+M.SOLID = { ko_tetora = true }                           -- (1.9.91: no hedge, in any game)
 M.PIT = { a17_gt01 = true }
 M.ROCKS = { rock01 = true, sea_rock = true }           -- (the one-tile ones are too small to stand on)
 M.GRASS = { grass01gs = true, bf_ngrass = true }
@@ -641,6 +644,36 @@ local function between(self, cell, half, n)
   return l
 end
 
+-- The Magnet Train's track where the game has none (lib/maglev_ds), over the land of a square
+local function railed(self, cell, l)
+  if l.railed then return l end
+  l.railed = true
+  local world = self.world
+  local from = Open.without(world.renderCell, world, Open.ANY, Track.FROM[1] * 32, Track.FROM[2] * 32)
+  if not self.rail then
+    local list, set = block(self, from)
+    local source = {}
+    for _, p in ipairs(list) do source[#source + 1] = { name = p.texture, vertices = p.vertices, of = p } end
+    self.rail = { pattern = Track.pattern(source), set = set }
+  end
+  local lists, parts = {}, {}
+  Track.lay(self.rail.pattern, cell.cx, cell.cz, (cell.altitude or 0) * 8, true, function(p, a, b, c)
+    local own = lists[p]
+    if not own then
+      own = { texture = p.texture, palette = p.palette, alpha = 1, faces = p.faces, ownUV = p.ownUV, vertices = {} }
+      lists[p], parts[#parts + 1] = own, own
+    end
+    local v = own.vertices
+    v[#v + 1], v[#v + 2], v[#v + 3] = a, b, c
+  end)
+  local half = 256 + M.OVER
+  local H, fall, what = above(parts, self.rail.set, -half, -half, l.n, l.n, M.LAND_STEP)
+  for at, y in pairs(H) do
+    if not l.H[at] or y > l.H[at] then l.H[at], l.fall[at], l.what[at] = y, fall[at], what[at] end
+  end
+  return l
+end
+
 local function land(self, cell)
   local key = cell.model .. "/" .. cell.area
   local l = self.lands[key]
@@ -648,7 +681,9 @@ local function land(self, cell)
     -- (a house by the edge of a block can reach over it, by two tiles at most)
     local half = 256 + M.OVER
     local n = 2 * half / M.LAND_STEP
-    if cell.clifftop then
+    if cell.open then
+      l = Open.block(cell, half, n, M.LAND_STEP)
+    elseif cell.clifftop then
       l = between(self, cell, half, n)
     else
       local list, set, objects, own = block(self, cell)
@@ -661,6 +696,7 @@ local function land(self, cell)
     end
     self.lands[key] = l
   end
+  if cell.cx and Open.on() and Track.at(cell.cx, cell.cz) then return railed(self, cell, l) end
   return l
 end
 
@@ -669,7 +705,7 @@ end
 local function look(self, map, x, z)
   local wx, wz = x * 16 + 8, z * 16 + 8
   local cx, cz = floor(wx / 512), floor(wz / 512)
-  local ground, slope, what, high, model, at, tall, off
+  local ground, slope, what, high, model, at, tall, off, who, whoX, whoZ
   for bz = cz - 1, cz + 1 do
     for bx = cx - 1, cx + 1 do
       local cell = self.world:renderCell(map, bx * 32, bz * 32)
@@ -688,7 +724,8 @@ local function look(self, map, x, z)
             local h, t = m.H[j * m.nx + i], m.tall and m.tall[j * m.nx + i]
             if t and (not tall or t + p.y + base > tall) then tall = t + p.y + base end
             if h and (not high or h + p.y + base > high) then
-              high, model, at = h + p.y + base, m, j * m.nx + i
+              high, model, at, who = h + p.y + base, m, j * m.nx + i, p
+              whoX, whoZ = bx * 512 + 256 + p.x, bz * 512 + 256 + p.z
               off = M.SHAPES[m.id] and not shaped(m.id, px - p.x, pz - p.z, 0)
             end
           end
@@ -696,7 +733,7 @@ local function look(self, map, x, z)
       end
     end
   end
-  return ground, slope, what, high, model, at, tall, off
+  return ground, slope, what, high, model, at, tall, off, whoX, whoZ
 end
 
 -- The height of the topmost thing at (x, z), trees, walls and masts included,
@@ -793,8 +830,18 @@ function M:standAt(map, x, z)
   -- (nor is all of a building walled off, if nobody could get to it)
   if M.BUILT[what] then
     -- (up on it, not on a sill or a step by its door)
+    -- (of the Magnet Train's track only the track, not the walls along it. The joints in its
+    -- floor have the walls' picture: they are as high as the track right beside them)
+    if what == "overpass" then
+      local floor
+      for _, d in ipairs({ { 0.4, 0 }, { -0.4, 0 }, { 0, 0.4 }, { 0, -0.4 } }) do
+        local h, _, name = look(self, map, x + d[1], z + d[2])
+        if name == "senro_out" and h and abs(h - own) <= 3 then floor = true end
+      end
+      if not floor then return nil end
+    end
     local from = M.BETWEEN[what]
-    if slope <= tan(rad(M.STEEP)) and own - self.world:height(map, x, z) > M.OFF_GROUND
+    if slope <= tan(rad(M.STEEP)) and own - self.world:height(map, x, z) > (M.RAILS[what] and 2 or M.OFF_GROUND)
       and not (from and (x < from[1] or x > from[2])) then
       return "roof", own
     end
@@ -830,6 +877,14 @@ function M:standAt(map, x, z)
     end
   end
   return "top", h
+end
+
+-- What one stands on there (lib/ach_ds): the number of an object and where its middle is, or the
+-- picture of the land
+function M:on(map, x, z)
+  local ground, _, what, high, model, _, _, _, wx, wz = look(self, map, x, z)
+  if high and model and (not ground or high > ground) then return { id = model.id, x = floor(wx / 16), z = floor(wz / 16) } end
+  return { what = what, built = M.BUILT[what] or nil, solid = M.SOLID[what] or nil }
 end
 
 -- Is (x, z) in a pit one can walk down into?

@@ -1757,6 +1757,48 @@ function M.install()
     end
     return nil
   end
+  -- (1.9.91) FireRed and LeafGreen's land between the routes (lib/openland_frlg)
+  local Open = V.openland
+  if Open then Open.wire(MapMod, optional("src.core.game3.connections")) end
+  local View = Open and optional("src.core.game3.field_view")
+  if View and type(View.draw) == "function" and not View.freeRoamBorder then
+    View.freeRoamBorder = true
+    local Border, seen = V.require("border"), nil
+    local behind = FieldEffects3 and FieldEffects3.drawBehind
+    if type(behind) == "function" then
+      FieldEffects3.drawBehind = function(x, y, ...)
+        if x and y then seen = { x, y } end
+        return behind(x, y, ...)
+      end
+    end
+    local draw = View.draw
+    View.draw = function(game, w, h, opts)
+      seen = nil
+      local out = draw(game, w, h, opts)
+      if opts and (opts.prepareOnly or opts.actorsOnly) or View.hideActors or not Player.px then return out end
+      V.try("border.draw", function()
+        local x0, y0, edge = Open.at(currentMap(), 0, 0)
+        if not x0 then return end
+        local cx = seen and seen[1] or Player.px + 8 - w / 2 + (View.cameraPanX or 0)
+        local cy = seen and seen[2] or Player.py + 8 - h / 2 + (View.cameraPanY or 0)
+        Border.flat(edge, x0 + cx / 16, y0 + cy / 16, w, h)
+      end)
+      return out
+    end
+  end
+  Arm.maps = function() return (gameMaps()) end
+  Arm.wild = function(map) return Open and Open.owner(map) or nil end
+  Arm.stray = function() return Open ~= nil and Open.is(currentMap()) end
+  -- the Safari Zone's game is on
+  Arm.safari = function()
+    if not Open and not tostring(currentMap()):find("^FR_") then return false end
+    local Safari = optional("src.core.game3.safari")
+    local _, _, RT = gameMaps()
+    local session = RT and type(RT.getSession) == "function" and RT.getSession() or nil
+    if not (Safari and session and type(Safari.isActive) == "function") then return false end
+    local ok, on = pcall(Safari.isActive, session)
+    return ok and on == true
+  end
   local hasBike
   Arm.story = function(aside)
     local maps, game, RT = gameMaps()
@@ -1774,7 +1816,7 @@ function M.install()
       local ctx = { game = game, session = session, store = store, party = party }
       return V.require("hm").badge(move, FM.hasBadge(ctx, move)) and FM.partyMoveUser(party, move, ctx) ~= nil
     end
-    return V.require("story").gen3({ can = can, ball = rseBike() and 59 or 92, game = game, maps = maps, Map = MapMod, Collision = Collision, Connections = Conn,
+    return V.require("story").gen3({ can = can, ball = rseBike() and 59 or 92, game = game, maps = maps, Map = MapMod, Collision = Collision, Connections = Open and Open.without(Conn) or Conn, wild = Open and Open.owner or nil,
       Flags = Flags, Space = Space, vars = (Flags.active and Flags.active(nil) or {}).VAR_IDS,
       store = store, ctx = Space.vm and Space.vm.ctx or nil,
       FieldMoves = FM, bicycle = hasBike(session) ~= nil, goggles = okG and goggles or false, here = function()
@@ -1899,29 +1941,6 @@ function M.install()
       if Player.fixedPriority == true then Player.fixedPriority = lifted.fixed end
       if Player.subpriority == 1 then Player.subpriority = lifted.sub end
       lifted = nil
-    end
-  end
-  -- a save's snapshot taken mid-air: the player (and the session's saved
-  -- spot) on (cx, cy) for it
-  Arm.saveAt = function(cx, cy, f)
-    local k = { Player.cellX, Player.cellY, Player.px, Player.py, Player.targetX, Player.targetY,
-      Player.facing, Player.elevation, Player.currentElevation, Player.previousElevation }
-    local RT = V.loaded("src.core.game3.runtime")
-    local session = type(RT) == "table" and type(RT.getSession) == "function" and RT.getSession() or nil
-    local ks = session and { session.x, session.y, session.facing } or nil
-    Player.cellX, Player.cellY, Player.px, Player.py = cx, cy, cx * CELL, cy * CELL
-    Player.targetX, Player.targetY = cx, cy
-    if f then Player.facing = f end
-    setElevation(cx, cy)
-    if session then session.x, session.y, session.facing = cx, cy, Player.facing end
-    if type(Player.syncSavePosition) == "function" then
-      V.try("gen3.flight_save_position", Player.syncSavePosition, liveGame)
-    end
-    return function()
-      Player.cellX, Player.cellY, Player.px, Player.py = k[1], k[2], k[3], k[4]
-      Player.targetX, Player.targetY, Player.facing = k[5], k[6], k[7]
-      Player.elevation, Player.currentElevation, Player.previousElevation = k[8], k[9], k[10]
-      if session and ks then session.x, session.y, session.facing = ks[1], ks[2], ks[3] end
     end
   end
   Arm.land = function(cx, cy, f)

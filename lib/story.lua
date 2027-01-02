@@ -160,8 +160,14 @@ end
 local function opened(self, map)
   -- (a map nobody walks to goes by another one: lib/clifftop_gsc)
   local like = self.world.like
-  return self.open[map] or like ~= nil and like[map] ~= nil and self.open[like[map]] or false
+  if self.open[map] then return true end
+  local wild = self.world.wild
+  local owner = wild and wild(map)
+  if owner then return self.open[owner] or false end
+  return like ~= nil and like[map] ~= nil and self.open[like[map]] or false
 end
+-- (FireRed and LeafGreen's land between the routes: open as soon as its route is, all of it)
+local function between(self, map) return self.world.wild ~= nil and self.world.wild(map) ~= nil end
 
 function M:map(map)
   if opened(self, map) then
@@ -184,6 +190,7 @@ end
 
 -- ...and come down on a cell there?
 function M:cell(map, x, y)
+  if between(self, map) then return self:map(map) end
   local k = y * WIDE + x
   local cost = price(self, map, k)
   if cost == 0 then return true end
@@ -226,6 +233,7 @@ end
 -- story hasn't opened, over no spot where a scene waits, and through no door or
 -- cave's mouth but to where one can walk already.
 function M:step(map, x, y)
+  if between(self, map) then return opened(self, map) end
   local cost = price(self, map, y * WIDE + x)
   if cost then return cost == 0 end
   local world, k = self.world, map .. ":" .. x .. "," .. y
@@ -361,6 +369,7 @@ end
 
 -- Is a flight over that cell past a roadblock? true, false, or "wait"
 function M:held(map, x, y)
+  if between(self, map) then return false end
   local cost = price(self, map, y * WIDE + x)
   if cost == 0 then return false end
   if self.phase < 2 then
@@ -443,7 +452,7 @@ function M.gen1(o)
   local outsides = Defaults.field(data, "outsideTilesets")
   local items, flags = save.inventory or {}, save.flags or {}
   local can = { swim = o.can("SURF"), cut = o.can("CUT"), push = o.can("STRENGTH") }
-  local world = { stood = stood }
+  local world = { stood = stood, wild = o.wild }
 
   local map = perMap(function(id)
     local def = data.maps[id]
@@ -591,7 +600,7 @@ function M.gen2(o)
   -- constants/map_object_constants.asm: those who walk about, a rock to smash, a boulder
   local STROLLS = { [2] = true, [4] = true, [5] = true, [0x24] = true }
   local SMASH, PUSH, BIG = 0x18, 0x19, 0x15
-  local world = { stood = stood, like = o.like }
+  local world = { stood = stood, like = o.like, wild = o.wild }
 
   local map = perMap(function(id)
     local def = w.maps[id]
@@ -726,7 +735,7 @@ function M.gen3(o)
   local gfx = o.FieldMoves and o.FieldMoves.GFX_IDS or {}
   local function id(name) local ok, v = pcall(function() return gfx[name] end) return ok and v or nil end
   local TREE, ROCK, BOULDER = id("CUT_TREE"), id("ROCK_SMASH_ROCK"), id("PUSHABLE_BOULDER")
-  local world = { stood = stood }
+  local world = { stood = stood, wild = o.wild }
 
   local function defOf(name)
     local def = o.maps[name]

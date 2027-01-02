@@ -47,7 +47,8 @@ end
 
 -- the running version ("red" .. "leafgreen"), and its family:
 -- gen1 (Red / Blue / Yellow), gen2 (Gold / Silver / Crystal),
--- frlg (FireRed / LeafGreen) or rse (Ruby / Sapphire / Emerald)
+-- frlg (FireRed / LeafGreen), rse (Ruby / Sapphire / Emerald), hgss
+-- (HeartGold / SoulSilver) or bw (Black / White)
 function M.version()
   local ok, GV = pcall(require, "src.core.GameVersion")
   if ok and type(GV) == "table" and type(GV.get) == "function" then
@@ -64,6 +65,8 @@ function M.family()
   local fam
   if g == 1 then fam = "gen1"
   elseif g == 2 then fam = "gen2"
+  elseif g == 4 then fam = "hgss"
+  elseif g == 5 then fam = "bw"
   else
     local v = M.version()
     -- (no version read yet: asked again next time, never cached as a guess)
@@ -104,12 +107,19 @@ M.REGIONS = {
     { id = "sevii", towns = { "ONEISLAND", "TWOISLAND", "THREEISLAND", "FOURISLAND", "FIVEISLAND",
       "SIXISLAND", "SEVENISLAND" } },
   },
+  -- (1.9.91: lib/ach_ds has the numbers of these maps)
+  bw = {
+    { id = "unova", towns = { "NUVEMATOWN", "ACCUMULATOWN", "STRIATONCITY", "NACRENECITY", "CASTELIACITY", "NIMBASACITY",
+      "DRIFTVEILCITY", "MISTRALTONCITY", "ICIRRUSCITY", "OPELUCIDCITY", "LACUNOSATOWN", "UNDELLATOWN", "BLACKORWHITE" } },
+  },
   rse = {
     { id = "hoenn", towns = { "LITTLEROOTTOWN", "OLDALETOWN", "PETALBURGCITY", "RUSTBOROCITY", "DEWFORDTOWN",
       "SLATEPORTCITY", "MAUVILLECITY", "VERDANTURFTOWN", "FALLARBORTOWN", "LAVARIDGETOWN", "FORTREECITY",
       "LILYCOVECITY", "MOSSDEEPCITY", "SOOTOPOLISCITY", "PACIFIDLOGTOWN", "EVERGRANDECITY" } },
   },
 }
+
+M.REGIONS.hgss = M.REGIONS.gen2
 
 -- every town of a family's game: a set, and its size (built once a family)
 local townsCache = {}
@@ -140,7 +150,7 @@ function M.isSafari(key)
 end
 
 M.PROVIDER = "free-roam"             -- our id with Recomp Achievements (never change it)
-M.VERSION = "1.4.0"
+M.VERSION = "1.9.99"
 M.NICE_VIEW_FRAMES = 5 * 60 * 60     -- five minutes of flight
 M.SAFARI_CELLS = 60                   -- cells flown over the Safari Zone, one flight
 M.AROUND_FRAMES = 5 * 60              -- "around": five seconds aloft / afloat
@@ -159,6 +169,7 @@ function M.definitions(fam)
   local _, nTowns = M.allTowns(fam)
   local main = (M.REGIONS[fam] or {})[1]
   local nMain = main and #main.towns or 1
+  if fam == "hgss" or fam == "bw" then return V.require("ach_ds").definitions(fam, nTowns, nMain) end
   local auraGames = {}
   for _, g in ipairs(GSC) do auraGames[#auraGames + 1] = g end
   for _, g in ipairs(RSE) do auraGames[#auraGames + 1] = g end
@@ -272,10 +283,12 @@ function M._use(handle, exports)
   H, api = handle, exports
 end
 
+local unlocked
 local function unlock(id)
-  if not H then return end
+  -- (1.9.91: asked first. It takes so many calls a second, and some of this is said every frame)
+  if not H or unlocked(id) then return end
   local ok, r, code = pcall(H.unlock, H, id)
-  if ok and r == nil and code ~= "already_unlocked" and code ~= "no_save" and code ~= "wrong_game" then
+  if ok and r == nil and code ~= "already_unlocked" and code ~= "no_save" and code ~= "wrong_game" and code ~= "rate_limited" then
     V.warnOnce("ach.unlock." .. id, code)
   end
 end
@@ -285,7 +298,7 @@ end
 local function addProgress(id, n)
   if H then pcall(H.addProgress, H, id, n) end
 end
-local function unlocked(id)
+function unlocked(id)
   if not H then return false end
   local ok, yes = pcall(H.isUnlocked, H, id)
   return ok and yes == true
@@ -293,6 +306,18 @@ end
 M.unlocked = unlocked
 M.unlock = function(id) unlock(id) end
 M.setProgress = function(id, n) setProgress(id, n) end
+M.addProgress = function(id, n) addProgress(id, n) end
+function M.connected() return H ~= nil end
+-- connected, or now and then another try
+function M.look()
+  if H then return true end
+  lookAgain = lookAgain - 1
+  if lookAgain <= 0 then
+    lookAgain = 120
+    V.try("ach.connect", M.connect)
+  end
+  return H ~= nil
+end
 
 -- ------- what we keep in the save -------------------------------------------
 
@@ -344,7 +369,9 @@ function M.sync()
   if t.border then unlock("a_whole_new_world") end
   local RA = M.ride()
   if RA then RA.sync(t) end
+  if fam == "hgss" or fam == "bw" then V.require("ach_ds").sync(t) end
 end
+M.synced = function() if H then M.sync() end end
 
 -- ------- roofs -----------------------------------------------------------------
 

@@ -9,6 +9,7 @@ local V = ...
 local Maps = require("src.core.game4.Maps")
 local Spawns = require("src.core.game4.field.Spawns")
 local Core = V.require("story")
+local Open = V.require("openland_ds")
 
 local St = {}
 St.__index = St
@@ -153,7 +154,8 @@ function St.mark(game, can)
 end
 
 -- Some more of it. True once all of it is known.
-function St:update(budget) return self.core:update(budget or St.BUDGET) end
+-- (never over the land this mod adds, or it would be a way round every roadblock)
+function St:update(budget) return Open.without(self.core.update, self.core, budget or St.BUDGET) end
 
 -- A scene that plays as soon as the player comes to a map. It counts on them
 -- walking in, so one doesn't fly in on it.
@@ -172,15 +174,23 @@ end
 -- May a flight go to a map? true, or false and why: "story" (it can't be got to
 -- yet, or something is about to happen there) or "wait" (not known yet)
 function St:map(map)
-  local ok, why = self.core:map(map)
+  local ok, why = Open.without(self.core.map, self.core, map)
   if ok and map ~= self.game.player.map and self:scene(map) then return false, "story" end
   return ok, why
 end
 
 -- ...past that tile, inside a map? true, false, "wait"
-function St:held(map, x, z) return self.core:held(map, x, z) end
+function St:held(map, x, z)
+  if Open.here(self.game.world, map, x, z) then return false end
+  return Open.without(self.core.held, self.core, map, x, z)
+end
 
 -- ...and come down on it?
-function St:tile(map, x, z) return self.core:cell(map, x, z) end
+-- (the new land is open with the route it belongs to)
+function St:tile(map, x, z)
+  local own = Open.here(self.game.world, map, x, z)
+  if own then return self:map(own.map) end
+  return Open.without(self.core.cell, self.core, map, x, z)
+end
 
 return St

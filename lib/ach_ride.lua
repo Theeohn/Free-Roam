@@ -175,13 +175,13 @@ function RA.frame()
     -- Rhyhorn Racing: out the far end of the route it came into
     local dir = dirOf(st.hx, st.hz)
     if race and race.key == oldKey and race.ok and kind == "outdoor" and riding and nat == N.RHYHORN
-       and race.t >= RA.RACE_MIN_FRAMES and dir == race.dir then
+       and race.t >= RA.RACE_MIN_FRAMES and (dir == race.dir or key ~= race.from) then
       M.unlock("rhyhorn_racing")
     end
     race = nil
     if riding and nat == N.RHYHORN and kind == "outdoor" and oldKind == "outdoor" and key:find("ROUTE", 1, true)
        and dir then
-      race = { key = key, dir = dir, t = 0, still = 0, ok = true }
+      race = { key = key, dir = dir, t = 0, still = 0, ok = true, from = oldKey }
     end
     st.key, st.kind = key, kind
   end

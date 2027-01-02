@@ -1241,7 +1241,13 @@ function M.install()
     if map.id == "ILEX_FOREST" and cx == 8 and cy == 22 then return "roof" end
     if Permissions and type(Permissions.isWater) == "function" and Permissions.isWater(coll) then return nil end
     if towerTop(map, cx, cy) then return "roof" end
-    local roofs = roofsOf(w, map)
+    -- (Goldenrod City's rails are ground to come down on, part of no building)
+    local Open = V.openland
+    if Open and Open.rail and Open.rail(map, cx, cy) then return nil end
+    if Open then Open.railsOpen = true end
+    local okR, roofs = pcall(roofsOf, w, map)
+    if Open then Open.railsOpen = nil end
+    if not okR then error(roofs, 0) end
     if roofs[cy * (roofs.W or 0) + cx] then return "roof" end
     return nil
   end
@@ -1256,6 +1262,8 @@ function M.install()
 
   -- (1.9.9) the map over that edge, and the world as the story's look at it
   -- needs it (lib/story)
+  Arm.maps = function() local w = worldNow() return w and w.maps end
+  Arm.wild = function(map) return V.openland and V.openland.owner(map) or nil end
   Arm.ahead = function(dir)
     local w = worldNow()
     local conn = w and w.map and w.map:connection(DIR_CONN[dir])
@@ -1272,7 +1280,7 @@ function M.install()
     local save = w and w.game and w.game.save
     if not (w and w.map and w.events and save and MapG and Permissions and FieldMoves) then return nil end
     local Clifftop = V.require("clifftop_gsc")
-    return V.require("story").gen2({ like = { [Clifftop.ID] = Clifftop.LIKE }, w = w, Map = MapG, Permissions = Permissions, FieldMoves = FieldMoves, save = save,
+    return V.require("story").gen2({ wild = V.openland and V.openland.owner or nil, like = { [Clifftop.ID] = Clifftop.LIKE }, w = w, Map = MapG, Permissions = Permissions, FieldMoves = FieldMoves, save = save,
       can = function(move)
         return V.require("hm").badge(move, FieldMoves.hasBadge(save, FieldMoves.BADGE[move]))
           and FieldMoves.partyMoveUser(save.party or {}, move, { save = save, data = w.game.data }) ~= nil
@@ -1381,39 +1389,19 @@ function M.install()
     end
   end
   Arm.restore = function() end
-  -- a save's snapshot taken mid-air: the player on (cx, cy) for it
-  Arm.saveAt = function(cx, cy, f)
-    local w = worldNow()
-    local p = w and w.player
-    if not p then return nil end
-    local kx, ky, kpx, kpy, kf = p.cellX, p.cellY, p.px, p.py, p.facing
-    p.cellX, p.cellY, p.px, p.py = cx, cy, cx * 16, cy * 16
-    if f then p.facing = f end
-    return function()
-      p.cellX, p.cellY, p.px, p.py, p.facing = kx, ky, kpx, kpy, kf
-    end
-  end
-  -- up on the clifftop between Johto and Kanto a save is made outside the gate at
-  -- the foot of it (lib/clifftop_gsc)
+  -- up on the clifftop between Johto and Kanto (lib/clifftop_gsc), or out on the land between the
+  -- routes (lib/openland_gsc): no map of the game's own
   Arm.stray = function()
     local w = worldNow()
-    return w ~= nil and w.map ~= nil and w.map.id == V.require("clifftop_gsc").ID
+    if not (w and w.map) then return false end
+    return w.map.id == V.require("clifftop_gsc").ID or V.openland ~= nil and V.openland.is(w.map.id)
   end
-  -- ...and a game saved there goes on there, as long as the mod is still here
+  -- ...and a game saved there goes on there
   Arm.goStray = function(cx, cy, facing)
     local w = worldNow()
     local id = V.require("clifftop_gsc").ID
     if not (w and w.maps and w.maps[id] and type(w.setMap) == "function") then return false end
     return w:setMap(id, cx, cy, facing or "down", { seamless = true }) ~= false and w.map.id == id
-  end
-  Arm.saveStray = function()
-    local at = V.require("clifftop_gsc").GROUND
-    local w = worldNow()
-    local def = w and w.maps and w.maps[at.map]
-    if not (def and MapG and w.player) then return nil end
-    local back, map = Arm.saveAt(at.x, at.y, at.facing), w.map
-    w.map = MapG.new(def, w.tilesets[def.tileset])
-    return function() w.map = map back() end
   end
   -- Cycling Road (lib/road): Route 17's hill, and the part of Route 16 that
   -- leads down to it (the one other map whose own script asks for the bicycle)
@@ -2033,6 +2021,8 @@ function M.install()
     liveWorld = self
     if F then
       V.try("gen2.flight_frame", F.frame, self.game and self.game.input)
+      -- (come down beside where the track goes under: that is no step towards it yet)
+      if V.openland and F.aloft() then V.openland.stoodAt = nil end
       if F.airborne() then
         -- the native loop runs (scripts, people, the menu drain) with no
         -- step; the flight moves the body once the world is idle
@@ -2101,6 +2091,21 @@ function M.install()
         -- a native step owns the player now: its own whole pixels draw it
         if self.player.moving then self._frTrueX, self._frTrueY = nil, nil end
       end
+    end
+    -- (1.9.91) the Magnet Train's track where it goes under a route (lib/openland_gsc)
+    if F and V.openland and V.openland.on and self.player and not F.aloft() and driving(self) and not busy(self) then
+      V.try("gen2.under", V.openland.under, self, self._frHeading, F.footGo, function(id, x, y, dir)
+        local function load()
+          local ok = self:setMap(id, x, y, dir, { seamless = true })
+          V.try("gen2.under_followers", Arm.placeFollowers)
+          return ok
+        end
+        self._frX, self._frTrueX, self._frTrueY = nil, nil, nil
+        if type(self.runMapSetup) ~= "function" then load() return end
+        self:runMapSetup(V.openland.DOOR, load)
+        self.fadeWhiten = nil
+        if self.mapSetup then self.mapSetup.freeRoamDark = true end
+      end)
     end
     -- (1.6.2) up on a roof: never held there by what is under it
     if F and F.perched() and self.player and not self.player.moving and driving(self) and not busy(self) then
@@ -2391,6 +2396,10 @@ function M.install()
   if type(World.load) == "function" and not World.freeRoamClifftopHook then
     local innerLoad = World.load
     World.load = function(self, ...)
+      -- (before the game looks up the map it was saved on, too)
+      local data = self and self.game and self.game.data
+      if V.openland then V.try("openland.add", V.openland.add, self.game) end
+      if data and data.gen2Maps then V.try("gen2.clifftop", V.require("clifftop_gsc").add, data.gen2Maps, data.audio and data.audio.mapSongs) end
       local a, b, c = innerLoad(self, ...)
       clifftop(self)
       return a, b, c
@@ -2398,6 +2407,7 @@ function M.install()
     World.freeRoamClifftopHook = true
   end
   clifftop(worldNow())
+  if V.openland then V.try("openland.wire", V.openland.wire, World, MapG, worldNow) end
 
   -- (up on a range nobody walks to: no ledge down into what the story hasn't opened)
   if type(World.ledgeLanding) == "function" and not World.freeRoamLedgeHook then

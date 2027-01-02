@@ -22,10 +22,13 @@ local V = ...
 
 local Mount = V.require("mount")
 local F = V.require("flight")
-local Actors = require("src.core.game4.Actors")
-local Species = require("src.core.game4.Species")
+-- (Black and White have no walking Pokemon of their own, and nothing of HeartGold's)
+local HGSS = V.generation ~= 5
+local function hgss(name) return HGSS and require(name) or nil end
+local Actors = hgss("src.core.game4.Actors")
+local Species = hgss("src.core.game4.Species")
 local DSSprites = require("src.mods.DSSprites")
-local Shiny = require("src.core.game4.battle.Shiny")
+local Shiny = hgss("src.core.game4.battle.Shiny")
 
 local M = {}
 local floor = math.floor
@@ -69,6 +72,7 @@ end
 M.own = own
 
 Mount.ORDER[4] = { Mount.SOURCES.wildsOfHoenn, own }
+Mount.ORDER[5] = { Mount.SOURCES.wildsOfHoenn }
 
 -- ------- what lib/flight asks about the player ------------------------------------------
 
@@ -102,7 +106,7 @@ end
 -- Who carries the player now, what they are drawn with and where they sit; one for as
 -- long as the ride lasts. mode: "fly", "ride" or "surf"
 function M.new(game, mon, mode)
-  local ok, art = pcall(Mount.resolve, 4, game, mon, nil)
+  local ok, art = pcall(Mount.resolve, V.generation, game, mon, nil)
   if not ok then V.warnOnce("mount_ds.art", art) end
   if not (ok and art) then return nil end
   if art.mode then V.try("mount_ds.mode", art.mode, art, mode == "ride" and "walk" or mode) end
@@ -122,9 +126,37 @@ end
 
 -- how much of its height something upright keeps, as the field's camera looks down on it
 local function game_view(game)
-  local v = game.scene and game.scene.view
+  local scene = game.scene or game.field and game.field.scene
+  local v = type(scene) == "table" and scene.view
   local cos = v and tonumber(v.cos) or 1
   return cos >= 0.2 and cos or 1
+end
+
+-- (Black and White draw a shadow on the ground, and some art stands a few pixels over its tile's edge
+-- to make room for one: there it hung in the air.) How far its feet are over that line in `facing`,
+-- over a whole walk; asked once for each way it looks.
+M.STEPS = { 0, 4, 8, 12, 16, 20 }
+local function hangs(self, facing, key, look)
+  local low
+  self.probing = true
+  for _, clock in ipairs(M.STEPS) do
+    local pose = M.picture(self, facing, clock, key, look)
+    local ok, data = pcall(function() return pose.image:newImageData() end)
+    if ok and data then
+      local w, h = data:getDimensions()
+      for y = h - 1, 0, -1 do
+        local any = false
+        for x = 0, w - 1 do
+          local _, _, _, a = data:getPixel(x, y)
+          if a > 0.5 then any = true break end
+        end
+        if any then low = math.max(low or 0, (y + 1) * pose.scale) break end
+      end
+      data:release()
+    end
+  end
+  self.probing = nil
+  return low and math.max(0, math.min(M.BELOW, M.HEIGHT - M.BELOW - low)) or 0
 end
 
 -- The picture for this frame, as the 3D field takes one: { image, width, height, feet }.
@@ -180,8 +212,20 @@ function M.picture(self, facing, clock, key, look)
   pose.image, pose.width, pose.height, pose.scale = canvas, M.WIDTH * fine, M.HEIGHT * fine, 1 / fine
   -- (the field lowers a picture by what is under its feet in the world's own measure, seen
   -- from above: lib/hg_pictures of Wilds of Hoenn has the same)
-  local view = game_view(self.game)
-  pose.feet = pose.height - below / view
+  -- (Black and White stand a picture up as it is)
+  local view = HGSS and game_view(self.game) or 1
+  pose.feet = pose.height - below * (HGSS and 1 or fine) / view
+  if not HGSS and self.mode == "ride" and not self.probing then
+    self.hang = self.hang or {}
+    local up = self.hang[facing]
+    if not up then
+      up = V.try("mount_ds.hang", hangs, self, facing, key, look) or 0
+      self.hang[facing] = up
+      -- (the picture is the last one looked at now: this one again)
+      return M.picture(self, facing, clock, key, look)
+    end
+    pose.feet = pose.height - (below + up) * fine
+  end
   return self.pose
 end
 

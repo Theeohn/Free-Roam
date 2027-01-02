@@ -106,6 +106,19 @@ local function any(k, list)
   return false
 end
 
+-- (1.9.91) Black and White: the same buildings, by the number of their zone. "center", "mart" or
+-- "friendly", or nil. The gates; the Gyms (Striaton's restaurant and Nacrene's museum are theirs)
+-- and the League; Battle Subway, the Musical Theater, the two courts and stadiums; schools, labs,
+-- the Day Care and the Fan Club; the Poke Transfer Lab; Liberty Garden's lighthouse; N's Castle
+local UNOVA = {}
+local function unova(what, list) for n in list:gmatch("%d+") do UNOVA[tonumber(n)] = what end end
+unova("center", "1 8 20 41 65 99 109 115 122 146 398 407 413 425")
+unova("mart", "350 351")
+unova("friendly", "27 51 90 91 92 131 132 133 159 251 252 318 320 347 349 366 369 372 375 379 380 384 "
+  .. "7 17 18 19 29 63 97 108 114 121 140 141 142 143 144 145 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 "
+  .. "15 322 14 332 396 239 323 119 381 229 236 237 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278")
+function P.unova(zone) return UNOVA[zone] end
+
 local friendlyCache = {}
 -- is a building, by its name, one where Pokemon are welcome?
 function P.friendlyName(key)

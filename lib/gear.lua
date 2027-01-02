@@ -53,6 +53,7 @@ M.CARRIERS = {
   [1] = { "vivid_worlds_og", "overworldmons" },
   [2] = { "vivid_worlds_og", "overworldmons" },
   [3] = { "wilds_of_hoenn", "untamed_advanced" },
+  [5] = { "wilds_of_hoenn" },
 }
 
 function M.available()

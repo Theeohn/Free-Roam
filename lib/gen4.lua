@@ -40,6 +40,7 @@ local Sound = require("src.core.game4.field.Sound")
 local Core = V.require("core")
 local Surface = V.require("surface_ds")
 local Clifftop = V.require("clifftop_ds")
+local Open = V.require("openland_ds")
 local Landing = V.require("landing_ds")
 local Story = V.require("story_ds")
 local Size = V.require("size")
@@ -494,6 +495,8 @@ function A.walk(game, S, dt)
   if hit and (hit == facing or not S.moving) then
     S.push = (S.push or 0) + dt
     if hit == facing or S.push > 0.1 then
+      local bar = S.barred
+      if bar and bar.dir == facing and bar.why == "story" and game.time - bar.time < 0.5 then A.tell(game, S, "story") end
       local before = p.travel == "bike" and game.bike
       if before then before.moving = true end
       if take(game, S, facing) and game.motion then S.body = { x = b.x, z = b.z } end
@@ -584,7 +587,7 @@ function A.been()
 end
 local function stand(game, S)
   local p = game.player
-  if S.stoodOn == p.map or not Story.outdoor(p.map) then return end
+  if S.stoodOn == p.map or not Story.outdoor(p.map) or Open.here(game.world, p.map, p.x, p.z) then return end
   S.stoodOn = p.map
   local list = A.been()
   list[tostring(p.map)] = { p.x, p.z, p.y, p.travel == "surf" }
@@ -592,46 +595,46 @@ local function stand(game, S)
   if save and save.set then save:set("been", list) end
 end
 
--- Johto to Kanto, or back, over the mountains between them in one flight: noted
--- in the save, where the older games keep theirs (lib/achievements)
+-- The last place of the game's own: where a game saved on the new land goes on without
+-- this mod, and where the story is asked from
+function A.real(game, S)
+  local p = game.player
+  if not Open.here(game.world, p.map, p.x, p.z) then
+    if Story.outdoor(p.map) then S.real = { map = p.map, x = p.x, z = p.z, y = p.y, travel = p.travel } end
+    return S.real
+  end
+  if not S.real then
+    for _, map in ipairs({ S.stoodOn or 0, p.map }) do
+      local at = A.been()[tostring(map)]
+      if at then S.real = { map = map, x = at[1], z = at[2], y = at[3], travel = at[4] and "surf" or nil } break end
+    end
+    for map, at in pairs(S.real and {} or A.been()) do
+      S.real = { map = tonumber(map), x = at[1], z = at[2], y = at[3], travel = at[4] and "surf" or nil } break
+    end
+  end
+  return S.real
+end
+
+-- Johto to Kanto, or back, over the mountains between them in one flight (lib/ach_ds)
 local SIDE = { [30] = "johto", [32] = "johto", [27] = "kanto" }
-local function border(f, map, wasOver, over)
+local function border(S, f, map, wasOver, over)
   if over and not wasOver then f.from = SIDE[map]
   elseif wasOver and not over then
     local to = SIDE[map]
-    if to and f.from and to ~= f.from then
-      local save = V.mod.save
-      local t = save and save.get and save:get("achievements")
-      if type(t) ~= "table" then t = {} end
-      if not t.border and save and save.set then
-        t.border = true
-        save:set("achievements", t)
-        f.crossed = true
-      end
-    end
+    if to and f.from and to ~= f.from then S.crossed = true end
     f.from = nil
   end
 end
--- ...and handed to Recomp Achievements, should it be there. (It isn't made for these
--- two games yet; the game says it itself until then)
-A.WORLD = { id = "a_whole_new_world", title = "A Whole New World", points = 10,
-  description = "Fly between Johto and Kanto over the mountains that part them." }
-local ach = nil
-function A.achieve(game, fresh)
-  local save = V.mod.save
-  local t = save and save.get and save:get("achievements")
-  if type(t) ~= "table" or not t.border then return end
-  if ach == nil then
-    local ok, found = pcall(function() return V.mod.find("recomp_achievements") end)
-    local api = ok and type(found) == "table" and type(found.exports) == "table" and found.exports or nil
-    ach = false
-    if api and type(api.connect) == "function" then
-      local okC, handle = pcall(api.connect, "free-roam", { name = "Free Roam", version = "1.4.0", tab = "FREE ROAM" })
-      if okC and type(handle) == "table" and pcall(handle.registerMany, handle, { A.WORLD }) then ach = handle end
-    end
+
+-- what other parts of this mod listen for (lib/ach_ds)
+A.listeners = {}
+local function emit(what, info)
+  for _, fn in ipairs(A.listeners) do V.try("listener." .. what, fn, what, info) end
+  local name = what == "takeoff" and "flight_takeoff" or what == "landed" and "flight_landed" or nil
+  if name and V.mod.events and V.mod.events.emit then
+    pcall(V.mod.events.emit, V.mod.events, "mod.Free-Roam." .. name,
+      { reason = info.reason, x = info.x, y = info.y, species = info.species, level = info.level, perch = info.perch })
   end
-  if ach then pcall(ach.unlock, ach, A.WORLD.id)
-  elseif fresh and type(game.notice) == "function" then game:notice("Achievement: " .. A.WORLD.title) end
 end
 
 -- the game's tile, wherever the flight is
@@ -644,8 +647,7 @@ local function follow(game, S, x, z)
   if S.fly then
     local was, now = Clifftop.at(p.x, p.z) ~= nil, Clifftop.at(tx, tz) ~= nil
     if was ~= now then
-      border(S.fly, was and cell.map or p.map, was, now)
-      if S.fly.crossed then S.fly.crossed = nil A.achieve(game, true) end
+      border(S, S.fly, was and cell.map or p.map, was, now)
     end
   end
   p.x, p.z = tx, tz
@@ -659,6 +661,7 @@ end
 -- the ground, and so is the Story-progress block: a map that the story hasn't
 -- opened, or the far side of a roadblock on this one.
 local function open(game, S, x, z)
+  if Open.beyond(game.player.map, x, z) then return false, "edge" end
   local p = game.player
   local tx, tz = floor(x + 0.5), floor(z + 0.5)
   if tx == p.x and tz == p.z then return true end
@@ -689,6 +692,8 @@ local function tell(game, S, why)
   S.told, S.toldAt = why, game.time
   say(game, told[why])
 end
+
+A.tell = tell
 
 function Flight:update(game, dt)
   local S = state(game)
@@ -772,6 +777,7 @@ end
 
 -- What the story has opened, as seen from there
 local function storyLook(game, S, from)
+  if from and Open.here(game.world, from.map, from.x, from.z) then from = A.real(game, S) end
   -- (what the last flight found out still holds, if nothing has happened since)
   local can = { BICYCLE = bicycle(game) }
   for name in pairs(Fields.NUMBER) do can[name] = Fields.usable(game, name) end
@@ -781,6 +787,32 @@ local function storyLook(game, S, from)
   else
     S.story = Story.new(game, A.been(), { can = function(name) return can[name] end, bicycle = can.BICYCLE })
     S.story.from, S.story.mark, S.known = from, mark, S.story
+  end
+end
+
+-- On the new land, and beside it: is the place a step leads to open yet?
+function A.border(game, S)
+  local p, world = game.player, game.world
+  local near = Open.here(world, p.map, p.x, p.z)
+  for _, d in pairs(steps) do near = near or Story.outdoor(p.map) and Open.here(world, p.map, p.x + d[1], p.z + d[2]) end
+  if not near then S.beside = nil return end
+  S.beside = true
+  if not S.story then storyLook(game, S, { map = p.map, x = p.x, z = p.z, y = p.y }) end
+  S.story:update(0.003)
+end
+function A.stepped(before)
+  return function(world, map, x, z, dir, ...)
+    local dest, why, other = before(world, map, x, z, dir, ...)
+    local p = world.player
+    if not dest or Open.hidden > 0 or not p or map ~= p.map or abs(x - p.x) > 1 or abs(z - p.z) > 1 or dest.warp then return dest, why, other end
+    local from, to = Open.here(world, map, x, z), Open.here(world, dest.map, dest.x, dest.z)
+    if not from and not to or from and to and from.map == to.map then return dest, why, other end
+    local S = A.running and state(A.running)
+    if not S or not S.story then return nil end
+    local ok, reason = S.story:tile(dest.map, dest.x, dest.z)
+    if ok then return dest, why, other end
+    S.barred = { dir = dir, why = reason, time = A.running.time }
+    return nil
   end
 end
 
@@ -812,9 +844,7 @@ function A.takeoff(game, slot)
   S.fly = setmetatable({ phase = "rise", time = 0, x = x, z = z, y = y, dir = p.dir, mon = mon, slot = slot, below = y }, Flight)
   game.motion = S.fly
   Sound.cry(game, mon)
-  if V.mod.events and V.mod.events.emit then
-    pcall(V.mod.events.emit, V.mod.events, "mod.Free-Roam.flight_takeoff", { species = mon.species, level = mon.level })
-  end
+  emit("takeoff", { species = mon.species, level = mon.level, mon = mon })
   return true
 end
 
@@ -907,10 +937,7 @@ function A.touch(game, S, f)
     -- (a landing sets nothing off: a scene waits for the player to walk into it)
     game:effect(1606)
   end
-  if V.mod.events and V.mod.events.emit then
-    pcall(V.mod.events.emit, V.mod.events, "mod.Free-Roam.flight_landed",
-      { reason = f.perch and "perched" or "landed", x = p.x, y = p.z, species = f.mon.species, perch = f.perch })
-  end
+  emit("landed", { reason = f.perch and "perched" or "landed", x = p.x, y = p.z, species = f.mon.species, perch = f.perch, mon = f.mon, how = f.how })
 end
 
 -- ------- up on a roof -----------------------------------------------------------------
@@ -1105,15 +1132,30 @@ end
 
 local function S_ready(game) return game.player ~= nil and game.world ~= nil and game.events ~= nil end
 
--- A place that is no place for the game is not saved: the ground beside it is
-local function onGround(game, fn)
-  local S = state(game)
-  local at, p = S.perch and S.perch.ground, game.player
+-- The game writes no save for a place that is none of its own ("the save can't be continued
+-- at..."): up on something or out on the new land, its own part of the save has the last ground
+-- of its own, and this mod's part the very place. A.restand goes on there.
+local function own(game)
+  local S, p = state(game), game.player
+  if Open.here(game.world, p.map, p.x, p.z) then return A.real(game, S) end
+  local up = S.perch
+  if not up then return nil end
+  -- (up on the track, and no ground beside it)
+  return up.ground or Open.here(game.world, p.map, up.x, up.z) and A.real(game, S) or nil
+end
+local function onGround(game, at, fn)
   if not at then return fn() end
-  local was = { p.map, p.x, p.z, p.y }
-  p.map, p.x, p.z, p.y = at.map, at.x, at.z, at.y
+  local p = game.player
+  local was = { p.map, p.x, p.z, p.y, p.travel, p.song }
+  p.map, p.x, p.z, p.travel, p.song = at.map, at.x, at.z, at.travel, nil
+  -- (nor is one up on anything there: the game asks whether that place can be stood on)
+  local S = state(game)
+  local perch = S.perch
+  S.perch = nil
+  p.y = game.world:height(at.map, at.x, at.z)
   local ok, a, b, c = pcall(fn)
-  p.map, p.x, p.z, p.y = was[1], was[2], was[3], was[4]
+  S.perch = perch
+  p.map, p.x, p.z, p.y, p.travel, p.song = was[1], was[2], was[3], was[4], was[5], was[6]
   if not ok then error(a, 0) end
   return a, b, c
 end
@@ -1124,6 +1166,21 @@ function A.restand(game)
   local up = save and save.get and save:get("up")
   local g = type(up) == "table" and up.ground
   if not (g and p and p.map == g.map and p.x == g.x and p.z == g.z) or S.fly or S.perch then return false end
+  -- (the last place of the game's own, for the story)
+  if up.open then S.real = { map = g.map, x = g.x, z = g.z, y = p.y, travel = g.travel } end
+  if up.open and not up.perch then
+    local tile = Open.here(game.world, up.map, up.x, up.z) and game.world:tile(up.map, up.x, up.z)
+    if not tile or tile >= 0x8000 then return false end
+    p.map, p.x, p.z, p.dir = up.map, up.x, up.z, up.dir or p.dir
+    p.y = game.world:height(p.map, p.x, p.z)
+    p.travel, p.song = up.travel, nil
+    if up.travel == "surf" then S.swimmer = surfer(game) end
+    Travel.music(game, true, 60)
+    S.map, S.body, S.steps = p.map, nil, nil
+    game.events.checkFrame, game.follower = nil, nil
+    if not up.travel then game.release, game.comeOut = true, p.dir end
+    return true
+  end
   local kind, y = S.surface:standAt(up.map, up.x, up.z)
   if not kind then return false end
   p.map, p.x, p.z, p.y, p.dir = up.map, floor(up.x + 0.5), floor(up.z + 0.5), y, up.dir or p.dir
@@ -1131,6 +1188,8 @@ function A.restand(game)
     ground = { map = g.map, x = g.x, z = g.z, y = game.world:height(g.map, g.x, g.z) } }
   S.map, S.body, S.stoodOn = p.map, nil, p.map
   game.events.checkFrame = nil
+  -- (the ground beside it, as after landing there)
+  if up.open then S.perch.ground = A.ground(game, S, up.x, up.z) or S.perch.ground end
   A.company(game, S)
   return true
 end
@@ -1169,14 +1228,20 @@ function A.install()
       if not game.events then return end
       if screenUp(game) then S.moving = false return end
       V.try("wilds_ds.frame", Wilds.frame, game)
+      V.try("openland.prepare", Open.prepare, game)
       quickFrame(game, S)
+      emit("frame", dt)
       if S.fly then return end
       if S.perch and game.follower and not game.follower.talking then game.follower = nil end
       if S.ride and (game.player.travel or not A.carries(S.ride.mon, "ride")
         or not A.rideable(game.player.map)) then A.dismount(game) end
       if S.ride then game.follower = nil end
       if game.motion or not game:roaming() then S.moving = false return end
-      if not S.perch then stand(game, S) end
+      if not S.perch then
+        stand(game, S)
+        A.real(game, S)
+        V.try("openland.border", A.border, game, S)
+      end
       if S.perch then A.stroll(game, S, dt)
       elseif A.free(game) and not game.route then A.walk(game, S, dt)
       else
@@ -1221,12 +1286,8 @@ function A.install()
   end)
   if V.mod.events and V.mod.events.on then
     pcall(V.mod.events.on, V.mod.events, "save.loaded", function()
-      ach = nil
       local game = A.running
-      if game then
-        V.try("restand", A.restand, game)
-        V.try("achieve", A.achieve, game)
-      end
+      if game then V.try("restand", A.restand, game) end
     end)
   end
   wrap(Game4, "cast", function(cast)
@@ -1240,20 +1301,30 @@ function A.install()
     return function(game, ...)
       if state(game).fly then return false, "The player is in the air.", true end
       local list = { ... }
-      -- (beside the ground the save says: where the player really is, for a game
-      -- that goes on with Free Roam still there. See A.restand)
-      local at, save = state(game).perch, V.mod.save
+      local at, save, ground = state(game).perch, V.mod.save, own(game)
       if save and save.set then
-        save:set("up", at and at.ground and { map = game.player.map, x = at.x, z = at.z, dir = game.player.dir,
-          ground = { map = at.ground.map, x = at.ground.x, z = at.ground.z } } or false)
+        local p = game.player
+        save:set("up", ground and { open = Open.here(game.world, p.map, at and at.x or p.x, at and at.z or p.z) and true or nil, perch = at and true or nil,
+          map = p.map, x = at and at.x or p.x, z = at and at.z or p.z, dir = p.dir,
+          travel = not at and p.travel ~= "bike" and p.travel or nil,
+          ground = { map = ground.map, x = ground.x, z = ground.z, travel = ground.travel } } or false)
       end
-      return onGround(game, function() return write(game, unpack(list)) end)
+      local ok, why, more = onGround(game, ground, function() return write(game, unpack(list)) end)
+      if at and ok ~= false then emit("savedUp", at) end
+      return ok, why, more
     end
   end)
   wrap(Scene, "height", A.height)
   -- the clifftop between Johto and Kanto
   wrap(World, "renderCell", function(renderCell) return Clifftop.renderCell(renderCell, Maps.all) end)
   wrap(Scene, "land", Clifftop.land)
+  -- ...and all the other land no map uses
+  wrap(World, "renderCell", function(renderCell) return Open.renderCell(renderCell, Maps.all) end)
+  wrap(Scene, "land", Open.land)
+  -- (and a bank of fog where all that ends)
+  V.try("border.install", V.require("border").install, wrap, Open.edge)
+  V.try("spawns.install", V.require("spawns_ds").install, function() return Open.game end)
+  wrap(World, "step", A.stepped)
   -- the partner's talk goes on to what it can do
   wrap(Follower, "talk", function(talk)
     return function(game)
@@ -1310,6 +1381,7 @@ function A.install()
         if owner == Fly then
           -- (the game's own Fly takes the player along from wherever they are)
           S.fly, S.perch, S.mate, S.ride, S.body, S.steps = nil, nil, nil, nil, nil, nil
+          emit("fly", { map = (...) })
         elseif S.fly or S.perch then
           if not slot then Inventory.add(game.player, 94, 1) end
           return say(game, "It wouldn't reach the ground from up here.")

@@ -77,7 +77,7 @@ end
 local function loader()
   local Game = engineModule("src.core.Game")
   local L = Game and Game.mods
-  if V.generation == 4 then
+  if (V.generation or 1) >= 4 then
     local arm = V.flightArm
     L = arm and arm.state and arm.state.game and arm.state.game.mods or nil
   end
@@ -170,7 +170,7 @@ end
 local function gen3Pokemon() return engineModule("src.core.game3.pokemon") end
 
 local function speciesGen3(mon)
-  if V.generation == 4 then return tonumber(mon and mon.species) end   -- (HeartGold and SoulSilver: lib/mount_ds)
+  if V.generation >= 4 then return tonumber(mon and mon.species) end   -- (the DS games: lib/mount_ds)
   local P = gen3Pokemon()
   if P and type(P.speciesOf) == "function" then
     local ok, s = pcall(P.speciesOf, mon)
@@ -307,8 +307,8 @@ local function wildsOfHoenn(game, mon)
   -- unlocked FLY without the move), and nothing here touches the one the
   -- game's own Fly cutscene uses
   local theirs = mon
-  if V.generation == 4 then
-    -- (HeartGold and SoulSilver: that mod reads a Pokemon through a stand-in of its own)
+  if V.generation >= 4 then
+    -- (the DS games: that mod reads a Pokemon through a stand-in of its own)
     local _, _, standIn = V.require("wilds_ds").record(mon)
     theirs = standIn or mon
   end
@@ -319,7 +319,7 @@ local function wildsOfHoenn(game, mon)
   mine.chosen = theirs
   -- (...and there every Pokemon is asked for as itself at once, no Pidgeot for a Doduo)
   local cannot = cls.cannotFly
-  if V.generation == 4 then cls.cannotFly = function() return false end end
+  if V.generation >= 4 then cls.cannotFly = function() return false end end
   local ok, r = pcall(mine._renderer, mine)
   cls.cannotFly = cannot
   if not ok or type(r) ~= "table" or type(r.draw) ~= "function" then return nil end
@@ -330,13 +330,13 @@ local function wildsOfHoenn(game, mon)
   -- itself: its renderer made by Wilds of Hoenn's own renderer factory, the
   -- one its wild Pokemon are drawn with (SpawnManager:refreshSpriteStyle,
   -- run on a one-entity stand-in so nothing of the mod's own changes)
-  if V.generation == 4 and not r.isPmd and type(r.imagePath) == "function" then
+  if V.generation >= 4 and not r.isPmd and type(r.imagePath) == "function" then
     -- (no sheet for it at all: the game's own stand-in, not nobody)
     local okP, path = pcall(r.imagePath, r)
     if not (okP and path) then return nil end
   end
   local species = speciesGen3(mon)
-  if V.generation ~= 4 and tonumber(mine.key) == 18 and species ~= 18 then
+  if V.generation < 4 and tonumber(mine.key) == 18 and species ~= 18 then
     r = nil
     local EP = found.exports.enginePatch
     local sm = found.exports.spawnManager
@@ -347,7 +347,7 @@ local function wildsOfHoenn(game, mon)
     if okK and key then key = M.artKey(3, game, mon) or key end
     if okK and key and smCls and type(smCls.refreshSpriteStyle) == "function" then
       local shiny = false
-      if V.generation == 4 then
+      if V.generation >= 4 then
         local arm = V.flightArm
         shiny = arm ~= nil and arm.shiny ~= nil and arm.shiny(mon) or false
       elseif type(EP.isShiny) == "function" and mon.personality ~= nil then
@@ -389,7 +389,7 @@ local function wildsOfHoenn(game, mon)
   -- same size as the mod's own followers there. 1 anywhere else.
   local function panel(facing)
     local D, rr = V.depth, r
-    if V.generation == 4 then
+    if V.generation >= 4 then
       -- (the size its Species Sizes gives the partner there: 1 with High Res Models off)
       local okP, by = pcall(rr.panelFactor, rr)
       return okP and tonumber(by) or 1
@@ -913,7 +913,7 @@ end
 -- the National Dex number of `mon` on generation `gen`, or nil
 function M.national(gen, game, mon)
   if type(mon) ~= "table" then return nil end
-  if V.generation == 4 then
+  if V.generation >= 4 then
     local arm = V.flightArm
     return arm and arm.national and arm.national(mon) or tonumber(mon.species)
   end

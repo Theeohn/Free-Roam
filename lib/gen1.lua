@@ -431,6 +431,8 @@ function M.install()
     return okG and type(Game) == "table" and Game.overworld or nil
   end
 
+  if V.openland and V.openland.wire then V.openland.wire(OverworldState, require("src.world.Map"), gameOf, owNow) end
+
   local Arm = {}
   Arm.center = function()
     local p = owNow() and owNow().player
@@ -599,6 +601,8 @@ function M.install()
     local ow = owNow()
     local map = ow and ow.map
     if not (map and map:inBounds(cx, cy)) then return nil end
+    -- (the land between the routes: its mountains are ground, their cliffs are none)
+    if V.openland and V.openland.is(map.id) then return nil end
     if map:isWalkableCell(cx, cy) or tileSays(map, "isWaterCell", cx, cy) then return nil end
     if namedRoof(map, cx, cy) then return "roof" end
     if cliffTop(map, cx, cy) then return "top" end
@@ -642,10 +646,17 @@ function M.install()
     elseif dir == "left" then return conn.map, def.width * 2 - 1, p.cellY - off end
     return conn.map, 0, p.cellY - off
   end
+  Arm.maps = function() return gameOf().data and gameOf().data.maps end
+  Arm.wild = function(map) return V.openland and V.openland.owner(map) or nil end
+  -- out on the land between the routes (lib/openland_gen1): no map of the game's own
+  Arm.stray = function()
+    local ow = owNow()
+    return ow ~= nil and ow.map ~= nil and V.openland ~= nil and V.openland.is(ow.map.id)
+  end
   Arm.story = function(aside)
     local ow, Game = owNow(), gameOf()
     if not (ow and ow.map and Game.data and Game.save) then return nil end
-    return V.require("story").gen1({ data = Game.data, save = Game.save, can = function(move) return Arm.moveMon(move) ~= nil end, here = function()
+    return V.require("story").gen1({ wild = V.openland and V.openland.owner or nil, data = Game.data, save = Game.save, can = function(move) return Arm.moveMon(move) ~= nil end, here = function()
       local p, last = ow.player, ow.lastOutdoor
       if aside then return nil end
       return ow.map.id, p.cellX, p.cellY, p.surfing == true, last and last.id or nil
@@ -743,17 +754,6 @@ function M.install()
     V.try("gen1.flight_surf_music", function()
       require("src.core.Music").setSurfing(gameOf().data, false)
     end)
-  end
-  -- a save's snapshot taken mid-air: the player on (cx, cy) for it
-  Arm.saveAt = function(cx, cy, f)
-    local p = owNow() and owNow().player
-    if not p then return nil end
-    local kx, ky, kpx, kpy, kf = p.cellX, p.cellY, p.px, p.py, p.facing
-    p.cellX, p.cellY, p.px, p.py = cx, cy, cx * 16, cy * 16
-    if f then p.facing = f end
-    return function()
-      p.cellX, p.cellY, p.px, p.py, p.facing = kx, ky, kpx, kpy, kf
-    end
   end
   -- Cycling Road (lib/road): Route 17's hill, and what leads down to it on
   -- Routes 16 and 18 this side of their gates

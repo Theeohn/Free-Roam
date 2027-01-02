@@ -14,6 +14,7 @@
 -- somebody in the air or on a roof. Without that mod nothing here does anything.
 
 local V = ...
+if V.generation == 5 then return V.require("wilds_bw") end
 
 local M = {}
 local floor = math.floor
