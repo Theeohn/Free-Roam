@@ -63,11 +63,11 @@ local function generation()
   -- value it built itself from GameVersion); GameVersion is the fallback
   -- for engines that predate the field
   local stamped = tonumber(mod.generation)
-  if stamped and stamped >= 1 and stamped <= 4 then return stamped end
+  if stamped and stamped >= 1 and stamped <= 5 then return stamped end
   local ok, GameVersion = pcall(require, "src.core.GameVersion")
   if ok and GameVersion and type(GameVersion.generation) == "function" then
     local n = GameVersion.generation()
-    if n == 2 or n == 3 or n == 4 then return n end
+    if n == 2 or n == 3 or n == 4 or n == 5 then return n end
   end
   return 1
 end
@@ -146,6 +146,12 @@ local rows = {
   -- 2'00" can't surf you (lib/size); OFF: any size carries you
   { key = "trueSpecies", label = "TRUE SPECIES", type = "toggle", default = true },
 }
+-- (HeartGold and SoulSilver) the land between the routes: lib/openland_ds
+local KANTO = false
+if GENERATION == 3 then
+  pcall(function() KANTO = mod.content.maps:get("FR_ROUTE_1") ~= nil end)
+end
+if GENERATION == 1 or GENERATION == 2 or GENERATION == 4 or KANTO then rows[#rows + 1] = { key = "openLand", label = "OPEN LAND", type = "toggle", default = true } end
 mod.options:define(rows)
 
 -- ------- logging
@@ -209,13 +215,14 @@ end
 V.core = V.require("core")
 V.generation = GENERATION
 
--- ------- HeartGold and SoulSilver (1.9.9)
+-- ------- HeartGold and SoulSilver (1.9.9), Black and White (1.9.91)
 --
 -- Their field is a 3D one with a camera, a motion and heights of its own, and
 -- hands all of that to one arm: nothing of the older games' FLIGHT, seats or
 -- smooth scroll is loaded.
-if V.generation == 4 then
-  local arm = V.require("gen4")
+if V.generation >= 4 then
+  local DS = V.generation
+  local arm = V.require(DS == 5 and "gen5" or "gen4")
   local ok, err = pcall(arm.install)
   if not ok then
     pcall(arm.remove)
@@ -223,8 +230,8 @@ if V.generation == 4 then
   end
   -- (the engine's own functions are put back when the game is left)
   mod.events:on("session.ending", function() arm.remove() end)
-  mod.exports.version = "1.9.9"
-  mod.exports.generation = 4
+  mod.exports.version = "1.9.99"
+  mod.exports.generation = DS
   mod.exports.hmBadges = { rule = V.require("hm").rule, needed = function(move) return not V.require("hm").free(move) end }
   mod.exports.takeoff = arm.takeoff
   mod.exports.fieldMoves = true
@@ -236,11 +243,11 @@ if V.generation == 4 then
   mod.exports.position = function()
     local s = S()
     local at = s.fly or s.perch or s.body
-    if at then return at.x * 16 + 8, at.z * 16 + 8 end
+    if at then return at.x * 16 + 8, (at.z or at.y) * 16 + 8 end
   end
   mod.exports.follower = function()
     local m = S().mate
-    if m then return m.x * 16 + 8, m.z * 16 + 8, m.dir end
+    if m then return m.x * 16 + 8, (m.z or m.y) * 16 + 8, m.dir end
   end
   local airborne = function() return S().fly ~= nil end
   mod.exports.flight = {
@@ -252,9 +259,11 @@ if V.generation == 4 then
     end,
     mount = function()
       local f = S().fly
-      return f and { species = f.mon.species, art = "game", style = "HG/SS" } or nil
+      if not f then return nil end
+      if DS == 5 then return { species = f.mon.id, art = "wilds_of_hoenn" } end
+      return { species = f.mon.species, art = "game", style = "HG/SS" }
     end,
-    altitude = function() local f = S().fly return f and math.max(0, f.y - (f.below or 0)) or 0 end,
+    altitude = function() local f = S().fly return f and math.max(0, (f.h or f.y) - (f.below or 0)) or 0 end,
     quick = arm.quick,
     perch = function() local at = S().perch return at and at.kind or nil end,
   }
@@ -281,9 +290,38 @@ if V.generation == 4 then
     return okF and type(found) == "table" and type(found.exports) == "table" and found or nil
   end } }
   V.flightArm = arm
+  -- (1.9.91) its achievements, when Recomp Achievements is there
+  local okAch, ach = pcall(V.require, "achievements")
+  if okAch then
+    V.ach = ach
+    V.try("achievements install", function()
+      V.require("ach_ds").start(ach, arm)
+      ach.connect()
+    end)
+  else V.warn("achievements load", ach) end
   V.try("gear install", function() V.require("gear").install() end)
-  mod.exports._internal = { core = V.core, generation = 4, arm = arm, warnings = V.warnings }
+  mod.exports._internal = { core = V.core, generation = DS, arm = arm, warnings = V.warnings }
   do return end
+end
+
+-- FireRed and LeafGreen: the land between the routes, and the sea with the Sevii Islands. Maps
+-- like any other, so they are given to the engine now (OPEN LAND counts from the next start)
+if KANTO and V.option("openLand", true) ~= false then
+  V.openland = V.try("openland load", V.require, "openland_frlg") or nil
+  if V.openland and not V.try("openland register", V.openland.register, mod.content) then V.openland = nil end
+end
+
+-- Gold, Silver and Crystal: Johto and Kanto with the land between their routes (lib/openland_gsc),
+-- and Red, Blue and Yellow: Kanto (lib/openland_gen1).
+-- It goes into the game's tables as soon as they are there
+if (GENERATION == 1 or GENERATION == 2) and V.option("openLand", true) ~= false then
+  V.openland = V.try("openland load", V.require, GENERATION == 1 and "openland_gen1" or "openland_gsc") or nil
+  if V.openland and mod.events and mod.events.on then
+    pcall(mod.events.on, mod.events, "game.ready", function()
+      local game = mod.game
+      if game then V.try("openland add", V.openland.add, game) end
+    end)
+  end
 end
 
 -- FLIGHT (1.0.0): generation-neutral, handed an adapter by the arm below.
@@ -425,7 +463,7 @@ if V.flight then
 end
 
 -- ------- exports (uniform across arms)
-mod.exports.version = "1.9.9"
+mod.exports.version = "1.9.99"
 -- (Free Roam adds field-move rows itself: another mod that does the same can
 -- stand back while this is true)
 mod.exports.fieldMoves = V.fieldMoves ~= nil
@@ -507,7 +545,7 @@ mod.exports.isFlying = mod.exports.flight.airborne
 
 -- named for the suite: the pure core and the active arm's internals, so each
 -- generation's walk can be driven headlessly
-mod.exports._internal = {
+mod.exports._internal = { openland = V.openland,
   core = V.core,
   generation = V.generation,
   arm = arm,

@@ -1,7 +1,7 @@
 -- Sharing metadata.  Read by tooling and the manager detail pane; never by
 -- the loader's merge.
 return {
-  summary = "Walk, cycle, surf (on your own Pokemon) and fly in any direction on the overhead map in Gen 1, 2 and 3 and in HeartGold and SoulSilver, with your follower Pokemon walking free behind you (and rideable, with a follower mod), and 29 achievements with Recomp Achievements.",
+  summary = "Walk, cycle, surf (on your own Pokemon) and fly in any direction on the overhead map in Gen 1, 2 and 3, HeartGold, SoulSilver, Black and White, with your follower Pokemon walking free behind you (and rideable, with a follower mod), and achievements with Recomp Achievements.",
   author = "Theeohn",
   contact = "",
   tags = { "movement", "overworld", "controller", "quality-of-life", "followers", "flight", "fly", "ride" },
@@ -19,6 +19,9 @@ return {
       "with FLIGHT on, FLY from the party menu (the game's row, or one a mod such as QoL Comp adds without the move) asks FLIGHT or MAP: FLIGHT flies you over the overworld, MAP is the game's own FLY; in the air, FLY opens the town map as usual",
     },
     added = {
+      "1.9.99: trails (sandy, grassy, stony) and flowers across the open land of every region; Unova's new land laid out anew, with wild Pokemon, trails, beaches, a bank of fog at its end and the Story-progress block; Vermilion's harbor keeps its water and the routes by it their woods",
+      "1.9.91: open land in Red, Blue, Yellow, Gold, Silver, Crystal, HeartGold, SoulSilver, FireRed and LeafGreen: the country between the routes, to fly over, land on, walk and surf, with wild Pokemon, trails, the Magnet Train's track (HG/SS and Gold/Silver/Crystal), an open Safari Zone (FR/LG and Gold/Silver/Crystal), the Sevii Islands south of Cinnabar (FR/LG), and a bank of fog where the map ends; OPEN LAND turns it off",
+      "1.9.91: Black and White (Wilds of Hoenn draws the Pokemon there), with land in the empty middle of Unova to fly over and land on, the places behind gates seen from outside and flown into without a fade, roofs on Castelia's towers, and flight, riding and surfing at the Entralink; achievements in HeartGold, SoulSilver, Black and White with Recomp Achievements 3.0.0; you sit clear of the neck on Lapras and everyone else, in every game",
       "1.9.9: HeartGold and SoulSilver, with everything the other games have and no follower mod needed, and working with Wilds of Hoenn 2.5.0 there; the FOLLOWER option is gone (the follower goes with FREE ROAM); the Story-progress block (a flight can't skip the story) in every game; mountains between Johto and Kanto to fly over and land on (Gold, Silver, Crystal, HeartGold, SoulSilver); clifftops in every game are ground to land on and walk; a save on a roof, rock or clifftop keeps you there",
       "1.6.3: doors and caves can't be entered from above, and Papermon's raised clifftops hold you up instead of letting you sink (Crystal, FireRed, LeafGreen)",
       "1.6.2: no tile under a roof can hold or move you up there (doors, cave mouths, warp mats, ice, currents, spinners, ledges), in every game",
@@ -39,7 +42,7 @@ return {
       "FLIGHT: ON / OFF (ON to start) -- ON makes FLY from the party menu ask FLIGHT (free flight: 360 on a stick, true 45-degree diagonals on keys and d-pad, B to land) or MAP (the game's own FLY), asked over the party menu on every game (with WoobOS's modern party menu, inside its own window as two yes / no questions)",
       "flying: the Pokemon you chose carries you, you seated on its back, its art from Wilds of Hoenn (HG/SS or PMD), Untamed Advanced, Vivid Worlds OG (HG/SS or GBC) or Untamed Tohjo (GBC) -- a follower mod is needed; player-sprite mods like Emerald Lens ride along",
       "B lands straight down, only where you could walk, judged by each tile's own properties (so mod-added maps work); anywhere else the ride dips and rises back; GameShark's WALL WALK lands anywhere",
-      "B also lands on a whole roof tile, a rock you could stand on (Johto's round boulders, the GBA games' small round rocks, the small rocks in the water) or a clifftop (the flat top of a mountain or mesa you can't walk onto; never part of one, never a pointed boulder, a cliff's face or its edge; roofs you could stand on only -- never a wall, window, sign, fence, balcony, a tower's or building's face (a Pokemon Center's or Mart's logo row) or a steep roof, and no stepping down from one roof onto another or a ledge; Gen 2 reads them from the art, a building's wall with its roof on top, so a roof of any colour counts); up there you walk only onto more of the same (from a clifftop also on onto the same top where it can be walked on), so a roof's edges hold you, and FLY takes off again; a save there records the nearest ground, so it loads as normal even without Free Roam",
+      "B also lands on a whole roof tile, a rock you could stand on (Johto's round boulders, the GBA games' small round rocks, the small rocks in the water) or a clifftop (the flat top of a mountain or mesa you can't walk onto; never part of one, never a pointed boulder, a cliff's face or its edge; roofs you could stand on only -- never a wall, window, sign, fence, balcony, a tower's or building's face (a Pokemon Center's or Mart's logo row) or a steep roof, and no stepping down from one roof onto another or a ledge; Gen 2 reads them from the art, a building's wall with its roof on top, so a roof of any colour counts); up there you walk only onto more of the same (from a clifftop also on onto the same top where it can be walked on), so a roof's edges hold you, and FLY takes off again; a save there keeps you there",
       "take off while surfing, straight from the Pokemon's back (diving still goes to the map)",
       "B over open water lands you already surfing when a party Pokemon can SURF (knows it, or a mod like QoL Comp lets it) and you have the badge; never onto a waterfall, current or whirlpool",
       "a mount with flying sprites flies on them (PMD fly animation), read from what is installed; HG/SS / GBC hovering sheets are water art cut at the waterline, so a flight keeps the full walk sprite",
@@ -53,7 +56,7 @@ return {
       "mount and rider fly two tiles up and bob together in whole pixels on the wing beat",
       "in the air: no wild battles, trainer sight, doors, warps or step events (a door below never pulls you down), no follower-mod touch battles; map edges crossed by the engine's own connection, and you can turn straight back across one; followers hidden and set down beside you on landing (on a roof, rock or clifftop too, drawn over the roof with you)",
       "speeds: flying 7 tiles a second, surfing 6.3, riding 5.3; the shadow sits 7 px up the tile, where the player lands",
-      "no saving in the air: SAVE on the START menu says Land first to save the game! while flying, and any other save waits until you land; a save on a roof or rock records the nearest real ground (within 24 tiles)",
+      "no saving in the air: SAVE on the START menu says Land first to save the game! while flying, and any other save waits until you land; a save on a roof, a rock or the new land keeps you there",
       "exports.flight (airborne, phase, mount, altitude, perch), exports.isFlying, events mod.Free-Roam.flight_takeoff / flight_landed / flight_perch_left",
       "TRUE SPECIES: ON / OFF (ON to start) -- ON: a Pokemon under 3'00\" can't be ridden, under 2'06\" can't take you up in FLIGHT, under 2'00\" isn't drawn under you on the water; the game's own FLY and SURF take any size; OFF: any size carries you",
       "riding goes through cave mouths and into Pokemon-friendly buildings (Pokemon Centers, Marts, department stores, gatehouses, Day Cares, the Leagues, Gyms, battle facilities and more); any other building's door gets you off",
@@ -73,7 +76,7 @@ return {
       "talking to a follower works when the player faces it, up to about two tiles off",
       "Untamed Advanced hides its follower on water itself, whether or not it can SURF",
       "FLIGHT: on Gen 1/2 the mount is drawn where the player is drawn, so a person standing just below can overlap its lower half (Gen 3 draws the ride over everything)",
-      "FLIGHT: a save on a roof or rock with no ground within 24 tiles does not happen (Red/Blue/Yellow's menu still prints its saved text)",
+      "save on ordinary ground before taking Free Roam out or turning OPEN LAND off: a save on a roof, a rock or the new land has you in that very place",
       "FLIGHT: Cycling Road is to the bicycle what water is to surfing (1.6.0): take off from it at any time, land on it back on the bicycle; while diving FLY goes straight to the map",
       "FLIGHT: the GBA games mark no tile as a roof, so their roofs come from a list of the original tilesets' roof tiles (checked building by building: faces, steep cones and domes left off); Hoenn's sandy slopes can't be landed on; a mod's own tileset is read from its art, which can miss an odd building; the pointed boulders and sea rocks of Hoenn and the Sevii Islands are too pointy to land on, and Red / Blue / Yellow have no free-standing rocks",
       "FLIGHT: built and tested headlessly against the engine and the companion mods' real exports; 1.4.0 seats checked automatically on every rideable, flying and surfing Pokemon and form, every art style (with and without WoobleView), every vanilla and Emerald Lens player sprite, all four directions and every frame; 1.6.0 run by script on all 11 games: every connection between maps both ways, landings on every outdoor map, Cycling Road, the GBA bicycles",
@@ -96,5 +99,5 @@ return {
   compat = { engine = ">=0.1.69 <3.0.0", modApi = 3,
              games = { "red", "blue", "yellow", "gold", "silver", "crystal",
                        "ruby", "sapphire", "emerald", "firered", "leafgreen",
-                       "heartgold", "soulsilver" } },
+                       "heartgold", "soulsilver", "black", "white" } },
 }

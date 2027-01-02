@@ -3,8 +3,8 @@
 Walk, run, cycle and surf in any direction on the normal overhead map, instead
 of one tile at a time, and (new in 1.0.0) **fly**: ride the Pokémon you choose
 for FLY over the overworld, off the grid, and land wherever you could walk.
-Works on **Gen 1, Gen 2 and Gen 3**, all 11 games, and (new in 1.9.9) on
-**HeartGold and SoulSilver**: one mod for all thirteen. The camera and view are
+Works on **Gen 1, Gen 2 and Gen 3**, all 11 games, on **HeartGold and
+SoulSilver**, and (new in 1.9.91) on **Black and White**: one mod for all fifteen. The camera and view are
 unchanged, just no longer locked to the grid.
 
 - **Keys / d-pad:** eight directions. Hold two together for a true 45° diagonal.
@@ -31,7 +31,7 @@ unchanged, just no longer locked to the grid.
 Free Roam needs none of these. Each one it finds, it works with:
 
 - **[Recomp Achievements](https://github.com/ElvieBlooms/recomp_achievements)**
-  gives Free Roam its own **FREE ROAM** tab of 29 achievements, for roofs,
+  gives Free Roam its own **FREE ROAM** tab of achievements, for roofs,
   flight, surfing and riding (see [Achievements](#achievements)).
 - The follower mods put a Pokémon behind you. Free Roam walks it off the
   grid with you, and its talk gains **Ride** (and **Fly**, when it can use
@@ -72,10 +72,10 @@ Also from Wooble:
 ## Install
 
 **Easiest:** in the game's launcher, use **Import mod .zip** (or just drag
-`Free-Roam-1.9.9.zip` onto the game window). Works the same on Windows, Mac
+`Free-Roam-1.9.99.zip` onto the game window). Works the same on Windows, Mac
 and Linux.
 
-**Manually:** unzip `Free-Roam-1.9.9.zip` into a `Free-Roam` folder inside the
+**Manually:** unzip `Free-Roam-1.9.99.zip` into a `Free-Roam` folder inside the
 game's `mods` folder:
 
 | OS | Mods folder |
@@ -96,7 +96,7 @@ Either way, finish by enabling **Free Roam** in the Mod Manager (`F10`) or a
 profile.
 
 Supports Red/Blue/Yellow, Gold/Silver/Crystal,
-Ruby/Sapphire/Emerald/FireRed/LeafGreen and HeartGold/SoulSilver. It needs a
+Ruby/Sapphire/Emerald/FireRed/LeafGreen, HeartGold/SoulSilver and Black/White. It needs a
 version of the recomp with mod API 3.
 
 ## Options
@@ -113,10 +113,11 @@ In the Mod Manager (`F10`) → **Free Roam** → **OPTIONS**.
 | `FLIGHT` | ON / OFF | ON: FLY from the party menu asks FLIGHT (fly freely over the overworld, see [Flight](#flight)) or MAP (the game's own FLY). OFF: FLY is the game's own town map, as always, and none of Flight's features run. |
 | `SURF RIDE` | ON / OFF | ON: while surfing, the Pokémon you surf on is drawn under you (see [Surf ride](#surf-ride)). OFF: the game's own surf sprite, as always. |
 | `TRUE SPECIES` | ON / OFF | ON: a Pokémon too small to carry you can't: under 3'00" it can't be ridden, under 2'06" it can't take you up in FLIGHT, under 2'00" it isn't drawn under you on the water (see [Who can carry you](#who-can-carry-you)). The game's own FLY to a town and its own SURF never ask for a size. OFF: any size carries you. |
+| `OPEN LAND` | ON / OFF | Red, Blue, Yellow, Gold, Silver, Crystal, FireRed, LeafGreen, HeartGold and SoulSilver. ON: the land between the routes is there (see [Open land](#open-land)). OFF: the maps are the game's own. It counts from the next start of the game. |
 
 `FREE ROAM`, `STICK 360` and `KEY DIAGONALS` start ON; `TOUCHPAD` starts on
 360; `TRUE PACE` starts OFF; `FLIGHT`,
-`SURF RIDE` and `TRUE SPECIES` start ON. Menus and everything else still read the d-pad the normal way.
+`SURF RIDE`, `TRUE SPECIES` and `OPEN LAND` start ON. Menus and everything else still read the d-pad the normal way.
 
 ## How it works
 
@@ -359,9 +360,9 @@ mesa that you can't walk onto, and walk around up there:
   building in two (the gate just outside New Bark Town: its roof is on
   Route 46, its wall on Route 29).
 - **Saving up there keeps you there** (1.9.9): on a roof, a rock, a clifftop, or the
-  clifftop between Johto and Kanto. The save itself has you on the nearest real
-  ground, and Free Roam puts you back up when the game is loaded. Without Free Roam
-  you just start on that ground, so a save always loads as normal.
+  clifftop between Johto and Kanto. The game goes on in the very spot. Nothing looks for
+  a safe place for a game without Free Roam any more (1.9.91): see "Before you take Free
+  Roam out" under Things to know.
 
 Where the roofs come from:
 
@@ -413,11 +414,12 @@ ride along. Its art comes from the first of these you have installed:
 | Ruby / Sapphire / Emerald / FireRed / LeafGreen | **Wilds of Hoenn** (HG/SS or PMD, in its own Sprite Style setting, with its rider seats), then **Untamed Advanced** |
 | Red / Blue / Yellow / Gold / Silver / Crystal | **Vivid Worlds OG** (HG/SS or GBC, in its own Sprite Style setting), then **Untamed Tohjo** (GBC) |
 | HeartGold / SoulSilver | the game's own walking Pokémon, all 493 with their forms and shiny colors (see [HeartGold and SoulSilver](#heartgold-and-soulsilver)) |
+| Black / White | **Wilds of Hoenn**, as in HeartGold and SoulSilver (see [Black and White](#black-and-white)) |
 
 **In the first eleven games a follower mod is needed** (1.4.0): without one of
 these four, there's no riding, FLIGHT isn't offered (FLY is the game's own town
 map) and surfing looks as it does in the game. Party icons no longer stand in.
-HeartGold and SoulSilver need none.
+HeartGold and SoulSilver need none. Black and White do: they have no walking Pokémon of their own.
 
 So all three styles of overworld art, GBC, HG/SS and PMD, are covered. A Pokémon a dex mod adds flies with whichever of
 the above has art for it. Every Pokémon flies as itself: where Wilds of
@@ -593,8 +595,168 @@ Pokémon in your party has its walking picture in the game.
     drawn with the game's own.
   - Its wild Pokémon can't start a battle with you in the air or up on a roof.
   - While another mod has a message or a screen up, you stand still under it.
-- **Achievements** don't count there until Recomp Achievements supports the two
-  games.
+- **What you can land on.** Every roof you could stand on, 50 degrees or less, right up to
+  its edges. Flat rock the game walls off, the very point of a boulder or a sea rock,
+  wave-breakers, the Magnet Train's track, the pit on Cinnabar Island. A fountain is
+  waded in. Of anything that isn't a building only its own flat top counts, never the
+  pillars that hold it up. Treetops, **hedges** (out since 1.9.91), signs and window sills
+  are only flown over.
+- **Achievements** (1.9.91): 28 of them, with Recomp Achievements 3.0.0. What you did
+  before doesn't count (see [Achievements](#achievements)).
+
+### Open land
+
+![Johto and Kanto in HeartGold and SoulSilver, the whole map](docs/maps/heartgold-soulsilver-johto-kanto.png)
+
+New in 1.9.91. The parts of the outdoor map that no town or route uses used to be empty, or filler
+trees, water and rock. Now they're country, on the game's own kinds of tile, and the same idea is in
+[FireRed and LeafGreen](#firered-and-leafgreen-open-kanto-and-the-sevii-islands) and in
+[Gold, Silver and Crystal](#gold-silver-and-crystal-open-johto-and-kanto), and
+[Red, Blue and Yellow](#red-blue-and-yellow-open-kanto).
+
+- **Mountains, woods, meadows, sandy valleys and lakes.** Mt. Moon stands high over Routes 3
+  and 4, there are two small snowy ranges by Mt. Silver, and maples about Ecruteak.
+- **Coasts and islands**, with beaches and rocks in the shallows. Kanto's east is the open ocean.
+- **Trails** from clearing to clearing and down to the beaches: some sandy, some only a lane of grass
+  through the woods, some bare stone. (Many more since 1.9.99, in every region.) Flowers grow along them
+  and on the meadows.
+- **The Magnet Train's track** runs the whole way from Goldenrod to Saffron, on pillars. Land on
+  it and walk along it. Its side walls hold you.
+- **The harbor of Vermilion is open**: the ship has a way out to sea, under Cycling Road. Routes 11, 13
+  and 14 keep the woods beside them.
+- **It's ground like any other.** Walk, run, surf, land on it and take off from it.
+- **Its tall grass and its water have the wild Pokémon of the route it lies by**, also with
+  mods that change them. In the snow there are Ice types among them.
+- **Trees, cliffs and fences are as solid as ever.** No way was cut into a route's own tree line:
+  mostly you fly in, or come by sea.
+- **A bank of fog is the end of the map**, two tiles deep all round. It never clears. (It is the
+  fog of my other mod, [Hazy Memory](https://github.com/Theeohn/Hazy-Memory), which isn't
+  needed for it.)
+- **The Story-progress block** opens a piece of it with the route it belongs to. It's always on.
+- **Save anywhere out there** and you go on in that very spot. That land is only there with
+  Free Roam, so save somewhere ordinary before you take it out.
+- `OPEN LAND` turns it all off, from the next start of the game on.
+
+## FireRed and LeafGreen: open Kanto and the Sevii Islands
+
+![Kanto and the Sevii Islands in FireRed and LeafGreen, the whole map](docs/maps/firered-leafgreen-kanto.png)
+
+New in 1.9.91. All of Kanto lies in one open country now, laid out as in HeartGold and SoulSilver, with
+the **Sevii Islands at their true size in the sea south of Cinnabar Island**. Fly or surf from Pallet
+Town to Seven Island without a ferry and without a fade.
+
+- **Kanto**: the mountains before Johto in the west (nobody gets over those), Mt. Moon's peak, the
+  woods, the meadows, the bay of Vermilion with its way out for the ship, the ocean coast in the east.
+  Stone steps lead up the terraces here and there.
+- **Mt. Ember is a whole volcano**, all the way round to the sea at its back.
+- **The Safari Zone is there as open land as well**, north of Fuchsia City: all four areas, with
+  wild Pokémon that you meet and catch like any others. Go in by the gate and pay, and it's the
+  game's own Safari Game, with its steps, its balls and its own Pokémon. There is no FLIGHT while that lasts.
+- **Wild Pokémon**: those of the route or island it lies by. With **WoobleSpawns** each area gets a list
+  of its own, by what kind of country it is (Rock types about Mt. Moon, Bug and Grass types in
+  the woods), from the **National Dex** if you have that too. **Wilds of Hoenn** shows them
+  walking about, as on any route.
+- The fog at the edge, the Story-progress block, saving and the `OPEN LAND` option work as in HeartGold and
+  SoulSilver, above.
+- In Papermon's 3D the new land is there too, but the fog at the edge isn't drawn.
+
+## Gold, Silver and Crystal: open Johto and Kanto
+
+![Johto and Kanto in Gold, Silver and Crystal, the whole map](docs/maps/gold-silver-crystal-johto-kanto.png)
+
+New in 1.9.91. Johto and Kanto are one open country here too: the Johto of HeartGold and SoulSilver above and
+the Kanto of FireRed and LeafGreen, town by town at the size these games have them, out of the game's own
+pieces and colors. There are no Sevii Islands. Fly in a straight line from Cianwood City to Lavender Town.
+
+- **Johto**: the mountains and sandy valleys of the north, the two snowy ranges, the maples about Ecruteak
+  City, the woods, meadows and coasts. It ends close behind Cianwood City in the west.
+- **Kanto**: Mt. Moon's terraces over Routes 3 and 4, the woods, the bay of Vermilion with its way out to
+  sea under Cycling Road, the ocean coast in the east. The islets lie where FireRed and LeafGreen have them.
+- **The Safari Zone, as open land**, north and east of Fuchsia City: its four areas, smaller, with the wild
+  Pokémon Kanto's Safari Zone used to have (Exeggcute, Rhyhorn, Tauros, Scyther, Chansey and the rest). The
+  Warden is still away, so there is no Safari Game here.
+- **The Magnet Train's track** from Goldenrod to Saffron: the rails Goldenrod City has go on out of the city,
+  the same rails and fences all the way, to the back of Saffron City's station. Come down on it and walk
+  along it, on the city's own rails too. Its fences hold you, and nobody gets on it from the street. It goes
+  underground where it meets a route: walk or ride up to the rock, the screen goes dark, and you are on its
+  other side. In the air you just fly over.
+- **Wild Pokémon**: those of the route it lies by, by morning, day and night. In the snow about half are
+  Swinub, Delibird, Sneasel, Jynx and Piloswine. With **WoobleSpawns** each area gets a list of its own, by
+  what kind of country it is, from the **National Dex** if you have that too.
+- The fog at the edge, the Story-progress block, saving and the `OPEN LAND` option work as above.
+- In Papermon's 3D the fog at the edge isn't drawn.
+
+## Red, Blue and Yellow: open Kanto
+
+![Kanto in Red, Blue and Yellow, the whole map](docs/maps/red-blue-yellow-kanto.png)
+
+New in 1.9.91. Kanto is one open country here too: the one of FireRed and LeafGreen above, town by town at the
+size these games have it, out of the overworld's own tiles, in the game's own colors whichever `COLORS` you
+play in. There are no Sevii Islands, and no Magnet Train yet.
+
+- **The land**: Mt. Moon's terraces over Routes 3 and 4, the mountains of Johto's border in the west, sandy
+  valleys, the woods, the bay of Vermilion with its way out to sea under Cycling Road, the ocean coast in the
+  east, and the islets where FireRed and LeafGreen have them. The mountains can be walked on.
+- **The Safari Zone, as open land** north of Fuchsia City: its four areas with the wild Pokémon your version has
+  in them, as ordinary wild Pokémon. The Safari Game behind the gate is the game's own, and there is no FLIGHT in it.
+- **Wild Pokémon**: those of the nearest route that has any, in the grass, on the water and by rod, so they are
+  your version's own. With **WoobleSpawns** each area gets a list of its own, by what kind of country it is,
+  from the **National Dex** if you have that too.
+- The fog at the edge (dotted, in four shades, where the colors have no more), the Story-progress block, saving
+  and the `OPEN LAND` option work as above.
+
+## Black and White
+
+![Unova in Black and White, the whole map](docs/maps/black-white-unova.png)
+
+New in 1.9.91. Everything above works in Unova: walking, cycling, surfing and flying in
+any direction, FLIGHT or MAP, the Story-progress block, landing and walking on roofs,
+riding, field moves from the TMs and HMs in the Bag, and every option.
+
+- **The Pokémon you ride** comes from **Wilds of Hoenn** (HG/SS or PMD, at its Species
+  Sizes): Black and White have no walking Pokémon. Without it there is no FLIGHT and no
+  riding, and everything else still works.
+- **Unova has no empty middle any more.** The game has nothing between its ring of towns and
+  routes. There are woods, meadows, lakes, desert heights in the middle, a range of mountains
+  in the north with patches of snow, beaches and islets now, built out of the game's own grass,
+  trees, cliffs and water, with boulders, tufts of grass and rocks in the sea here and there. Fly straight across,
+  or come down and walk. Woods and high cliffs hold you. A low ledge you step up or down:
+  walk against it.
+- **Trails** (1.9.99): sandy ones, stony ones, and lanes of grass with stepping stones, from
+  clearing to clearing and down to the shore, with flowers beside them.
+- **Wild Pokémon live there** (1.9.99), in the tall grass, in the deep sand and snow and on the
+  water: those of the nearest route that has any, in its season. The desert has the Desert
+  Resort's, and the snow has those of a nearby winter route. The game itself rolls for
+  them, so a Repel works and mods that change a route's wild Pokémon change these too
+  (**WoobleSpawns** does, with the **National Dex** if you have it). With **Wilds of Hoenn** you
+  see them walking and swimming about there too.
+- **The end of the map is a bank of fog** (1.9.99), as in the other regions.
+- **The Story-progress block** opens a piece of it with the route it lies by (1.9.99). It's always on.
+- **Its lakes and sea can be surfed on**, if someone in your party can use Surf. Come down
+  on the water from a flight, or stand at a bank, face the water and press **A**. Steer into
+  a bank to go ashore (one no taller than a bank: a high cliff is flown up, not climbed).
+  Where the new land touches a town's or route's own open
+  ground, you walk straight from one onto the other. The game doesn't know the new water is
+  there: save on dry ground before you take Free Roam out.
+- **Places with a map of their own are seen from outside, where they belong**: Castelia's
+  skyline, the bridges, Pinwheel Forest, the Dreamyard, Nimbasa's amusement park, the
+  desert and others. You fly into them without a gate and without a fade.
+- **Castelia City** has roofs to land on, and a second row of towers behind them. The
+  streets are seen as in the game, and the view turns with them as it always did.
+- **What you can land on**: roofs of 50 degrees or less, clifftops, rock islands, points of
+  boulders and sea rocks, trucks, ships, planes, the Ferris Wheel's platform, parasols, the
+  arches and pipes of the bridges, the beam across Skyarrow Bridge's towers. A fountain is
+  waded in. A pillar with something on it can't be landed on, one with nothing on top can.
+  Treetops, hedges, window sills and fences are only flown over.
+- **The Entralink and the Entree Forest**: take off, fly, land and ride there. The water
+  about the Entralink, a wall to the game, can be surfed on. The game's own FLY to a town
+  stays shut there. Before you remove Free Roam, don't leave a save out on that water:
+  to the game alone you'd be standing in a wall.
+- **Not open from the start**: Liberty Garden, Unity Tower and Anville Town are flown to only
+  once you've been there the game's way.
+- **Your partner** is Wilds of Hoenn's. It walks off the grid with you, and its talk menu gains
+  Ride and Fly. A mod is needed for a partner, as the games have none.
+- **Achievements**: 28 of them, six of Unova's own (see [Achievements](#achievements)).
 
 ## Riding
 
@@ -631,7 +793,10 @@ it, and facing right mirrors facing left exactly. On one that stands upright
 (Dragapult, Golurk, Beartic) you hang on its upper back, side on as from
 behind. On Lapras and the turtles
 (Squirtle's line, Torkoal, Turtwig's line, Tirtouga, Carracosta,
-Turtonator, Chewtle, Drednaw) you ride on the shell every way you go. A few
+Turtonator, Chewtle, Drednaw) you ride on the shell every way you go. Since 1.9.91 you're
+clear of the neck as well: on Lapras, and on some 300 others with the PMD sprites and 70 with the
+HG/SS ones, you moved back off the neck onto the back or the shell, whatever the size they're
+drawn at. A few
 PMD shapes have a hand-placed seat (Black Kyurem, Giratina, Torterra in
 front of its tree). Walking up or down, you sit on its middle (the line its body is
 mirrored about), even where its art stands off its tile's centre. With the
@@ -701,6 +866,14 @@ teaching them, through the engine's `fieldmove.eligibility`) **and its
 species can learn FLY**. So a mod like that never puts a Rattata in the sky.
 The badge and the outdoors check run at takeoff, as on the party menu.
 
+With **TRUE SPECIES** on (the default), a Pokémon also has to be big enough, by its Pokédex height: 3'00" to ride,
+2'06" for FLIGHT, 2'00" to be drawn under you on the water. With it off, any Pokémon carries you.
+
+<details>
+<summary><b>Species sizes: every Pokémon too small to ride, fly or surf on (click to open)</b></summary>
+
+*The same as a document of its own: [docs/species/species-sizes.md](docs/species/species-sizes.md).*
+
 With **TRUE SPECIES** on (the default), size counts too, by the Pokédex
 height:
 
@@ -723,9 +896,8 @@ made-up species with no Pokédex number and no height counts as big enough
 for everything. The follower art mods only scale their art and record no
 real heights, so the Pokédex heights are what counts.
 
-### Too small, with TRUE SPECIES on
-
-#### Can't be ridden (under 3'00"): 485 species
+<details>
+<summary><b>Can't be ridden (under 3'00"): 485 species</b></summary>
 
 **Generation I (58):** Bulbasaur 2'04", Charmander 2'00", Squirtle 1'08", Caterpie 1'00", Metapod 2'04", Weedle 1'00", Kakuna 2'00", Pidgey 1'00", Rattata 1'00", Raticate 2'04", Spearow 1'00", Pikachu 1'04", Raichu 2'07", Sandshrew 2'00", Nidoran♀ 1'04", Nidorina 2'07", Nidoran♂ 1'08", Nidorino 2'11", Clefairy 2'00", Vulpix 2'00", Jigglypuff 1'08", Zubat 2'07", Oddish 1'08", Gloom 2'07", Paras 1'00", Diglett 0'08", Dugtrio 2'04", Meowth 1'04", Psyduck 2'07", Mankey 1'08", Growlithe 2'04", Poliwag 2'00", Abra 2'11", Machop 2'07", Bellsprout 2'04", Tentacool 2'11", Geodude 1'04", Magnemite 1'00", Farfetch'd 2'07", Grimer 2'11", Shellder 1'00", Krabby 1'04", Voltorb 1'08", Exeggcute 1'04", Cubone 1'04", Koffing 2'00", Horsea 1'04", Goldeen 2'00", Staryu 2'07", Magikarp 2'11", Ditto 1'00", Eevee 1'00", Jolteon 2'07", Flareon 2'11", Porygon 2'07", Omanyte 1'04", Kabuto 1'08", Mew 1'04".
 
@@ -745,7 +917,10 @@ real heights, so the Pokédex heights are what counts.
 
 **Generation IX (49):** Sprigatito 1'04", Floragato 2'11", Fuecoco 1'04", Quaxly 1'08", Lechonk 1'08", Tarountula 1'00", Nymble 0'08", Pawmi 1'00", Pawmo 1'04", Pawmot 2'11", Tandemaus 1'00", Maushold 1'00", Fidough 1'00", Dachsbun 1'08", Smoliv 1'00", Dolliv 2'00", Squawkabilly 2'00", Nacli 1'04", Naclstack 2'00", Charcadet 2'00", Tadbulb 1'00", Wattrel 1'04", Maschiff 1'08", Shroodle 0'08", Grafaiai 2'04", Bramblin 2'00", Toedscool 2'11", Capsakid 1'00", Scovillain 2'11", Rellor 0'08", Rabsca 1'00", Flittle 0'08", Tinkatink 1'04", Tinkatuff 2'04", Tinkaton 2'04", Glimmet 2'04", Greavard 2'00", Tatsugiri 1'00", Iron Treads 2'11", Iron Bundle 2'00", Frigibax 1'08", Arctibax 2'07", Gimmighoul 1'00", Chi-Yu 1'04", Dipplin 1'04", Poltchageist 0'04", Sinistcha 0'08", Terapagos 0'08", Pecharunt 1'00".
 
-#### Can't fly you (under 2'06"): 395 species
+</details>
+
+<details>
+<summary><b>Can't fly you (under 2'06"): 395 species</b></summary>
 
 In FLIGHT, that is. The game's own FLY to a town works for all of them that know it.
 
@@ -767,7 +942,10 @@ In FLIGHT, that is. The game's own FLY to a town works for all of them that know
 
 **Generation IX (43):** Sprigatito 1'04", Fuecoco 1'04", Quaxly 1'08", Lechonk 1'08", Tarountula 1'00", Nymble 0'08", Pawmi 1'00", Pawmo 1'04", Tandemaus 1'00", Maushold 1'00", Fidough 1'00", Dachsbun 1'08", Smoliv 1'00", Dolliv 2'00", Squawkabilly 2'00", Nacli 1'04", Naclstack 2'00", Charcadet 2'00", Tadbulb 1'00", Wattrel 1'04", Maschiff 1'08", Shroodle 0'08", Grafaiai 2'04", Bramblin 2'00", Capsakid 1'00", Rellor 0'08", Rabsca 1'00", Flittle 0'08", Tinkatink 1'04", Tinkatuff 2'04", Tinkaton 2'04", Glimmet 2'04", Greavard 2'00", Tatsugiri 1'00", Iron Bundle 2'00", Frigibax 1'08", Gimmighoul 1'00", Chi-Yu 1'04", Dipplin 1'04", Poltchageist 0'04", Sinistcha 0'08", Terapagos 0'08", Pecharunt 1'00".
 
-#### Not drawn under you on the water (under 2'00"): 261 species
+</details>
+
+<details>
+<summary><b>Not drawn under you on the water (under 2'00"): 261 species</b></summary>
 
 They surf all the same, as the game draws it.
 
@@ -789,18 +967,21 @@ They surf all the same, as the game draws it.
 
 **Generation IX (32):** Sprigatito 1'04", Fuecoco 1'04", Quaxly 1'08", Lechonk 1'08", Tarountula 1'00", Nymble 0'08", Pawmi 1'00", Pawmo 1'04", Tandemaus 1'00", Maushold 1'00", Fidough 1'00", Dachsbun 1'08", Smoliv 1'00", Nacli 1'04", Tadbulb 1'00", Wattrel 1'04", Maschiff 1'08", Shroodle 0'08", Capsakid 1'00", Rellor 0'08", Rabsca 1'00", Flittle 0'08", Tinkatink 1'04", Tatsugiri 1'00", Frigibax 1'08", Gimmighoul 1'00", Chi-Yu 1'04", Dipplin 1'04", Poltchageist 0'04", Sinistcha 0'08", Terapagos 0'08", Pecharunt 1'00".
 
+</details>
+
+</details>
+
 ## Achievements
 
-New in 1.2.0. With **Recomp Achievements**
+With **Recomp Achievements**
 ([ElvieBlooms/recomp_achievements](https://github.com/ElvieBlooms/recomp_achievements))
-installed too, Free Roam adds 29 achievements of its own (11 of them for
-riding, new in 1.3.0), in their own
-**FREE ROAM** tab of the TROPHIES menu. Without Recomp Achievements nothing
-changes: Free Roam doesn't need it.
+installed too, Free Roam adds achievements of its own, in their own
+**FREE ROAM** tab of the TROPHIES menu. HeartGold, SoulSilver, Black and White need version
+3.0.0 of it. Without Recomp Achievements nothing changes: Free Roam doesn't need it.
 
 | Achievement | What to do | Games |
 | --- | --- | --- |
-| **Absolute Peak** | Land on the tallest building: Silph Co. Tower (Red / Blue / Yellow: its roof; FireRed / LeafGreen: its glass dome only), Goldenrod Radio Tower (its tall left section), Devon Corp Tower (its raised centre only) | all |
+| **Absolute Peak** | Land on the tallest building: Silph Co. Tower (Red / Blue / Yellow: its roof; FireRed / LeafGreen: its glass dome only), Goldenrod Radio Tower (Gold / Silver / Crystal: its tall left section; HeartGold / SoulSilver: its roof), Devon Corp Tower (its raised centre only), Black / White: the beam across the towers of Skyarrow Bridge | all |
 | **Get Down From There!** | Land on a building's rooftop | all |
 | **Rooftop Regular** | Land on 25 different roofs in one game | all |
 | **Masked Menace** | Land on 50 different roofs in one game | all |
@@ -813,27 +994,42 @@ changes: Free Roam doesn't need it.
 | **They Can Fly Now?** | Fly around in FLIGHT on a Pokémon that can't normally learn Fly | all |
 | **They Can Swim Now?** | Surf around on a Pokémon that can't normally learn Surf | all |
 | **Slow and Steady** | Play for 10 minutes with TRUE PACE on | all |
-| **Perfect Balance** | Walk along 10 of the four-stone buoys in the water in one stay | Gold / Silver / Crystal |
-| **Aura Farming** | Land on a single rock with nothing but water around it | Gold / Silver / Crystal, Ruby / Sapphire / Emerald |
+| **Perfect Balance** | Walk along 10 of the four-stone buoys in the water in one stay. HeartGold / SoulSilver: land on 3 wave-breakers at Goldenrod's shore in a row, without touching the ground | Gold / Silver / Crystal, HeartGold / SoulSilver |
+| **Aura Farming** | Land on a single rock with nothing but water around it | Gold / Silver / Crystal, Ruby / Sapphire / Emerald, HeartGold / SoulSilver, Black / White |
 | **The Forbidden Zone** | Fly over, and surf in, an area normal play can't reach (any two places, any time apart) | all |
-| **Time Traveler?** | Land on the shrine in Ilex Forest | Gold / Silver / Crystal |
-| **A Whole New World** | Fly between Johto and Kanto over the mountains that part them, in one flight | Gold / Silver / Crystal / HeartGold / SoulSilver (the game says so itself there, as Recomp Achievements isn't made for those two yet; your save keeps it) |
+| **Time Traveler?** | Land on the shrine in Ilex Forest | Gold / Silver / Crystal, HeartGold / SoulSilver |
+| **A Whole New World** | Fly between Johto and Kanto over the mountains that part them, in one flight | Gold / Silver / Crystal, HeartGold / SoulSilver |
+| **Hole in One** | Land in the pit on Cinnabar Island | HeartGold / SoulSilver |
+
+Unova's own (1.9.91), in Black and White:
+
+| Achievement | What to do |
+| --- | --- |
+| **Concrete Jungle** | Land on 10 different towers in Castelia City |
+| **Bridge Inspector** | Land on Skyarrow, Driftveil, Tubeline, Marvelous and Village Bridge |
+| **Truth and Ideals** | Fly on Reshiram or Zekrom |
+| **Cleared for Takeoff** | Land on a plane at Mistralton's runway, then take off again |
+| **For Whom the Bell Tolls** | Land at the top of Celestial Tower |
+| **Stowaway** | Land on the Royal Unova while it's at the pier |
 
 Riding (1.3.0):
 
 | Achievement | What to do | Games |
 | --- | --- | --- |
-| **Bull in a China Shop** | Ride a Tauros, Miltank or Bouffalant inside a Poké Mart or department store (Celadon, Goldenrod, Lilycove) | all |
-| **Who's Blocking Now?** | Ride a Snorlax over the spot where the sleeping Snorlax blocked the way (Routes 12 and 16; Gold / Silver / Crystal: outside Diglett's Cave in Vermilion) | Red / Blue / Yellow, Gold / Silver / Crystal, FireRed / LeafGreen |
-| **Rock and Roll** | Ride an Onix or Steelix through Rock Tunnel (Gold / Silver / Crystal: or Union Cave; Ruby / Sapphire / Emerald: Granite Cave) | all |
-| **Where It Belongs** | Fly on Ho-Oh over Ecruteak City or on Lugia over the Whirl Islands (Route 41); Ruby / Sapphire / Emerald: on Rayquaza over Sky Pillar (Route 131) | Gold / Silver / Crystal, Ruby / Sapphire / Emerald |
+| **Bull in a China Shop** | Ride a Tauros, Miltank or Bouffalant inside a Poké Mart or department store (Celadon, Goldenrod, Lilycove); Black / White: inside Shopping Mall Nine | all |
+| **Who's Blocking Now?** | Ride a Snorlax over the spot where the sleeping Snorlax blocked the way (Routes 12 and 16; Gold / Silver / Crystal and HeartGold / SoulSilver: outside Diglett's Cave in Vermilion) | Red / Blue / Yellow, Gold / Silver / Crystal, FireRed / LeafGreen, HeartGold / SoulSilver |
+| **Rock and Roll** | Ride an Onix or Steelix through Rock Tunnel (Johto: or Union Cave; Ruby / Sapphire / Emerald: Granite Cave; Black / White: Twist Mountain) | all |
+| **Where It Belongs** | Fly on Ho-Oh over Ecruteak City or on Lugia over the Whirl Islands (Route 41); Ruby / Sapphire / Emerald: on Rayquaza over Sky Pillar (Route 131) | Gold / Silver / Crystal, HeartGold / SoulSilver, Ruby / Sapphire / Emerald |
 | **Whale Watching** | Surf on a Wailord | all |
 | **Ride Pager** | Ride a Tauros or Machamp, surf on a Lapras or Sharpedo, and fly on a Charizard (in FLIGHT), in any order | all |
 | **Big Enough** | Ride a Pokémon shorter than 3'6" | all |
 | **Victory Lap** | Ride your Pokémon 10 tiles from the Champion's room into the Hall of Fame, without getting off (the Hall of Fame's own walk is scripted and counts) | all |
 | **Heavy Hooves** | Ride a Camerupt or Mudsdale on Mt. Chimney's summit | Ruby / Sapphire / Emerald |
-| **Rhyhorn Racing** | Ride a Rhyhorn the full length of a route without stopping: in at one end and out the far end, never standing still for more than about ¾ of a second | all |
+| **Rhyhorn Racing** | Ride a Rhyhorn the full length of a route without stopping: in at one end and out the other, never standing still for more than about ¾ of a second. (Since 1.9.91 a route that bends counts too: out to another place than the one you came from) | all |
 | **Oh No, Not Again...** | Ride into a Pokémon Center with a massive follower (taller than 20 feet) 5 times | all |
+
+Black and White have no Who's Blocking Now?, Where It Belongs, Heavy Hooves, Perfect Balance,
+Time Traveler?, A Whole New World, Hole in One or Tourist Trap: nothing in Unova fits them.
 
 Species are told by national Pokédex number, so with National Dex (Gen 3)
 installed, its Pokémon count wherever they turn up. Inside counts only once
@@ -849,6 +1045,9 @@ How each is judged:
   row above Silph Co.'s dome is the street behind the building, so it's
   ground, not roof. Landing on the peak counts, and so does walking onto it
   along the roof (from Silph Co.'s side onto its dome, say).
+- **HeartGold, SoulSilver, Black and White** (1.9.91) count from the moment both mods are in.
+  What you did before doesn't count. Any roof that can be landed on is a roof; trucks, ships,
+  rocks and bridges are not.
 - **Different roofs** are told apart by the whole roof: landing twice on one
   building counts once, wherever on it you land. The roofs you've landed on
   are kept in your save. Fortree City's palm trees can be landed on, but
@@ -858,8 +1057,9 @@ How each is judged:
   or a warp: Kanto's 11 on Red / Blue / Yellow (Indigo Plateau included),
   Johto's 10 and Kanto's 10 on Gold / Silver / Crystal, Kanto's 11 and the
   seven Sevii Islands on FireRed / LeafGreen, Hoenn's 16 on Ruby / Sapphire
-  / Emerald. **Sightseer** counts the same towns flown over in FLIGHT, and
-  one whole region is enough (Johto or Kanto; Kanto or the Sevii Islands).
+  / Emerald, Johto's and Kanto's towns on HeartGold / SoulSilver, and Unova's 13 on Black /
+  White (Black City or White Forest is one; Anville Town isn't). **Sightseer** counts the same towns flown over in FLIGHT, and
+  one whole region is enough (Johto or Kanto; Kanto or the Sevii Islands; Unova).
 - **Around** (They Can Fly / Swim Now?) is five seconds in the air or on the
   water. "Can't normally learn it" is read from the game's own TM / HM and
   level-up data for that species, so a Pokémon given FLY or SURF by a cheat,
@@ -870,7 +1070,7 @@ How each is judged:
   stones (Routes 26, 27, 32, 34, 40, 41, Cherrygrove, Olivine, Cianwood).
   Land on one and walk along the line.
 - **Aura Farming**: a GBA small round rock, or a Johto round boulder, with
-  water on every side. Red / Blue / Yellow and FireRed / LeafGreen have no
+  water on every side; on the DS games, a sea rock with open water about it. Red / Blue / Yellow and FireRed / LeafGreen have no
   rock you can land on out at sea (their sea rocks are the pointed kind), so
   it isn't on their lists.
 - **The Forbidden Zone**: out of bounds is inside the map but outside the play
@@ -942,9 +1142,9 @@ save data, so they rewind and travel with your save.
 - Wilds of Hoenn has no flying art for a few Pokémon and normally swaps in a
   Pidgeot for them; Flight shows that Pokémon's own art from the next source
   instead.
-- On a roof or rock with no real ground within 24 tiles (a rock far out at
-  sea), the save doesn't happen. Red/Blue/Yellow's save menu still shows its
-  "saved" message then, so fly closer to land first.
+- **Before you take Free Roam out**, or turn `OPEN LAND` off, save on ordinary ground: a
+  town, a route. A game saved on a roof, a rock, a clifftop or the new land has you in that
+  very place, and without the mod you could be stuck there, or the save might not open.
 - Without a bicycle of your own, landing on Cycling Road leaves you on foot.
 - **Goldenrod's Radio Tower** (Gold / Silver / Crystal, 1.2.0): the top of
   its tall left section can be landed on, as a roof of its own. You can't

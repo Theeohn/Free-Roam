@@ -3,6 +3,135 @@
 Format: [keep a changelog](https://keepachangelog.com/en/1.1.0/).
 Version headings match `manifest.json`'s `version`.
 
+## [1.9.99] - 2027-01-02
+
+### Added
+- **Trails in every region**, Kanto above all: sandy ones, lanes of grass and stony ones, from
+  clearing to clearing, round the lakes, down to the beaches and, in Red, Blue, Yellow, Gold, Silver,
+  Crystal, FireRed and LeafGreen, over the mountains. None of them cuts into a route's own tree line.
+- **Flowers** on the meadows, in the clearings and by the trails, each game's own.
+- **Unova: wild Pokémon on the new land**, in its tall grass, the deep sand and the water: those of the nearest
+  route that has any, in its season, by the game's own roll (a Repel counts, and so do mods that
+  change a route's wild Pokémon, such as WoobleSpawns). With Wilds of Hoenn they walk and swim
+  about there where you can see them.
+- **Unova: patches of snow** in the northern mountains, with a nearby winter route's Pokémon in
+  them, and desert heights in the middle with the Desert Resort's.
+- **Natural odds and ends**: boulders, tufts of grass and rocks in the sea in Unova.
+- **Unova: the bank of fog** at the end of the map, as in the other regions.
+- **Unova: a low ledge of the new land** is stepped up or down on foot.
+
+### Changed
+- **Unova's land is laid out anew**: whole woods with clearings instead of a patchwork, one calm lowland,
+  mountains that rise in the north, lakes, beaches, islets, a quieter desert. The map ends closer to
+  the towns in the north.
+- **Unova: the Story-progress block holds on the new land too.** A piece of it opens with the route it lies by.
+- **Kanto matches from game to game**, with Red, Blue and Yellow as the pattern. The islet south-west
+  of Cinnabar Island is gone.
+- **The Safari Zones are walled off from the sea.** HeartGold and SoulSilver have a walled mock one
+  north of Fuchsia City.
+- **The Ruins of Alph are drawn in the overworld** in all five Johto games, one gatehouse to an entrance.
+- **Gold, Silver and Crystal: Johto's south edge ends in the sea**, as in HeartGold and SoulSilver.
+- **Vermilion's harbor** keeps its water in every game: the Safari Zone's outer edge ends short of it, with a
+  belt of trees all round and an uneven coast with beaches. Routes 11, 13 and 14 keep their own woods.
+
+### Fixed
+- Unova: a game saved far out on the new land could be refused by the game, where the flight had last
+  crossed a route over its trees. The save keeps good ground now, and you still go on where you stood.
+- Unova: a partner no longer stands in a tree.
+- The README's species sizes are a page of their own, `docs/species`, and the maps of all regions are in
+  `docs/maps`.
+
+## [1.9.91] - 2027-01-02
+
+Black and White join in: fifteen games.
+
+### Added
+- **Black and White**: walk, cycle, surf and fly in any direction, FLIGHT or MAP, land on
+  roofs, rocks and clifftops and walk about there, ride your partner, field moves from the
+  TMs and HMs in the Bag, the Story-progress block, and every option. What you ride and fly
+  on is Wilds of Hoenn's art (HG/SS or PMD): the games have no walking Pokémon. Without it
+  there's no FLIGHT and no riding, as in the first eleven games.
+- **The middle of Unova.** The games have nothing between the ring of towns and routes. Now
+  there are hills, woods, lakes and a coast, built out of the game's own grass, trees, cliffs
+  and water, to fly across and to land on. Walk its ground and clifftops, and surf its
+  lakes and sea (A at a bank, or come down on the water).
+- **Unova in one piece.** Castelia, the bridges, Pinwheel Forest, the Dreamyard and the other
+  places behind a gate are seen from outside, where they belong, and flown into without
+  a gate and without a fade.
+- **Castelia's roofs**, and a second row of towers behind them, where there was only black.
+- **The Entralink and the Entree Forest** can be flown over and ridden in, and the water
+  about the Entralink surfed on. (The game's own FLY stays shut there.)
+- **Open land in HeartGold and SoulSilver.** Every part of the outdoor map that no town or route uses is country now:
+  woods, meadows, mountains, sandy valleys, lakes, two snowy ranges, sea and islands, from the far west of
+  Johto to the ocean coast of Kanto. It is made of the game's own tiles, copied from your own
+  game as you come to them. Fly over it in a straight line from New Bark Town to Cianwood City, come
+  down anywhere that's flat, walk, run, and surf on the lakes and the sea.
+- **Trails through it**, sandy ones and lanes of grass, with clearings, tall grass and groves on the way.
+- **The Magnet Train's track from Goldenrod to Saffron**, whole, on pillars. Land on it and walk along it.
+- **Open land in FireRed and LeafGreen**: all of Kanto in one country, laid out as in HeartGold and SoulSilver,
+  and **the Sevii Islands at their true size in the sea south of Cinnabar Island**, with no ferry and no
+  fade between them. Mt. Ember is a whole volcano.
+- **The Safari Zone as open land** (FireRed and LeafGreen), its four areas north of Fuchsia City with
+  ordinary wild Pokémon. The Safari Game behind the gate is the game's own, as ever, and there
+  is no FLIGHT while it lasts.
+- **Open land in Gold, Silver and Crystal**: Johto as in HeartGold and SoulSilver, Kanto as in FireRed and
+  LeafGreen (without the Sevii Islands), town by town at the size these games have them, out of the game's own
+  pieces. The snowy ranges, the maples by Ecruteak, Mt. Moon's terraces, the islets, the Magnet Train's
+  track, and the Safari Zone as open land by Fuchsia City with its old wild Pokémon.
+- **Gold, Silver and Crystal's track is made of the rails Goldenrod City has**, goes on from them, and ends at the
+  back of Saffron City's station. Where it goes under a route, walk or ride up to the rock: the screen goes
+  dark and you are on its other side. In the air you fly over. Goldenrod's own rails can be landed on.
+- **Open land in Red, Blue and Yellow**: the Kanto of FireRed and LeafGreen (without the Sevii Islands), town by
+  town at the size these games have it, out of the overworld's own tiles, with the Safari Zone as open land and
+  each version's own wild Pokémon.
+- **Vermilion's harbor has a way out to sea** in all ten, under Cycling Road.
+- **Wild Pokémon live there**, in the tall grass and in the water: those of the route it
+  lies by, so mods that change a route's wild Pokémon change these too. In the snow there are Ice types
+  among them. WoobleSpawns fills the new areas of Red, Blue, Yellow, Gold, Silver, Crystal, FireRed and LeafGreen with lists of their own, by the
+  kind of country, and Wilds of Hoenn shows them walking about.
+- **The end of the map is a bank of fog**, two tiles deep all round, that never clears: the fog of Hazy Memory,
+  which isn't needed for it.
+- **The Story-progress block holds there** on foot and on the water as it does in the air.
+  A piece of new land opens with the route it belongs to.
+- **A game can be saved out there.** With Free Roam you go on where you were, up on something
+  as well.
+- **No more safe ground for a game without Free Roam**, in any of the fifteen games: a save on a roof, a
+  rock, a clifftop or the new land is for going on in that very place. Save on ordinary ground before you
+  take Free Roam out or turn `OPEN LAND` off: otherwise you could be stuck there, or the save might not open.
+  (The DS games write no save for a place that isn't their own. Their part of the save has the last ground
+  you stood on, and Free Roam's part the place itself.)
+- **Black and White: a save on a roof** now goes on up there on the first load after starting the game too. Before,
+  that first load put you on the ground beside it.
+- `OPEN LAND` in the options (Red, Blue, Yellow, Gold, Silver, Crystal, HeartGold, SoulSilver, FireRed and LeafGreen) turns it off. It counts from the
+  next time the game is started.
+- **Achievements in HeartGold, SoulSilver, Black and White**, with Recomp Achievements 3.0.0:
+  28 in each pair. New in HeartGold and SoulSilver: Hole in One, and Time Traveler? as in
+  Crystal. New in Black and White: Concrete Jungle, Bridge Inspector, Truth and Ideals,
+  Cleared for Takeoff, For Whom the Bell Tolls and Stowaway. What you did before you had both
+  mods doesn't count.
+
+### Changed
+- **You sit clear of the neck, in every game, on the HG/SS and the PMD sprites, at any size.**
+  On Lapras you were up against the neck or in it. Now you're on the shell, and some 300
+  others with PMD art and 70 with HG/SS art moved back onto the back.
+- **Rhyhorn Racing** counts on a route that bends as well, in every game: out to another
+  place than the one you came from.
+- **Hedges can't be landed on any more** in HeartGold and SoulSilver.
+
+### Fixed
+- The seat on the first Pokémon you ride in a session could go unmeasured.
+
+### Internal
+- `lib/gen5.lua` is the arm for Black and White; `lib/surface_bw.lua`, `landing_bw`, `story_bw`,
+  `fieldmoves_bw` and `wilds_bw` are what their `_ds` sisters are for HeartGold and SoulSilver.
+  `lib/scenery_bw.lua` builds the land out of `lib/unova.lua`, `lib/castelia_bw.lua` the city's
+  roofs, `lib/entralink_bw.lua` the water there.
+- `lib/ach_ds.lua`: the achievements of the four DS games.
+- `lib/openland_ds.lua` builds HeartGold's land out of `lib/johto_kanto.lua`, `lib/maglev_ds.lua` the track out of
+  `lib/maglev_line.lua`; `lib/spawns_ds.lua` mixes the snow's Pokémon in. `lib/openland_frlg.lua` gives FireRed its
+  maps out of `lib/kanto_sevii.lua`. `lib/border.lua` is the fog at the edge.
+- `docs/NOTES-empty-middle-and-places.md`: how to do the land and the places in the older games.
+
 ## [1.9.9] - 2027-01-01
 
 One mod for thirteen games: HeartGold and SoulSilver join the eleven others.
@@ -64,7 +193,7 @@ One mod for thirteen games: HeartGold and SoulSilver join the eleven others.
   between Johto and Kanto over those mountains. Recomp Achievements isn't made for
   HeartGold and SoulSilver yet: there the game itself says so, and the save keeps it.
 - **A save up high keeps you there.** On a roof, a rock or a clifftop, in every game.
-  The save itself still has you on the ground beside it, so it loads without Free Roam.
+  (Up to 1.9.91 the save itself had you on the ground beside it.)
 
 ### Changed
 - Needs a version of the recomp with mod API 3.
